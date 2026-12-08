@@ -1807,7 +1807,8 @@ impl Monitor {
                         this.memory_expanded = !this.memory_expanded;
                         cx.notify();
                     }))
-                    .probe("memory-window"),
+                    .probe("memory-window")
+                    .role("button"),
             )
         } else {
             tower.child(memory)
@@ -2052,7 +2053,10 @@ impl Monitor {
                             this.view = view;
                             cx.notify();
                         }
-                    })),
+                    }))
+                    .probe(move || format!("view-{}", ["live", "1h", "8h", "24h"][i]))
+                    .text(name)
+                    .role("button"),
             );
         }
         nav = nav

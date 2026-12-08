@@ -150,7 +150,12 @@ impl Processes {
         self.reorder();
     }
 
-    fn row(&self, row: usize, t: &crate::palette::Tokens, cx: &mut Context<Self>) -> Option<Probe> {
+    fn row(
+        &self,
+        row: usize,
+        t: &crate::palette::Tokens,
+        cx: &mut Context<Self>,
+    ) -> Option<Probe<Stateful<Div>>> {
         let p = self.process(row)?;
         let logical_cpus =
             logical_cpu_count(self.snapshot.as_ref().map(|snapshot| snapshot.as_ref()));
@@ -251,8 +256,9 @@ impl Processes {
                     cx.emit(SelectProcess(key));
                     cx.notify();
                 }))
-                .probe(format!("row-{}", p.pid))
-                .text(p.name.clone()),
+                .probe(|| format!("row-{}", p.pid))
+                .text(|| p.name.clone())
+                .role("row"),
         )
     }
 }

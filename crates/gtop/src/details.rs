@@ -719,7 +719,8 @@ impl Monitor {
                                 close_details(&mut this.details);
                                 cx.notify();
                             }))
-                            .probe("close-details"),
+                            .probe("close-details")
+                            .role("button"),
                     )
                     .child(
                         Button::new("kill")
