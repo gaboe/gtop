@@ -352,7 +352,13 @@ impl Render for Processes {
         )
         .track_scroll(&self.scroll)
         .flex_1()
-        .min_h_0();
+        .min_h_0()
+        .probe("process-rows")
+        .scroll_y()
+        .scroll_offset({
+            let scroll = self.scroll.0.clone();
+            move || scroll.borrow().base_handle.offset()
+        });
         let total = self.resolved.iter().map(|(_, width)| width).sum::<f32>() + 2.;
         let events = column_widths::events(
             cx,

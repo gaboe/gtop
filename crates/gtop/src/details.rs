@@ -700,7 +700,15 @@ impl Monitor {
             environment,
         ));
         let mut frame = frame
-            .child(detail_body(panel, &details.body_scroll).probe("detail-body"))
+            .child(
+                detail_body(panel, &details.body_scroll)
+                    .probe("detail-body")
+                    .scroll_y()
+                    .scroll_offset({
+                        let scroll = details.body_scroll.clone();
+                        move || scroll.offset()
+                    }),
+            )
             .child(
                 div()
                     .flex()
