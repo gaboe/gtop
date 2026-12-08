@@ -774,7 +774,7 @@ fn monitor_interaction_benchmark() {
                     );
                     if action == "scroll" {
                         w.dispatch_event(
-                            ScrollWheelEvent {
+                            ScrollEvent {
                                 position,
                                 delta: ScrollDelta::Pixels(point(px(0.), px(-44.))),
                                 ..Default::default()
@@ -1269,7 +1269,7 @@ fn headless_ghost_layers_match_palette_mode() {
         Arc::new(gpui_kit_assets::Assets),
         || {
             Ok(Some(Box::new(
-                gpui_apple::metal_renderer::MetalHeadlessRenderer::new(),
+                gpui_apple::metal_renderer::MetalHeadlessRenderer::new()?,
             )))
         },
     );
@@ -1403,7 +1403,7 @@ fn aluminium_offscreen_review() {
         Arc::new(gpui_kit_assets::Assets),
         || {
             Ok(Some(Box::new(
-                gpui_apple::metal_renderer::MetalHeadlessRenderer::new(),
+                gpui_apple::metal_renderer::MetalHeadlessRenderer::new()?,
             )))
         },
     );

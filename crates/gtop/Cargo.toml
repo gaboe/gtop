@@ -16,13 +16,13 @@ history-profile = []
 
 [dependencies]
 gtop-core = { path = "../gtop-core", version = "1.2.0" }
-rust-gui-testing-gpui = { git = "https://github.com/gaboe/rust-gui-testing", rev = "851ea2a", default-features = false }
+rust-gui-testing-gpui = { git = "https://github.com/gaboe/rust-gui-testing", rev = "c8948f5", default-features = false }
 gtop-disk = { path = "../gtop-disk" }
-gpui = { package = "gpui-pre", version = "=0.3.9", features = ["profiler"] }
-gpui-base = "=0.8.0"
-gpui-component = "=0.8.0"
-gpui-platform = { package = "gpui-pre-platform", version = "=0.3.9", features = ["runtime_shaders", "font-kit"] }
-gpui-kit-assets = "=0.8.0"
+gpui = { package = "gpui-pre", version = "=0.3.16", features = ["profiler"] }
+gpui-base = "=0.13.0"
+gpui-component = "=0.13.0"
+gpui-platform = { package = "gpui-pre-platform", version = "=0.3.16", features = ["runtime_shaders", "font-kit"] }
+gpui-kit-assets = "=0.13.0"
 futures = "0.3"
 regex = "1"
 serde = { version = "1", features = ["derive"] }
@@ -35,17 +35,17 @@ image = { version = "=0.25.10", default-features = false, features = ["png"] }
 rusqlite = { version = "=0.41.0", features = ["bundled"] }
 
 [dev-dependencies]
-rust-gui-testing-core = { git = "https://github.com/gaboe/rust-gui-testing", rev = "851ea2a" }
-rust-gui-testing-gpui = { git = "https://github.com/gaboe/rust-gui-testing", rev = "851ea2a" }
-gpui-platform = { package = "gpui-pre-platform", version = "=0.3.9", features = ["test-support"] }
+rust-gui-testing-core = { git = "https://github.com/gaboe/rust-gui-testing", rev = "c8948f5" }
+rust-gui-testing-gpui = { git = "https://github.com/gaboe/rust-gui-testing", rev = "c8948f5" }
+gpui-platform = { package = "gpui-pre-platform", version = "=0.3.16", features = ["test-support"] }
 tempfile = "3"
-gpui = { package = "gpui-pre", version = "=0.3.9", features = ["test-support"] }
+gpui = { package = "gpui-pre", version = "=0.3.16", features = ["test-support"] }
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(gtop_draw_benchmark)'] }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
-gpui-apple = { package = "gpui-pre-apple", version = "=0.3.9", features = ["font-kit", "test-support"] }
+gpui-apple = { package = "gpui-pre-apple", version = "=0.3.16", features = ["font-kit", "test-support"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "=0.6.5"

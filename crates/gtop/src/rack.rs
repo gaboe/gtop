@@ -160,7 +160,7 @@ const UNIT_GLYPHS: [(char, [&str; 7]); 2] = [
     ),
 ];
 
-type UnitPaths = (Path<Pixels>, Option<Path<Pixels>>);
+type UnitPaths = (Path, Option<Path>);
 type UnitCacheKey = (char, u32, u32, u32, bool);
 static UNIT_PATHS: OnceLock<Mutex<HashMap<UnitCacheKey, UnitPaths>>> = OnceLock::new();
 
@@ -515,8 +515,28 @@ pub(super) fn tower_title(title: impl Into<SharedString>, t: &Tokens) -> Statefu
 
 const WIN_DOT_CACHE_SLOTS: usize = 32;
 const WIN_DOT_CACHE_MAX_BYTES: usize = 16 * 1024 * 1024;
-const WIN_DOT_CACHE_MAX_VERTICES: usize = 524_288;
-const WIN_DOT_CACHE_MAX_ENTRY_VERTICES: usize = 131_072;
+const WIN_DOT_CACHE_MAX_CURVES: usize = 524_288;
+const WIN_DOT_CACHE_MAX_ENTRY_CURVES: usize = 131_072;
+/// The size of a gpui path curve, which budgets the cache bytes.
+const WIN_DOT_CURVE_BYTES: usize = std::mem::size_of::<gpui::PathCurve>();
+/// An `Arc<[PathCurve]>` keeps its strong and weak counts before its curves.
+const WIN_DOT_ARC_HEADER_BYTES: usize = 2 * std::mem::size_of::<usize>();
+
+/// The bytes one stored path holds: its curves and its `Arc` header.
+fn path_bytes(curves: usize) -> Option<usize> {
+    curves
+        .checked_mul(WIN_DOT_CURVE_BYTES)?
+        .checked_add(WIN_DOT_ARC_HEADER_BYTES)
+}
+/// A dot is a closed square of four line curves.
+const WIN_DOT_CURVES: usize = 4;
+
+/// A cached dot mesh and its size in gpui path curves.
+#[derive(Clone)]
+struct DotPath {
+    path: Path,
+    curves: usize,
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct WinDotKey {
@@ -547,7 +567,7 @@ impl WinDotKey {
 
 struct WinDotEntry {
     key: WinDotKey,
-    path: Option<Path<Pixels>>,
+    path: Option<DotPath>,
 }
 
 struct WinDotCache {
@@ -555,8 +575,8 @@ struct WinDotCache {
 }
 
 enum WinDotAdmission {
-    Retained(Option<Path<Pixels>>),
-    Bypassed(Option<Path<Pixels>>),
+    Retained(Option<DotPath>),
+    Bypassed(Option<DotPath>),
 }
 
 impl WinDotCache {
@@ -566,7 +586,7 @@ impl WinDotCache {
         }
     }
 
-    fn get_clone(&mut self, key: WinDotKey) -> Option<Option<Path<Pixels>>> {
+    fn get_clone(&mut self, key: WinDotKey) -> Option<Option<DotPath>> {
         let index = self
             .entries
             .iter()
@@ -583,15 +603,15 @@ impl WinDotCache {
     fn retained_usage(&self) -> Option<(usize, usize)> {
         self.entries.iter().flatten().try_fold(
             (0usize, std::mem::size_of::<RefCell<Self>>()),
-            |(vertices, bytes), entry| {
-                let capacity = entry
-                    .path
-                    .as_ref()
-                    .map_or(0, |path| path.vertices.capacity());
-                let next_vertices = vertices.checked_add(capacity)?;
-                let entry_bytes = capacity.checked_mul(std::mem::size_of::<PathVertex<Pixels>>())?;
+            |(curves, bytes), entry| {
+                let capacity = entry.path.as_ref().map_or(0, |path| path.curves);
+                let next_curves = curves.checked_add(capacity)?;
+                let entry_bytes = match entry.path.as_ref() {
+                    Some(path) => path_bytes(path.curves)?,
+                    None => 0,
+                };
                 let next_bytes = bytes.checked_add(entry_bytes)?;
-                Some((next_vertices, next_bytes))
+                Some((next_curves, next_bytes))
             },
         )
     }
@@ -607,13 +627,15 @@ impl WinDotCache {
     fn admit_and_clone(
         &mut self,
         key: WinDotKey,
-        path: Option<Path<Pixels>>,
+        path: Option<DotPath>,
         max_bytes: usize,
-        max_vertices: usize,
-        max_entry_vertices: usize,
+        max_curves: usize,
+        max_entry_curves: usize,
     ) -> WinDotAdmission {
-        let capacity = path.as_ref().map_or(0, |path| path.vertices.capacity());
-        let Some(entry_bytes) = capacity.checked_mul(std::mem::size_of::<PathVertex<Pixels>>())
+        let capacity = path.as_ref().map_or(0, |path| path.curves);
+        let Some(entry_bytes) = path
+            .as_ref()
+            .map_or(Some(0), |path| path_bytes(path.curves))
         else {
             return WinDotAdmission::Bypassed(path);
         };
@@ -622,23 +644,23 @@ impl WinDotCache {
         else {
             return WinDotAdmission::Bypassed(path);
         };
-        if capacity > max_entry_vertices
-            || capacity > max_vertices
+        if capacity > max_entry_curves
+            || capacity > max_curves
             || entry_bytes_with_metadata > max_bytes
         {
             return WinDotAdmission::Bypassed(path);
         }
 
         loop {
-            let Some((retained_vertices, retained_bytes)) = self.retained_usage() else {
+            let Some((retained_curves, retained_bytes)) = self.retained_usage() else {
                 if !self.evict_lru() {
                     return WinDotAdmission::Bypassed(path);
                 }
                 continue;
             };
-            let fits = retained_vertices
+            let fits = retained_curves
                 .checked_add(capacity)
-                .is_some_and(|total| total <= max_vertices)
+                .is_some_and(|total| total <= max_curves)
                 && retained_bytes
                     .checked_add(entry_bytes)
                     .is_some_and(|total| total <= max_bytes);
@@ -664,7 +686,7 @@ thread_local! {
     static WIN_DOT_CACHE: RefCell<WinDotCache> = RefCell::new(WinDotCache::new());
 }
 
-fn build_win_dots(bounds: Bounds<Pixels>) -> Option<Path<Pixels>> {
+fn build_win_dots(bounds: Bounds<Pixels>) -> Option<DotPath> {
     let mut path = PathBuilder::fill();
     for x in (0..f32::from(bounds.size.width) as usize).step_by(3) {
         for y in (0..f32::from(bounds.size.height) as usize).step_by(3) {
@@ -676,14 +698,27 @@ fn build_win_dots(bounds: Bounds<Pixels>) -> Option<Path<Pixels>> {
             path.close();
         }
     }
-    path.build().ok()
+    let path = path.build().ok()?;
+    Some(DotPath {
+        path,
+        curves: win_dot_curves(bounds),
+    })
+}
+
+/// The path curves `build_win_dots` makes for these bounds.
+fn win_dot_curves(bounds: Bounds<Pixels>) -> usize {
+    let steps = |extent: Pixels| (f32::from(extent) as usize).div_ceil(3);
+    steps(bounds.size.width)
+        .checked_mul(steps(bounds.size.height))
+        .and_then(|dots| dots.checked_mul(WIN_DOT_CURVES))
+        .unwrap_or(usize::MAX)
 }
 
 fn cached_win_dots_with(
     cache: &RefCell<WinDotCache>,
     bounds: Bounds<Pixels>,
-    build: impl FnOnce(Bounds<Pixels>) -> Option<Path<Pixels>>,
-) -> Option<Path<Pixels>> {
+    build: impl FnOnce(Bounds<Pixels>) -> Option<DotPath>,
+) -> Option<DotPath> {
     let Some(key) = WinDotKey::from_bounds(bounds) else {
         return build(bounds);
     };
@@ -698,14 +733,14 @@ fn cached_win_dots_with(
         key,
         path,
         WIN_DOT_CACHE_MAX_BYTES,
-        WIN_DOT_CACHE_MAX_VERTICES,
-        WIN_DOT_CACHE_MAX_ENTRY_VERTICES,
+        WIN_DOT_CACHE_MAX_CURVES,
+        WIN_DOT_CACHE_MAX_ENTRY_CURVES,
     ) {
         WinDotAdmission::Retained(path) | WinDotAdmission::Bypassed(path) => path,
     }
 }
 
-fn cached_win_dots(cache: &RefCell<WinDotCache>, bounds: Bounds<Pixels>) -> Option<Path<Pixels>> {
+fn cached_win_dots(cache: &RefCell<WinDotCache>, bounds: Bounds<Pixels>) -> Option<DotPath> {
     cached_win_dots_with(cache, bounds, build_win_dots)
 }
 
@@ -718,7 +753,7 @@ impl Render for DotMesh {
             |_, _, _| {},
             move |bounds, _, window, _| {
                 if let Some(path) = WIN_DOT_CACHE.with(|cache| cached_win_dots(cache, bounds)) {
-                    window.paint_path(path, rgb(color));
+                    window.paint_path(path.path, rgb(color));
                 }
             },
         )
@@ -1846,7 +1881,9 @@ impl Monitor {
                 .child(
                     label("CLICK OR PRESS D FOR DISK", t)
                         .debug_selector(|| "disk-open-hint".into()),
-                ),
+                )
+                .probe("disk-open")
+                .role("button"),
         );
         let gpu = stats.gpus.first();
         let util = gpu.and_then(|g| g.utilization);
@@ -2097,7 +2134,10 @@ impl Monitor {
                         this.paused = !this.paused;
                         this.wake();
                         cx.notify();
-                    })),
+                    }))
+                    .probe("pause")
+                    .text(if self.paused { "PAUSED" } else { "RUNNING" })
+                    .role("button"),
             );
         let mem = self
             .snapshot
@@ -2473,7 +2513,8 @@ impl Monitor {
                                     .flex_1()
                                     .min_h_0(),
                                 ),
-                        ),
+                        )
+                        .probe("history-table"),
                 );
         } else {
             let h = &self.history[0];
@@ -2608,7 +2649,9 @@ impl Monitor {
                                     this.moment = None;
                                 }
                                 cx.notify();
-                            })),
+                            }))
+                            .probe("settings")
+                            .role("button"),
                     ),
             );
         }
@@ -3496,7 +3539,9 @@ impl Monitor {
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.settings_open = false;
                         cx.notify();
-                    })),
+                    }))
+                    .probe("close-settings")
+                    .role("button"),
             )
     }
 }
@@ -3516,9 +3561,9 @@ mod tests {
     use super::{
         battery_readouts, cpu_segments, div, draw_readout_text, gtop_self_cpu, history_cell,
         lit_unit, memory_items, memory_share, purgeable_label, toggles_memory_breakdown,
-        vfd_digit_width, Bounds, DrawMetrics, Path, Pixels, Tokens, DIGIT_GHOST_TEST_TEXTS,
-        UNIT_GLYPHS, UNIT_GLYPH_TEST_BOUNDS, WIN_DOT_CACHE_MAX_BYTES,
-        WIN_DOT_CACHE_MAX_ENTRY_VERTICES, WIN_DOT_CACHE_MAX_VERTICES, WIN_DOT_CACHE_SLOTS,
+        vfd_digit_width, Bounds, DrawMetrics, Pixels, Tokens, DIGIT_GHOST_TEST_TEXTS, UNIT_GLYPHS,
+        UNIT_GLYPH_TEST_BOUNDS, WIN_DOT_CACHE_MAX_BYTES, WIN_DOT_CACHE_MAX_CURVES,
+        WIN_DOT_CACHE_MAX_ENTRY_CURVES, WIN_DOT_CACHE_SLOTS,
     };
     use gpui::{prelude::*, px, TestAppContext, Window};
     use gtop_core::monitoring::{BatteryState, Power};
@@ -3711,7 +3756,7 @@ mod tests {
         )
     }
 
-    fn original_win_dots(bounds: Bounds<Pixels>) -> Option<Path<Pixels>> {
+    fn original_win_dots(bounds: Bounds<Pixels>) -> Option<super::DotPath> {
         let mut path = gpui::PathBuilder::fill();
         for x in (0..f32::from(bounds.size.width) as usize).step_by(3) {
             for y in (0..f32::from(bounds.size.height) as usize).step_by(3) {
@@ -3723,56 +3768,18 @@ mod tests {
                 path.close();
             }
         }
-        path.build().ok()
+        let path = path.build().ok()?;
+        Some(super::DotPath {
+            path,
+            curves: super::win_dot_curves(bounds),
+        })
     }
 
-    fn point_bits(point: gpui::Point<Pixels>) -> [u32; 2] {
-        [f32::from(point.x).to_bits(), f32::from(point.y).to_bits()]
-    }
-
-    fn bounds_bits(bounds: Bounds<Pixels>) -> [u32; 4] {
-        [
-            f32::from(bounds.origin.x).to_bits(),
-            f32::from(bounds.origin.y).to_bits(),
-            f32::from(bounds.size.width).to_bits(),
-            f32::from(bounds.size.height).to_bits(),
-        ]
-    }
-
-    fn assert_same_win_dot_path(actual: Option<Path<Pixels>>, expected: Option<Path<Pixels>>) {
+    fn assert_same_win_dot_path(actual: Option<super::DotPath>, expected: Option<super::DotPath>) {
         match (actual, expected) {
             (None, None) => {}
             (Some(actual), Some(expected)) => {
-                assert_eq!(actual.id, expected.id);
-                assert_eq!(actual.order, expected.order);
-                assert_eq!(bounds_bits(actual.bounds), bounds_bits(expected.bounds));
-                assert_eq!(
-                    bounds_bits(actual.content_mask.bounds),
-                    bounds_bits(expected.content_mask.bounds)
-                );
-                assert_eq!(actual.vertices.len(), expected.vertices.len());
-                for (actual, expected) in actual.vertices.iter().zip(&expected.vertices) {
-                    assert_eq!(
-                        point_bits(actual.xy_position),
-                        point_bits(expected.xy_position)
-                    );
-                    assert_eq!(
-                        [
-                            actual.st_position.x.to_bits(),
-                            actual.st_position.y.to_bits()
-                        ],
-                        [
-                            expected.st_position.x.to_bits(),
-                            expected.st_position.y.to_bits()
-                        ]
-                    );
-                    assert_eq!(
-                        bounds_bits(actual.content_mask.bounds),
-                        bounds_bits(expected.content_mask.bounds)
-                    );
-                }
-                assert_eq!(actual.color, expected.color);
-                assert_eq!(format!("{actual:?}"), format!("{expected:?}"));
+                assert_eq!(format!("{:?}", actual.path), format!("{:?}", expected.path));
             }
             (actual, expected) => panic!(
                 "builder outcomes differ: actual={}, expected={}",
@@ -3789,8 +3796,8 @@ mod tests {
         )
     }
 
-    fn dot_capacity(path: &Path<Pixels>) -> usize {
-        path.vertices.capacity()
+    fn dot_capacity(path: &super::DotPath) -> usize {
+        path.curves
     }
 
     #[test]
@@ -3812,22 +3819,27 @@ mod tests {
             super::cached_win_dots(&empty_cache, empty),
             original_win_dots(empty),
         );
-        assert!(empty_cache
-            .borrow()
-            .entries
-            .iter()
-            .flatten()
-            .next()
-            .expect("successful empty paths are retained")
-            .path
-            .as_ref()
-            .expect("empty geometry is a successful path")
-            .vertices
-            .is_empty());
+        assert!(
+            empty_cache
+                .borrow()
+                .entries
+                .iter()
+                .flatten()
+                .next()
+                .expect("successful empty paths are retained")
+                .path
+                .as_ref()
+                .expect("empty geometry is a successful path")
+                .curves
+                == 0
+        );
         let overflow = dot_bounds(0.0, 0.0, 500.0, 500.0);
-        assert!(super::build_win_dots(overflow).is_none());
+        assert!(
+            super::build_win_dots(overflow).is_some(),
+            "gpui 0.3.16 builds large dot meshes"
+        );
         let failed_cache = std::cell::RefCell::new(super::WinDotCache::new());
-        assert!(super::cached_win_dots(&failed_cache, overflow).is_none());
+        assert!(super::cached_win_dots_with(&failed_cache, overflow, |_| None).is_none());
         assert_eq!(
             failed_cache.borrow().entries.iter().flatten().count(),
             1,
@@ -3843,13 +3855,11 @@ mod tests {
         let build_count = std::cell::Cell::new(0);
         let counted_cache = std::cell::RefCell::new(super::WinDotCache::new());
         for _ in 0..2 {
-            assert!(
-                super::cached_win_dots_with(&counted_cache, overflow, |bounds| {
-                    build_count.set(build_count.get() + 1);
-                    super::build_win_dots(bounds)
-                })
-                .is_none()
-            );
+            assert!(super::cached_win_dots_with(&counted_cache, overflow, |_| {
+                build_count.set(build_count.get() + 1);
+                None
+            })
+            .is_none());
         }
         assert_eq!(build_count.get(), 1);
         assert!(matches!(
@@ -3887,11 +3897,11 @@ mod tests {
             calls.set(calls.get() + 1);
             super::build_win_dots(bounds)
         })
-        .is_some_and(|path| path.vertices.is_empty()));
+        .is_some_and(|path| path.curves == 0));
         assert!(super::cached_win_dots_with(&cache, empty_bounds, |_| {
             panic!("cached empty success must not rebuild")
         })
-        .is_some_and(|path| path.vertices.is_empty()));
+        .is_some_and(|path| path.curves == 0));
         assert_eq!(calls.get(), 2);
 
         assert_eq!(cache.borrow().entries.iter().flatten().count(), 2);
@@ -3908,7 +3918,7 @@ mod tests {
             .flatten()
             .find(|entry| entry.key == super::WinDotKey::from_bounds(empty_bounds).unwrap())
             .and_then(|entry| entry.path.as_ref())
-            .is_some_and(|path| path.vertices.is_empty()));
+            .is_some_and(|path| path.curves == 0));
     }
 
     #[test]
@@ -3970,8 +3980,8 @@ mod tests {
                 key(0),
                 None,
                 WIN_DOT_CACHE_MAX_BYTES,
-                WIN_DOT_CACHE_MAX_VERTICES,
-                WIN_DOT_CACHE_MAX_ENTRY_VERTICES
+                WIN_DOT_CACHE_MAX_CURVES,
+                WIN_DOT_CACHE_MAX_ENTRY_CURVES
             ),
             super::WinDotAdmission::Retained(None)
         ));
@@ -3981,8 +3991,8 @@ mod tests {
                 key(1),
                 Some(success),
                 WIN_DOT_CACHE_MAX_BYTES,
-                WIN_DOT_CACHE_MAX_VERTICES,
-                WIN_DOT_CACHE_MAX_ENTRY_VERTICES
+                WIN_DOT_CACHE_MAX_CURVES,
+                WIN_DOT_CACHE_MAX_ENTRY_CURVES
             ),
             super::WinDotAdmission::Retained(Some(_))
         ));
@@ -3992,8 +4002,8 @@ mod tests {
                     key(index),
                     None,
                     WIN_DOT_CACHE_MAX_BYTES,
-                    WIN_DOT_CACHE_MAX_VERTICES,
-                    WIN_DOT_CACHE_MAX_ENTRY_VERTICES
+                    WIN_DOT_CACHE_MAX_CURVES,
+                    WIN_DOT_CACHE_MAX_ENTRY_CURVES
                 ),
                 super::WinDotAdmission::Retained(None)
             ));
@@ -4006,8 +4016,8 @@ mod tests {
                 key(WIN_DOT_CACHE_SLOTS),
                 None,
                 WIN_DOT_CACHE_MAX_BYTES,
-                WIN_DOT_CACHE_MAX_VERTICES,
-                WIN_DOT_CACHE_MAX_ENTRY_VERTICES
+                WIN_DOT_CACHE_MAX_CURVES,
+                WIN_DOT_CACHE_MAX_ENTRY_CURVES
             ),
             super::WinDotAdmission::Retained(None)
         ));
@@ -4049,9 +4059,9 @@ mod tests {
         assert!(cache.get_clone(second_key).is_none());
 
         let mut path = super::build_win_dots(second_bounds).unwrap();
-        path.vertices.reserve_exact(8);
-        let capacity = path.vertices.capacity();
-        let bytes = fixed_bytes + capacity * std::mem::size_of::<gpui::PathVertex<Pixels>>();
+        path.curves += 8;
+        let capacity = path.curves;
+        let bytes = fixed_bytes + super::path_bytes(capacity).unwrap();
         assert!(matches!(
             cache.admit_and_clone(second_key, Some(path), bytes, capacity, capacity),
             super::WinDotAdmission::Retained(Some(_))
@@ -4088,10 +4098,7 @@ mod tests {
         ));
         assert_eq!(
             cache.retained_usage(),
-            Some((
-                capacity,
-                fixed_bytes + capacity * std::mem::size_of::<gpui::PathVertex<Pixels>>()
-            ))
+            Some((capacity, fixed_bytes + super::path_bytes(capacity).unwrap()))
         );
 
         assert!(matches!(
@@ -4105,14 +4112,14 @@ mod tests {
     }
 
     #[test]
-    fn win_dot_cache_rebuilds_real_failure_after_lru_eviction() {
+    fn win_dot_cache_rebuilds_failure_after_lru_eviction() {
         let cache = std::cell::RefCell::new(super::WinDotCache::new());
         let failed_bounds = dot_bounds(12.5, 7.0, 500.0, 500.0);
         let fixed_bytes = std::mem::size_of::<std::cell::RefCell<super::WinDotCache>>();
         let calls = std::cell::Cell::new(0);
-        let build_failure = |bounds| {
+        let build_failure = |_| {
             calls.set(calls.get() + 1);
-            super::build_win_dots(bounds)
+            None
         };
 
         assert!(super::cached_win_dots_with(&cache, failed_bounds, build_failure).is_none());
@@ -4184,7 +4191,7 @@ mod tests {
         let limits = (
             WIN_DOT_CACHE_MAX_BYTES,
             capacity * 2,
-            WIN_DOT_CACHE_MAX_ENTRY_VERTICES,
+            WIN_DOT_CACHE_MAX_ENTRY_CURVES,
         );
 
         let first = cache.admit_and_clone(a_key, Some(a_path), limits.0, limits.1, limits.2);
@@ -4203,13 +4210,6 @@ mod tests {
             super::WinDotAdmission::Bypassed(_) => panic!("second path must be retained"),
         }
         assert_same_win_dot_path(cache.get_clone(b_key).flatten(), original_win_dots(b));
-        let mut changed_a = cache
-            .get_clone(a_key)
-            .expect("first path remains cached")
-            .expect("first path is successful");
-        changed_a.vertices[1].xy_position = gpui::point(gpui::px(90.), gpui::px(91.));
-        changed_a.content_mask.bounds.origin = gpui::point(gpui::px(80.), gpui::px(81.));
-        changed_a.color = gpui::rgb(0xabcdef).into();
         assert_same_win_dot_path(cache.get_clone(b_key).flatten(), original_win_dots(b));
         assert_same_win_dot_path(cache.get_clone(a_key).flatten(), original_win_dots(a));
 
@@ -4233,68 +4233,25 @@ mod tests {
     }
 
     #[test]
-    fn win_dot_cache_keeps_clone_changes_out_of_retained_geometry() {
-        let bounds = dot_bounds(2.25, 4.5, 3.0, 3.0);
-        let key = super::WinDotKey::from_bounds(bounds).unwrap();
-        let mut cache = super::WinDotCache::new();
-        let original = super::build_win_dots(bounds).unwrap();
-        let original_vertex = point_bits(original.vertices[0].xy_position);
-        let retained = match cache.admit_and_clone(
-            key,
-            Some(original),
-            WIN_DOT_CACHE_MAX_BYTES,
-            WIN_DOT_CACHE_MAX_VERTICES,
-            WIN_DOT_CACHE_MAX_ENTRY_VERTICES,
-        ) {
-            super::WinDotAdmission::Retained(path) => path.expect("path is successful"),
-            super::WinDotAdmission::Bypassed(_) => panic!("small path must be retained"),
-        };
-        let mut painted = retained;
-        painted.vertices[0].xy_position = gpui::point(gpui::px(90.), gpui::px(91.));
-        painted.content_mask.bounds.origin = gpui::point(gpui::px(80.), gpui::px(81.));
-        painted.color = gpui::rgb(0xabcdef).into();
-
-        let cached = cache
-            .get_clone(key)
-            .expect("path remains cached")
-            .expect("path is successful");
-        assert_eq!(point_bits(cached.vertices[0].xy_position), original_vertex);
-        assert_eq!(bounds_bits(cached.content_mask.bounds), [0; 4]);
-        assert_eq!(cached.color, gpui::Background::default());
-    }
-
-    #[test]
-    fn cached_win_dots_returns_independent_success_clones_without_rebuilding() {
+    fn cached_win_dots_returns_the_retained_geometry_without_rebuilding() {
         let bounds = dot_bounds(2.25, 4.5, 6.0, 6.0);
         let cache = std::cell::RefCell::new(super::WinDotCache::new());
         let calls = std::cell::Cell::new(0);
-        let mut first = super::cached_win_dots_with(&cache, bounds, |bounds| {
+        let first = super::cached_win_dots_with(&cache, bounds, |bounds| {
             calls.set(calls.get() + 1);
             super::build_win_dots(bounds)
         })
         .expect("small geometry builds");
         let expected = original_win_dots(bounds);
-        assert_same_win_dot_path(Some(first.clone()), expected.clone());
+        assert_same_win_dot_path(Some(first), expected.clone());
 
-        first.vertices[0].xy_position = gpui::point(gpui::px(90.), gpui::px(91.));
-        first.bounds.origin = gpui::point(gpui::px(80.), gpui::px(81.));
-        first.content_mask.bounds.origin = gpui::point(gpui::px(70.), gpui::px(71.));
-        first.color = gpui::rgb(0xabcdef).into();
-
-        let mut second = super::cached_win_dots_with(&cache, bounds, |_| {
-            panic!("successful hit must not rebuild")
-        })
-        .expect("cached geometry remains successful");
-        assert_same_win_dot_path(Some(second.clone()), expected.clone());
-        second.vertices[0].xy_position = gpui::point(gpui::px(50.), gpui::px(51.));
-        second.content_mask.bounds.origin = gpui::point(gpui::px(40.), gpui::px(41.));
-        second.color = gpui::rgb(0x123456).into();
-
-        let third = super::cached_win_dots_with(&cache, bounds, |_| {
-            panic!("each successful hit must clone the retained path")
-        })
-        .expect("cached geometry remains successful");
-        assert_same_win_dot_path(Some(third), expected);
+        for _ in 0..2 {
+            let hit = super::cached_win_dots_with(&cache, bounds, |_| {
+                panic!("successful hit must not rebuild")
+            })
+            .expect("cached geometry remains successful");
+            assert_same_win_dot_path(Some(hit), expected.clone());
+        }
         assert_eq!(calls.get(), 1);
     }
 
@@ -4306,7 +4263,7 @@ mod tests {
         let c = dot_bounds(18.0, 0.0, 6.0, 6.0);
         let keys = [a, failed, b, c].map(|bounds| super::WinDotKey::from_bounds(bounds).unwrap());
         let capacity = dot_capacity(&super::build_win_dots(a).unwrap());
-        let entry_bytes = capacity * std::mem::size_of::<gpui::PathVertex<Pixels>>();
+        let entry_bytes = super::path_bytes(capacity).unwrap();
         let fixed_bytes = std::mem::size_of::<std::cell::RefCell<super::WinDotCache>>();
 
         for (byte_limit, vertex_limit) in [
@@ -4369,12 +4326,12 @@ mod tests {
                 key,
                 Some(path),
                 WIN_DOT_CACHE_MAX_BYTES,
-                WIN_DOT_CACHE_MAX_VERTICES,
-                WIN_DOT_CACHE_MAX_ENTRY_VERTICES,
+                WIN_DOT_CACHE_MAX_CURVES,
+                WIN_DOT_CACHE_MAX_ENTRY_CURVES,
             );
             assert!(matches!(result, super::WinDotAdmission::Retained(_)));
-            let (vertices, bytes) = cache.retained_usage().expect("bounded usage");
-            assert!(vertices <= WIN_DOT_CACHE_MAX_VERTICES);
+            let (curves, bytes) = cache.retained_usage().expect("bounded usage");
+            assert!(curves <= WIN_DOT_CACHE_MAX_CURVES);
             assert!(bytes <= WIN_DOT_CACHE_MAX_BYTES);
             assert!(cache.entries.iter().flatten().count() <= WIN_DOT_CACHE_SLOTS);
         }
@@ -4430,7 +4387,7 @@ mod tests {
 
         let next_path = super::build_win_dots(next_bounds).unwrap();
         let byte_limit = std::mem::size_of::<std::cell::RefCell<super::WinDotCache>>()
-            + capacity * std::mem::size_of::<gpui::PathVertex<Pixels>>()
+            + super::path_bytes(capacity).unwrap()
             - 1;
         match cache.admit_and_clone(
             next_key,
@@ -4459,7 +4416,7 @@ mod tests {
         let c_key = super::WinDotKey::from_bounds(c).unwrap();
         let a_path = super::build_win_dots(a).unwrap();
         let entry_capacity = dot_capacity(&a_path);
-        let entry_bytes = entry_capacity * std::mem::size_of::<gpui::PathVertex<Pixels>>();
+        let entry_bytes = super::path_bytes(entry_capacity).unwrap();
         let fixed_bytes = std::mem::size_of::<std::cell::RefCell<super::WinDotCache>>();
         let byte_limit = fixed_bytes + entry_bytes * 2;
         let vertex_limit = entry_capacity * 3;
@@ -4516,15 +4473,14 @@ mod tests {
             let bounds = dot_bounds(index as f32 * 9.0, 0.0, 3.0, 3.0);
             let key = super::WinDotKey::from_bounds(bounds).unwrap();
             let mut path = super::build_win_dots(bounds).unwrap();
-            path.vertices
-                .reserve_exact(WIN_DOT_CACHE_MAX_ENTRY_VERTICES - path.vertices.len());
-            assert_eq!(dot_capacity(&path), WIN_DOT_CACHE_MAX_ENTRY_VERTICES);
+            path.curves = WIN_DOT_CACHE_MAX_ENTRY_CURVES;
+            assert_eq!(dot_capacity(&path), WIN_DOT_CACHE_MAX_ENTRY_CURVES);
             match cache.admit_and_clone(
                 key,
                 Some(path),
                 WIN_DOT_CACHE_MAX_BYTES,
-                WIN_DOT_CACHE_MAX_VERTICES,
-                WIN_DOT_CACHE_MAX_ENTRY_VERTICES,
+                WIN_DOT_CACHE_MAX_CURVES,
+                WIN_DOT_CACHE_MAX_ENTRY_CURVES,
             ) {
                 super::WinDotAdmission::Retained(path) => {
                     assert_same_win_dot_path(path, original_win_dots(bounds));
@@ -4533,14 +4489,13 @@ mod tests {
             }
         }
 
-        let vertex_bytes =
-            WIN_DOT_CACHE_MAX_ENTRY_VERTICES * std::mem::size_of::<gpui::PathVertex<Pixels>>();
+        let vertex_bytes = super::path_bytes(WIN_DOT_CACHE_MAX_ENTRY_CURVES).unwrap();
         let fixed_bytes = std::mem::size_of::<std::cell::RefCell<super::WinDotCache>>();
         assert!(fixed_bytes + vertex_bytes * 3 <= WIN_DOT_CACHE_MAX_BYTES);
         assert!(fixed_bytes + vertex_bytes * 4 > WIN_DOT_CACHE_MAX_BYTES);
         assert_eq!(cache.entries.iter().flatten().count(), 3);
-        let (vertices, bytes) = cache.retained_usage().expect("retained usage is bounded");
-        assert_eq!(vertices, WIN_DOT_CACHE_MAX_ENTRY_VERTICES * 3);
+        let (curves, bytes) = cache.retained_usage().expect("retained usage is bounded");
+        assert_eq!(curves, WIN_DOT_CACHE_MAX_ENTRY_CURVES * 3);
         assert!(bytes <= WIN_DOT_CACHE_MAX_BYTES);
         assert!(cache
             .get_clone(super::WinDotKey::from_bounds(dot_bounds(0.0, 0.0, 3.0, 3.0)).unwrap())
