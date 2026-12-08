@@ -1,6 +1,6 @@
 use super::*;
 
-fn snapshot() -> Snapshot {
+pub(super) fn snapshot() -> Snapshot {
     let mut snapshot = test_data::snapshot();
     snapshot.stats.power = Some(gtop_core::monitoring::Power {
         percent: 80,

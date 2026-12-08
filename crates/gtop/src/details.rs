@@ -10,6 +10,7 @@ use gpui_component::{
     Disableable, Sizable,
 };
 use gtop_core::ProcessInfo;
+use rust_gui_testing_gpui::ProbeExt;
 use serde::{Deserialize, Deserializer, Serialize};
 use std::{cell::RefCell, ops::Range, rc::Rc};
 
@@ -698,42 +699,45 @@ impl Monitor {
                 ),
             environment,
         ));
-        let mut frame = frame.child(detail_body(panel, &details.body_scroll)).child(
-            div()
-                .flex()
-                .gap_2()
-                .flex_shrink_0()
-                .px(px(12.))
-                .py(px(10.))
-                .child(
-                    Button::new("close-details")
-                        .debug_selector(|| "close-details".into())
-                        .flex_1()
-                        .label("Close · Esc")
-                        .rack(&t)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.panel_resize.finish();
-                            close_details(&mut this.details);
-                            cx.notify();
-                        })),
-                )
-                .child(
-                    Button::new("kill")
-                        .debug_selector(|| "kill".into())
-                        .flex_1()
-                        .label("Kill · X")
-                        .rack(&t)
-                        .danger()
-                        .disabled(self.process_exited())
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            let alive = !this.process_exited();
-                            if let Some(d) = this.details.as_mut() {
-                                d.request_kill(key, alive);
-                            }
-                            cx.notify();
-                        })),
-                ),
-        );
+        let mut frame = frame
+            .child(detail_body(panel, &details.body_scroll).probe("detail-body"))
+            .child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .flex_shrink_0()
+                    .px(px(12.))
+                    .py(px(10.))
+                    .child(
+                        Button::new("close-details")
+                            .debug_selector(|| "close-details".into())
+                            .flex_1()
+                            .label("Close · Esc")
+                            .rack(&t)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.panel_resize.finish();
+                                close_details(&mut this.details);
+                                cx.notify();
+                            }))
+                            .probe("close-details"),
+                    )
+                    .child(
+                        Button::new("kill")
+                            .debug_selector(|| "kill".into())
+                            .flex_1()
+                            .label("Kill · X")
+                            .rack(&t)
+                            .danger()
+                            .disabled(self.process_exited())
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let alive = !this.process_exited();
+                                if let Some(d) = this.details.as_mut() {
+                                    d.request_kill(key, alive);
+                                }
+                                cx.notify();
+                            })),
+                    ),
+            );
         frame = frame.child(self.panel_resize_handle(cx));
         frame = frame.child(self.panel_resize_events(cx));
         Some(frame)

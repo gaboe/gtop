@@ -15,6 +15,7 @@ use gtop_core::{
     monitoring::{BatteryState, MemoryBreakdown, Power},
     CpuBanks, CpuTopology,
 };
+use rust_gui_testing_gpui::ProbeExt;
 use std::{
     cell::RefCell,
     collections::HashMap,
@@ -1805,7 +1806,8 @@ impl Monitor {
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.memory_expanded = !this.memory_expanded;
                         cx.notify();
-                    })),
+                    }))
+                    .probe("memory-window"),
             )
         } else {
             tower.child(memory)
