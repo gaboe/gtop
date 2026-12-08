@@ -5340,6 +5340,7 @@ dependencies = [
 [[package]]
 name = "rust-gui-testing-core"
 version = "0.1.0"
+source = "git+https://github.com/gaboe/rust-gui-testing?rev=851ea2a#851ea2a52429e2c97fe25712dd5f1a4348c0d6bf"
 dependencies = [
  "serde",
  "serde_json",
@@ -5348,6 +5349,7 @@ dependencies = [
 [[package]]
 name = "rust-gui-testing-gpui"
 version = "0.1.0"
+source = "git+https://github.com/gaboe/rust-gui-testing?rev=851ea2a#851ea2a52429e2c97fe25712dd5f1a4348c0d6bf"
 dependencies = [
  "anyhow",
  "gpui-pre",

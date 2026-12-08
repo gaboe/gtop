@@ -16,7 +16,7 @@ history-profile = []
 
 [dependencies]
 gtop-core = { path = "../gtop-core", version = "1.2.0" }
-rust-gui-testing-gpui = { path = "/Users/gabrielecegi/op/rust-gui-testing/crates/rust-gui-testing-gpui", default-features = false }
+rust-gui-testing-gpui = { git = "https://github.com/gaboe/rust-gui-testing", rev = "851ea2a", default-features = false }
 gtop-disk = { path = "../gtop-disk" }
 gpui = { package = "gpui-pre", version = "=0.3.9", features = ["profiler"] }
 gpui-base = "=0.8.0"
@@ -35,8 +35,8 @@ image = { version = "=0.25.10", default-features = false, features = ["png"] }
 rusqlite = { version = "=0.41.0", features = ["bundled"] }
 
 [dev-dependencies]
-rust-gui-testing-core = { path = "/Users/gabrielecegi/op/rust-gui-testing/crates/rust-gui-testing-core" }
-rust-gui-testing-gpui = { path = "/Users/gabrielecegi/op/rust-gui-testing/crates/rust-gui-testing-gpui" }
+rust-gui-testing-core = { git = "https://github.com/gaboe/rust-gui-testing", rev = "851ea2a" }
+rust-gui-testing-gpui = { git = "https://github.com/gaboe/rust-gui-testing", rev = "851ea2a" }
 gpui-platform = { package = "gpui-pre-platform", version = "=0.3.9", features = ["test-support"] }
 tempfile = "3"
 gpui = { package = "gpui-pre", version = "=0.3.9", features = ["test-support"] }
