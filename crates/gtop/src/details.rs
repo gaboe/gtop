@@ -695,7 +695,9 @@ impl Monitor {
                         .rack(&t)
                         .small()
                         .disabled(!self.environment_enabled())
-                        .on_click(cx.listener(|this, _, w, cx| this.fetch_environment(w, cx))),
+                        .on_click(cx.listener(|this, _, w, cx| this.fetch_environment(w, cx)))
+                        .probe("toggle-environment")
+                        .role("button"),
                 ),
             environment,
         ));
@@ -744,7 +746,9 @@ impl Monitor {
                                     d.request_kill(key, alive);
                                 }
                                 cx.notify();
-                            })),
+                            }))
+                            .probe("kill")
+                            .role("button"),
                     ),
             );
         frame = frame.child(self.panel_resize_handle(cx));
@@ -1344,14 +1348,6 @@ struct DetailSelectableText {
     selection_color: u32,
 }
 
-impl IntoElement for DetailSelectableText {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
 impl Element for DetailSelectableText {
     type RequestLayoutState = Rc<RefCell<DetailTextParticipant>>;
     type PrepaintState = Hitbox;
@@ -1892,11 +1888,12 @@ mod tests {
                 cx,
             );
             window.dispatch_event(
-                ScrollWheelEvent {
+                ScrollEvent {
                     position,
                     delta: ScrollDelta::Pixels(point(px(-20_000.), px(0.))),
                     modifiers: Modifiers::default(),
                     touch_phase: TouchPhase::Moved,
+                    source: ScrollSource::Pointer,
                 }
                 .to_platform_input(),
                 cx,
