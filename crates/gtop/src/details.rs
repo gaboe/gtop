@@ -679,28 +679,49 @@ impl Monitor {
             details.copy_selection.clone(),
             cx,
         );
+        let environment_disabled = !self.environment_enabled();
+        let toggle = Button::new("toggle-environment")
+            .label(if details.environment_open {
+                "HIDE · E"
+            } else {
+                "LOAD · E"
+            })
+            .rack(&t)
+            .small()
+            .disabled(environment_disabled)
+            .on_click(cx.listener(|this, _, w, cx| this.fetch_environment(w, cx)))
+            .probe("toggle-environment");
+        let toggle = if environment_disabled {
+            toggle.disabled()
+        } else {
+            toggle
+        };
         panel = panel.child(environment_section(
             div()
                 .flex()
                 .items_center()
                 .justify_between()
                 .child(crate::rack::label("ENVIRONMENT", &t))
-                .child(
-                    Button::new("toggle-environment")
-                        .label(if details.environment_open {
-                            "HIDE · E"
-                        } else {
-                            "LOAD · E"
-                        })
-                        .rack(&t)
-                        .small()
-                        .disabled(!self.environment_enabled())
-                        .on_click(cx.listener(|this, _, w, cx| this.fetch_environment(w, cx)))
-                        .probe("toggle-environment")
-                        .role("button"),
-                ),
+                .child(toggle.role("button")),
             environment,
         ));
+        let kill_disabled = self.process_exited();
+        let kill = Button::new("kill")
+            .debug_selector(|| "kill".into())
+            .flex_1()
+            .label("Kill · X")
+            .rack(&t)
+            .danger()
+            .disabled(kill_disabled)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let alive = !this.process_exited();
+                if let Some(d) = this.details.as_mut() {
+                    d.request_kill(key, alive);
+                }
+                cx.notify();
+            }))
+            .probe("kill");
+        let kill = if kill_disabled { kill.disabled() } else { kill };
         let mut frame = frame
             .child(
                 detail_body(panel, &details.body_scroll)
@@ -732,24 +753,7 @@ impl Monitor {
                             .probe("close-details")
                             .role("button"),
                     )
-                    .child(
-                        Button::new("kill")
-                            .debug_selector(|| "kill".into())
-                            .flex_1()
-                            .label("Kill · X")
-                            .rack(&t)
-                            .danger()
-                            .disabled(self.process_exited())
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                let alive = !this.process_exited();
-                                if let Some(d) = this.details.as_mut() {
-                                    d.request_kill(key, alive);
-                                }
-                                cx.notify();
-                            }))
-                            .probe("kill")
-                            .role("button"),
-                    ),
+                    .child(kill.role("button")),
             );
         frame = frame.child(self.panel_resize_handle(cx));
         frame = frame.child(self.panel_resize_events(cx));

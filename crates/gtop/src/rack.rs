@@ -517,9 +517,17 @@ const WIN_DOT_CACHE_SLOTS: usize = 32;
 const WIN_DOT_CACHE_MAX_BYTES: usize = 16 * 1024 * 1024;
 const WIN_DOT_CACHE_MAX_CURVES: usize = 524_288;
 const WIN_DOT_CACHE_MAX_ENTRY_CURVES: usize = 131_072;
-/// gpui keeps its path curve type private; this is its size (four points,
-/// a sign and padding), which budgets the cache bytes.
-const WIN_DOT_CURVE_BYTES: usize = 40;
+/// The size of a gpui path curve, which budgets the cache bytes.
+const WIN_DOT_CURVE_BYTES: usize = std::mem::size_of::<gpui::PathCurve>();
+/// An `Arc<[PathCurve]>` keeps its strong and weak counts before its curves.
+const WIN_DOT_ARC_HEADER_BYTES: usize = 2 * std::mem::size_of::<usize>();
+
+/// The bytes one stored path holds: its curves and its `Arc` header.
+fn path_bytes(curves: usize) -> Option<usize> {
+    curves
+        .checked_mul(WIN_DOT_CURVE_BYTES)?
+        .checked_add(WIN_DOT_ARC_HEADER_BYTES)
+}
 /// A dot is a closed square of four line curves.
 const WIN_DOT_CURVES: usize = 4;
 
@@ -598,7 +606,10 @@ impl WinDotCache {
             |(curves, bytes), entry| {
                 let capacity = entry.path.as_ref().map_or(0, |path| path.curves);
                 let next_curves = curves.checked_add(capacity)?;
-                let entry_bytes = capacity.checked_mul(WIN_DOT_CURVE_BYTES)?;
+                let entry_bytes = match entry.path.as_ref() {
+                    Some(path) => path_bytes(path.curves)?,
+                    None => 0,
+                };
                 let next_bytes = bytes.checked_add(entry_bytes)?;
                 Some((next_curves, next_bytes))
             },
@@ -622,7 +633,10 @@ impl WinDotCache {
         max_entry_curves: usize,
     ) -> WinDotAdmission {
         let capacity = path.as_ref().map_or(0, |path| path.curves);
-        let Some(entry_bytes) = capacity.checked_mul(WIN_DOT_CURVE_BYTES) else {
+        let Some(entry_bytes) = path
+            .as_ref()
+            .map_or(Some(0), |path| path_bytes(path.curves))
+        else {
             return WinDotAdmission::Bypassed(path);
         };
         let Some(entry_bytes_with_metadata) =
@@ -2499,7 +2513,8 @@ impl Monitor {
                                     .flex_1()
                                     .min_h_0(),
                                 ),
-                        ),
+                        )
+                        .probe("history-table"),
                 );
         } else {
             let h = &self.history[0];
@@ -3548,7 +3563,7 @@ mod tests {
         lit_unit, memory_items, memory_share, purgeable_label, toggles_memory_breakdown,
         vfd_digit_width, Bounds, DrawMetrics, Pixels, Tokens, DIGIT_GHOST_TEST_TEXTS, UNIT_GLYPHS,
         UNIT_GLYPH_TEST_BOUNDS, WIN_DOT_CACHE_MAX_BYTES, WIN_DOT_CACHE_MAX_CURVES,
-        WIN_DOT_CACHE_MAX_ENTRY_CURVES, WIN_DOT_CACHE_SLOTS, WIN_DOT_CURVE_BYTES,
+        WIN_DOT_CACHE_MAX_ENTRY_CURVES, WIN_DOT_CACHE_SLOTS,
     };
     use gpui::{prelude::*, px, TestAppContext, Window};
     use gtop_core::monitoring::{BatteryState, Power};
@@ -4046,7 +4061,7 @@ mod tests {
         let mut path = super::build_win_dots(second_bounds).unwrap();
         path.curves += 8;
         let capacity = path.curves;
-        let bytes = fixed_bytes + capacity * WIN_DOT_CURVE_BYTES;
+        let bytes = fixed_bytes + super::path_bytes(capacity).unwrap();
         assert!(matches!(
             cache.admit_and_clone(second_key, Some(path), bytes, capacity, capacity),
             super::WinDotAdmission::Retained(Some(_))
@@ -4083,7 +4098,7 @@ mod tests {
         ));
         assert_eq!(
             cache.retained_usage(),
-            Some((capacity, fixed_bytes + capacity * WIN_DOT_CURVE_BYTES))
+            Some((capacity, fixed_bytes + super::path_bytes(capacity).unwrap()))
         );
 
         assert!(matches!(
@@ -4248,7 +4263,7 @@ mod tests {
         let c = dot_bounds(18.0, 0.0, 6.0, 6.0);
         let keys = [a, failed, b, c].map(|bounds| super::WinDotKey::from_bounds(bounds).unwrap());
         let capacity = dot_capacity(&super::build_win_dots(a).unwrap());
-        let entry_bytes = capacity * WIN_DOT_CURVE_BYTES;
+        let entry_bytes = super::path_bytes(capacity).unwrap();
         let fixed_bytes = std::mem::size_of::<std::cell::RefCell<super::WinDotCache>>();
 
         for (byte_limit, vertex_limit) in [
@@ -4372,7 +4387,7 @@ mod tests {
 
         let next_path = super::build_win_dots(next_bounds).unwrap();
         let byte_limit = std::mem::size_of::<std::cell::RefCell<super::WinDotCache>>()
-            + capacity * WIN_DOT_CURVE_BYTES
+            + super::path_bytes(capacity).unwrap()
             - 1;
         match cache.admit_and_clone(
             next_key,
@@ -4401,7 +4416,7 @@ mod tests {
         let c_key = super::WinDotKey::from_bounds(c).unwrap();
         let a_path = super::build_win_dots(a).unwrap();
         let entry_capacity = dot_capacity(&a_path);
-        let entry_bytes = entry_capacity * WIN_DOT_CURVE_BYTES;
+        let entry_bytes = super::path_bytes(entry_capacity).unwrap();
         let fixed_bytes = std::mem::size_of::<std::cell::RefCell<super::WinDotCache>>();
         let byte_limit = fixed_bytes + entry_bytes * 2;
         let vertex_limit = entry_capacity * 3;
@@ -4474,7 +4489,7 @@ mod tests {
             }
         }
 
-        let vertex_bytes = WIN_DOT_CACHE_MAX_ENTRY_CURVES * WIN_DOT_CURVE_BYTES;
+        let vertex_bytes = super::path_bytes(WIN_DOT_CACHE_MAX_ENTRY_CURVES).unwrap();
         let fixed_bytes = std::mem::size_of::<std::cell::RefCell<super::WinDotCache>>();
         assert!(fixed_bytes + vertex_bytes * 3 <= WIN_DOT_CACHE_MAX_BYTES);
         assert!(fixed_bytes + vertex_bytes * 4 > WIN_DOT_CACHE_MAX_BYTES);

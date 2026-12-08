@@ -1,9 +1,10 @@
 { "size": [1480, 950], "steps": [
   { "wait_for": "id:process-rows" },
   { "press": "id:view-1h" },
-  { "wait_for": "id:view-1h" },
+  { "wait_for": "id:history-table" },
   { "tree": "history" },
   { "press": "id:view-live" },
+  { "wait_for": "id:process-rows" },
   { "press": "id:row-1000" },
   { "wait_for": "id:kill" },
   { "tree": "details" },
