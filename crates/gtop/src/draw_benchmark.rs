@@ -2494,5 +2494,8 @@ fn detail_focus_transition(cx: &mut TestAppContext, key: &str) {
 }
 
 #[cfg(target_os = "macos")]
+#[path = "gui_check.rs"]
+mod gui_check;
+#[cfg(target_os = "macos")]
 #[path = "screenshots.rs"]
 mod screenshots;
