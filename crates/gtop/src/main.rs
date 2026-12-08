@@ -1057,7 +1057,7 @@ fn main() {
             ]);
             cx.set_menus([Menu::new("gtop").items([MenuItem::action("Quit gtop", Quit)])]);
             let bounds = Bounds::centered(None, size(px(1480.), px(930.)), cx);
-            cx.open_window(
+            let opened = cx.open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     window_min_size: Some(size(px(1200.), px(720.))),
@@ -1092,8 +1092,11 @@ fn main() {
                     *quit_monitor.borrow_mut() = Some(monitor.clone());
                     cx.new(|cx| Root::new(monitor, window, cx))
                 },
-            )
-            .expect("open gtop window");
+            );
+            cx.spawn(async move |_| {
+                opened.await.expect("open gtop window");
+            })
+            .detach();
             cx.activate(true);
         });
 }

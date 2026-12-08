@@ -968,7 +968,7 @@ impl Monitor {
                     cx.notify();
                 }),
             )
-            .on_scroll_wheel(cx.listener(|this, event: &ScrollWheelEvent, window, cx| {
+            .on_scroll(cx.listener(|this, event: &ScrollEvent, window, cx| {
                 let disk = this.disk.as_mut().unwrap();
                 let delta = event.delta.pixel_delta(px(20.));
                 let origin = disk.map.frame.borrow().origin;
@@ -2461,7 +2461,7 @@ mod tests {
         ] {
             visual.update(|window, cx| {
                 window.dispatch_event(
-                    ScrollWheelEvent {
+                    ScrollEvent {
                         position: pointer,
                         delta: ScrollDelta::Pixels(delta),
                         modifiers: Modifiers {
@@ -2469,6 +2469,7 @@ mod tests {
                             ..Default::default()
                         },
                         touch_phase: TouchPhase::Moved,
+                        source: ScrollSource::Pointer,
                     }
                     .to_platform_input(),
                     cx,
@@ -2652,11 +2653,12 @@ mod tests {
         visual.update(|window, cx| window.draw(cx).clear(cx));
         visual.update(|window, cx| {
             window.dispatch_event(
-                ScrollWheelEvent {
+                ScrollEvent {
                     position: menu.center(),
                     delta: ScrollDelta::Pixels(point(px(0.), px(-20000.))),
                     modifiers: Modifiers::default(),
                     touch_phase: TouchPhase::Moved,
+                    source: ScrollSource::Pointer,
                 }
                 .to_platform_input(),
                 cx,
@@ -3563,11 +3565,12 @@ mod tests {
         });
         visual.update(|window, cx| {
             window.dispatch_event(
-                ScrollWheelEvent {
+                ScrollEvent {
                     position: center,
                     delta: ScrollDelta::Pixels(point(px(0.), px(250.))),
                     modifiers: Modifiers::default(),
                     touch_phase: TouchPhase::Moved,
+                    source: ScrollSource::Pointer,
                 }
                 .to_platform_input(),
                 cx,
@@ -3601,7 +3604,7 @@ mod tests {
         });
         visual.update(|window, cx| {
             window.dispatch_event(
-                ScrollWheelEvent {
+                ScrollEvent {
                     position: center,
                     delta: ScrollDelta::Pixels(point(px(10.), px(-15.))),
                     modifiers: Modifiers {
@@ -3609,6 +3612,7 @@ mod tests {
                         ..Default::default()
                     },
                     touch_phase: TouchPhase::Moved,
+                    source: ScrollSource::Pointer,
                 }
                 .to_platform_input(),
                 cx,
@@ -4011,11 +4015,12 @@ mod tests {
                     cx,
                 );
                 window.dispatch_event(
-                    ScrollWheelEvent {
+                    ScrollEvent {
                         position: list.center(),
                         delta: ScrollDelta::Pixels(point(px(0.), px(-10000.))),
                         modifiers: Modifiers::default(),
                         touch_phase: TouchPhase::Moved,
+                        source: ScrollSource::Pointer,
                     }
                     .to_platform_input(),
                     cx,
@@ -4544,7 +4549,7 @@ mod tests {
             Arc::new(gpui_kit_assets::Assets),
             || {
                 Ok(Some(Box::new(
-                    gpui_apple::metal_renderer::MetalHeadlessRenderer::new(),
+                    gpui_apple::metal_renderer::MetalHeadlessRenderer::new()?,
                 )))
             },
         );

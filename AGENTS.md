@@ -14,6 +14,10 @@ cargo test --workspace
 
 On the host, also run `cargo test -p gtop-core kernel_table_and_pid_lookup_agree_on_live_and_zombie_identity -- --ignored`.
 
+## UI checks
+
+Prove a UI change with the `rust-gui-testing` skill. Run a script headless with `GTOP_GUI_CHECK_SCRIPT=<script.json> GTOP_GUI_CHECK_OUT=<dir> cargo test -p gtop gui_check -- --nocapture`. Scripts live in `crates/gtop/tests/gui_check/`; start from `main-screen.json`.
+
 ## Mutation tests
 
 - `.cargo/mutants.toml` lists the domain files that cargo-mutants mutates. GPUI views, FFI shells, and test code stay out.
@@ -43,7 +47,7 @@ On the host, also run `cargo test -p gtop-core kernel_table_and_pid_lookup_agree
 
 ## Dependencies
 
-- Stay on `gpui-pre` 0.3.9 and `gpui-component` 0.8.0.
+- Stay on `gpui-pre` 0.3.16 and `gpui-component` 0.13.0, the set that `rust-gui-testing` pins.
 - Do not add experimental dependencies, such as the `gpui-fast` backend, even for speed. Look for speed in gtop's own code first.
 
 ## Delivery
