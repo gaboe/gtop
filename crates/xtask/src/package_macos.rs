@@ -118,8 +118,8 @@ pub fn run(root: &Path) -> Result<ExitCode> {
         })
         .context("neither CARGO_HOME nor HOME is set")?;
     let registry_src = cargo_home.join("registry/src");
-    let gpui = find_registry_dir(&registry_src, "gpui-pre-0.3.9");
-    let assets = find_registry_dir(&registry_src, "gpui-kit-assets-0.8.0");
+    let gpui = find_registry_dir(&registry_src, "gpui-pre-0.3.16");
+    let assets = find_registry_dir(&registry_src, "gpui-kit-assets-0.13.0");
     let (Some(gpui), Some(assets)) = (gpui, assets) else {
         eprintln!("Could not find the pinned GPUI license files in the Cargo registry.");
         return Ok(ExitCode::from(1));
