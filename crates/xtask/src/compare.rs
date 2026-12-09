@@ -14,7 +14,6 @@ use sha2::{Digest, Sha256};
 
 use crate::proc;
 
-#[derive(clap::Args)]
 pub struct Args {
     /// Base tick_cost binary.
     pub base: PathBuf,
@@ -23,14 +22,72 @@ pub struct Args {
     /// Output directory for the saved runs and summary.
     pub output: PathBuf,
     /// Offset two default-cadence collectors by half an interval.
-    #[arg(long)]
     pub interleave: bool,
-    #[arg(long, default_value_t = 5, value_parser = clap::value_parser!(u64).range(1..))]
     pub runs: u64,
-    #[arg(long, default_value_t = 60, value_parser = clap::value_parser!(u64).range(1..))]
     pub ticks: u64,
-    #[arg(long, default_value_t = 3.0, value_parser = positive_finite)]
     pub interval: f64,
+}
+
+impl Args {
+    /// Adds the flags and positionals of the compare task.
+    pub fn augment(command: clap::Command) -> clap::Command {
+        command
+            .arg(crate::positional_path(
+                "base",
+                "BASE",
+                "Base tick_cost binary",
+            ))
+            .arg(crate::positional_path(
+                "candidate",
+                "CANDIDATE",
+                "Candidate tick_cost binary",
+            ))
+            .arg(crate::positional_path(
+                "output",
+                "OUTPUT",
+                "Output directory for the saved runs and summary",
+            ))
+            .arg(
+                clap::Arg::new("interleave")
+                    .long("interleave")
+                    .action(clap::ArgAction::SetTrue)
+                    .help("Offset two default-cadence collectors by half an interval"),
+            )
+            .arg(
+                clap::Arg::new("runs")
+                    .long("runs")
+                    .value_name("RUNS")
+                    .default_value("5")
+                    .value_parser(clap::value_parser!(u64).range(1..)),
+            )
+            .arg(
+                clap::Arg::new("ticks")
+                    .long("ticks")
+                    .value_name("TICKS")
+                    .default_value("60")
+                    .value_parser(clap::value_parser!(u64).range(1..)),
+            )
+            .arg(
+                clap::Arg::new("interval")
+                    .long("interval")
+                    .value_name("INTERVAL")
+                    .default_value("3")
+                    .value_parser(positive_finite),
+            )
+    }
+
+    /// Reads the parsed flags and positionals back into the struct.
+    pub fn from_matches(matches: &clap::ArgMatches) -> Self {
+        Self {
+            base: crate::arg_value(matches, "base"),
+            candidate: crate::arg_value(matches, "candidate"),
+            output: crate::arg_value(matches, "output"),
+            interleave: matches.get_flag("interleave"),
+            runs: crate::arg_value(matches, "runs"),
+            ticks: crate::arg_value(matches, "ticks"),
+            interval: crate::arg_value(matches, "interval"),
+        }
+    }
 }
 
 fn positive_finite(text: &str) -> std::result::Result<f64, String> {

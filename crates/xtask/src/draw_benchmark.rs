@@ -21,23 +21,62 @@ use patches::*;
 const MARKER: &str = ".draw-benchmark-source";
 const PINNED: &str = "gpui-pre-0.3.16";
 
-#[derive(clap::Args)]
 pub struct Args {
     /// Build without --release. Use it only to check the tool.
-    #[arg(long)]
     pub debug: bool,
     /// Retain test executable symbols for a separate profile.
-    #[arg(long)]
     pub symbols: bool,
     /// Dispatch real headless mouse, scroll and selection events.
-    #[arg(long)]
     pub interactions: bool,
     /// Measured draws per state, 5 to 100000.
-    #[arg(long, default_value_t = 31, value_parser = clap::value_parser!(u64).range(5..=100_000))]
     pub samples: u64,
     /// validate records work counts and scene digests; clean measures performance.
-    #[arg(long, default_value = "validate", value_parser = ["validate", "clean"])]
     pub mode: String,
+}
+
+impl Args {
+    /// Adds the flags of the draw-benchmark task.
+    pub fn augment(command: clap::Command) -> clap::Command {
+        command
+            .arg(flag("debug", "Build without --release. Use it only to check the tool"))
+            .arg(flag("symbols", "Retain test executable symbols for a separate profile"))
+            .arg(flag("interactions", "Dispatch real headless mouse, scroll and selection events"))
+            .arg(
+                clap::Arg::new("samples")
+                    .long("samples")
+                    .value_name("SAMPLES")
+                    .help("Measured draws per state, 5 to 100000")
+                    .default_value("31")
+                    .value_parser(clap::value_parser!(u64).range(5..=100_000)),
+            )
+            .arg(
+                clap::Arg::new("mode")
+                    .long("mode")
+                    .value_name("MODE")
+                    .help("validate records work counts and scene digests; clean measures performance")
+                    .default_value("validate")
+                    .value_parser(clap::builder::PossibleValuesParser::new(["validate", "clean"])),
+            )
+    }
+
+    /// Reads the parsed flags back into the struct.
+    pub fn from_matches(matches: &clap::ArgMatches) -> Self {
+        Self {
+            debug: matches.get_flag("debug"),
+            symbols: matches.get_flag("symbols"),
+            interactions: matches.get_flag("interactions"),
+            samples: crate::arg_value(matches, "samples"),
+            mode: crate::arg_value(matches, "mode"),
+        }
+    }
+}
+
+/// A long flag that is off unless given.
+fn flag(name: &'static str, help: &'static str) -> clap::Arg {
+    clap::Arg::new(name)
+        .long(name)
+        .action(clap::ArgAction::SetTrue)
+        .help(help)
 }
 
 /// SHA-256 over every file under a directory, by relative path, skipping the marker.

@@ -10,13 +10,25 @@ use serde_json::{Value, json};
 
 use super::*;
 
-#[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     Dense,
     Sparse,
 }
 
-#[derive(clap::Args)]
+impl clap::ValueEnum for Mode {
+    fn value_variants<'a>() -> &'a [Self] {
+        &[Mode::Dense, Mode::Sparse]
+    }
+
+    fn to_possible_value(&self) -> Option<clap::builder::PossibleValue> {
+        Some(match self {
+            Mode::Dense => clap::builder::PossibleValue::new("dense"),
+            Mode::Sparse => clap::builder::PossibleValue::new("sparse"),
+        })
+    }
+}
+
 pub struct Args {
     /// dense replays one fixture day for 1440 minutes; sparse replays the fixture as recorded.
     pub mode: Mode,
@@ -27,8 +39,48 @@ pub struct Args {
     /// Number of days to replay.
     pub days: i64,
     /// Seed database for an incremental audit.
-    #[arg(long)]
     pub seed: Option<PathBuf>,
+}
+
+impl Args {
+    /// Adds the positionals and the seed flag of the history-audit task.
+    pub fn augment(command: clap::Command) -> clap::Command {
+        command
+            .arg(
+                clap::Arg::new("mode")
+                    .value_name("MODE")
+                    .help("dense replays one fixture day for 1440 minutes; sparse replays the fixture as recorded")
+                    .required(true)
+                    .value_parser(clap::value_parser!(Mode)),
+            )
+            .arg(crate::positional_path("input", "INPUT", "Fixture JSON"))
+            .arg(crate::positional_path("directory", "DIRECTORY", "Directory that holds history.sqlite from the replay"))
+            .arg(
+                clap::Arg::new("days")
+                    .value_name("DAYS")
+                    .help("Number of days to replay")
+                    .required(true)
+                    .value_parser(clap::value_parser!(i64)),
+            )
+            .arg(
+                clap::Arg::new("seed")
+                    .long("seed")
+                    .value_name("SEED")
+                    .help("Seed database for an incremental audit")
+                    .value_parser(clap::value_parser!(PathBuf)),
+            )
+    }
+
+    /// Reads the parsed positionals and the seed flag back into the struct.
+    pub fn from_matches(matches: &clap::ArgMatches) -> Self {
+        Self {
+            mode: crate::arg_value(matches, "mode"),
+            input: crate::arg_value(matches, "input"),
+            directory: crate::arg_value(matches, "directory"),
+            days: crate::arg_value(matches, "days"),
+            seed: matches.get_one::<PathBuf>("seed").cloned(),
+        }
+    }
 }
 
 /// One fixture minute: its CPU and GPU totals, and per process (cpu, gpu, peak memory, peak cpu).
