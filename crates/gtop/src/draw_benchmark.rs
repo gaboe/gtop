@@ -1135,7 +1135,7 @@ fn full_monitor_draw_benchmark() {
                     "scene changed across identical full draws: {scenes:?}"
                 );
                 assert!(scenes[0].0 > 0 && scenes[0].1 > 0 && scenes[0].3 > 0 && scenes[0].4 > 0);
-                println!("scene view={name} scale={scale} paths={} vertices={} primitives={} elements={} glyph_sprites={} hash={:016x} equal={n}/{n}", scenes[0].0, scenes[0].1, scenes[0].2, scenes[0].3, scenes[0].4, scenes[0].5);
+                println!("scene view={name} scale={scale} paths={} curves={} primitives={} elements={} glyph_sprites={} hash={:016x} equal={n}/{n}", scenes[0].0, scenes[0].1, scenes[0].2, scenes[0].3, scenes[0].4, scenes[0].5);
             }
             println!("samples view={name} scale={scale} thread_cpu_ms={samples:?}");
             if name == "disk" {
