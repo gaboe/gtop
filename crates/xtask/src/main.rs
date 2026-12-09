@@ -30,10 +30,7 @@ enum Task {
     /// Mutation-test the lines changed since MUTANTS_BASE.
     /// Arguments after the task go to cargo mutants, for example: `cargo xtask mutants-diff -- -- column_widths::`.
     /// Only the variant is needed: mutants_diff reads the raw arguments, because clap drops one `--`.
-    MutantsDiff {
-        #[allow(dead_code)]
-        extra: Vec<String>,
-    },
+    MutantsDiff,
     /// Summarize a copy of perf.sqlite.
     PerfReport {
         /// Path to perf.sqlite.
@@ -173,12 +170,7 @@ impl Cli {
         };
         let task = match name {
             "package-macos" => Task::PackageMacos,
-            "mutants-diff" => Task::MutantsDiff {
-                extra: sub
-                    .get_many::<String>("extra")
-                    .map(|values| values.cloned().collect())
-                    .unwrap_or_default(),
-            },
+            "mutants-diff" => Task::MutantsDiff,
             "perf-report" => Task::PerfReport {
                 database: arg_value(sub, "database"),
             },
@@ -286,7 +278,7 @@ fn real_main() -> Result<ExitCode> {
     let root = repo_root()?;
     match cli.task {
         Task::PackageMacos => package_macos::run(&root),
-        Task::MutantsDiff { .. } => mutants_diff::run(&root, &after_task(&raw, "mutants-diff")),
+        Task::MutantsDiff => mutants_diff::run(&root, &after_task(&raw, "mutants-diff")),
         Task::PerfReport { database } => perf_report::run(&database),
         Task::Compare(args) => compare::run(&args),
         Task::VisibleIdle(args) => visible_idle::run(&args),
@@ -324,7 +316,7 @@ mod tests {
     fn mutants_diff_passes_its_arguments_through_in_order() {
         let cli =
             Cli::try_parse_from(["xtask", "mutants-diff", "--", "--", "column_widths::"]).unwrap();
-        assert!(matches!(cli.task, Task::MutantsDiff { .. }));
+        assert!(matches!(cli.task, Task::MutantsDiff));
         let raw = ["xtask", "mutants-diff", "--", "--", "column_widths::"].map(String::from);
         assert_eq!(
             after_task(&raw, "mutants-diff"),
