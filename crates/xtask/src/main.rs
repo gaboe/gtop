@@ -11,27 +11,27 @@ mod perf_report;
 mod proc;
 mod visible_idle;
 
+use std::any::Any;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{Context, Result};
-use clap::{Parser, Subcommand};
+use clap::builder::PossibleValuesParser;
+use clap::{Arg, ArgAction, ArgMatches, Command};
 
-#[derive(Parser)]
-#[command(name = "xtask", about = "gtop repository tasks")]
+/// The parsed command line: one task.
 struct Cli {
-    #[command(subcommand)]
     task: Task,
 }
 
-#[derive(Subcommand)]
 enum Task {
     /// Build, ad-hoc sign and print gtop.app.
     PackageMacos,
     /// Mutation-test the lines changed since MUTANTS_BASE.
     /// Arguments after the task go to cargo mutants, for example: `cargo xtask mutants-diff -- -- column_widths::`.
+    /// Only the variant is needed: mutants_diff reads the raw arguments, because clap drops one `--`.
     MutantsDiff {
-        #[arg(allow_hyphen_values = true, trailing_var_arg = true)]
+        #[allow(dead_code)]
         extra: Vec<String>,
     },
     /// Summarize a copy of perf.sqlite.
@@ -51,7 +51,6 @@ enum Task {
         input: PathBuf,
         /// Fresh output directory.
         output: PathBuf,
-        #[arg(long, default_value_t = 5)]
         trials: u64,
     },
     /// Sample one benchmark child with sample(1).
@@ -63,7 +62,6 @@ enum Task {
         /// Output directory.
         output: PathBuf,
         /// Storage format to profile.
-        #[arg(value_parser = ["json", "sqlite"])]
         mode: String,
     },
     /// Check a replayed history database against its fixture.
@@ -84,6 +82,175 @@ enum Task {
         /// Fresh output directory.
         output: PathBuf,
     },
+}
+
+#[cfg(test)]
+use std::ffi::OsString;
+
+impl Cli {
+    /// The clap command: one subcommand per task, with the flags each task takes.
+    fn command() -> Command {
+        Command::new("xtask")
+            .about("gtop repository tasks")
+            .subcommand_required(true)
+            .arg_required_else_help(true)
+            .subcommand(Command::new("package-macos").about("Build, ad-hoc sign and print gtop.app"))
+            .subcommand(
+                Command::new("mutants-diff")
+                    .about("Mutation-test the lines changed since MUTANTS_BASE. Arguments after the task go to cargo mutants, for example: `cargo xtask mutants-diff -- -- column_widths::`")
+                    .arg(
+                        Arg::new("extra")
+                            .value_name("EXTRA")
+                            .action(ArgAction::Append)
+                            .num_args(0..)
+                            .allow_hyphen_values(true)
+                            .trailing_var_arg(true),
+                    ),
+            )
+            .subcommand(
+                Command::new("perf-report")
+                    .about("Summarize a copy of perf.sqlite")
+                    .arg(positional_path("database", "DATABASE", "Path to perf.sqlite")),
+            )
+            .subcommand(compare::Args::augment(
+                Command::new("compare").about("Alternate release tick_cost binaries and compare CPU cost"),
+            ))
+            .subcommand(visible_idle::Args::augment(
+                Command::new("visible-idle").about("Sample a running, frontmost gtop for one minute"),
+            ))
+            .subcommand(draw_benchmark::Args::augment(
+                Command::new("draw-benchmark").about("Run the full Monitor draw benchmark on a patched GPUI copy"),
+            ))
+            .subcommand(
+                Command::new("history-run")
+                    .about("Alternate fresh-process JSON and SQLite trials")
+                    .arg(positional_path("input", "INPUT", "Fixture JSON"))
+                    .arg(positional_path("output", "OUTPUT", "Fresh output directory"))
+                    .arg(
+                        Arg::new("trials")
+                            .long("trials")
+                            .value_name("TRIALS")
+                            .default_value("5")
+                            .value_parser(clap::value_parser!(u64)),
+                    ),
+            )
+            .subcommand(
+                Command::new("history-profile")
+                    .about("Sample one benchmark child with sample(1)")
+                    .arg(positional_path("input", "INPUT", "Fixture JSON"))
+                    .arg(positional_path("store", "STORE", "Seed store directory"))
+                    .arg(positional_path("output", "OUTPUT", "Output directory"))
+                    .arg(
+                        Arg::new("mode")
+                            .value_name("MODE")
+                            .help("Storage format to profile")
+                            .required(true)
+                            .value_parser(PossibleValuesParser::new(["json", "sqlite"])),
+                    ),
+            )
+            .subcommand(history::audit::Args::augment(
+                Command::new("history-audit").about("Check a replayed history database against its fixture"),
+            ))
+            .subcommand(
+                Command::new("history-size")
+                    .about("Repeat a day 30 times and measure sizes")
+                    .arg(positional_path("input", "INPUT", "Fixture JSON"))
+                    .arg(positional_path("seed", "SEED", "Seed directory that holds history.sqlite"))
+                    .arg(positional_path("output", "OUTPUT", "Fresh output directory")),
+            )
+            .subcommand(
+                Command::new("history-size-levers")
+                    .about("Measure storage layout variants of a history database")
+                    .arg(positional_path("source", "SOURCE", "Source history.sqlite"))
+                    .arg(positional_path("output", "OUTPUT", "Fresh output directory")),
+            )
+    }
+
+    /// Reads the parsed command line back into the task it names.
+    fn from_matches(matches: &ArgMatches) -> Self {
+        let Some((name, sub)) = matches.subcommand() else {
+            unreachable!("clap requires a subcommand")
+        };
+        let task = match name {
+            "package-macos" => Task::PackageMacos,
+            "mutants-diff" => Task::MutantsDiff {
+                extra: sub
+                    .get_many::<String>("extra")
+                    .map(|values| values.cloned().collect())
+                    .unwrap_or_default(),
+            },
+            "perf-report" => Task::PerfReport {
+                database: arg_value(sub, "database"),
+            },
+            "compare" => Task::Compare(compare::Args::from_matches(sub)),
+            "visible-idle" => Task::VisibleIdle(visible_idle::Args::from_matches(sub)),
+            "draw-benchmark" => Task::DrawBenchmark(draw_benchmark::Args::from_matches(sub)),
+            "history-run" => Task::HistoryRun {
+                input: arg_value(sub, "input"),
+                output: arg_value(sub, "output"),
+                trials: arg_value(sub, "trials"),
+            },
+            "history-profile" => Task::HistoryProfile {
+                input: arg_value(sub, "input"),
+                store: arg_value(sub, "store"),
+                output: arg_value(sub, "output"),
+                mode: arg_value(sub, "mode"),
+            },
+            "history-audit" => Task::HistoryAudit(history::audit::Args::from_matches(sub)),
+            "history-size" => Task::HistorySize {
+                input: arg_value(sub, "input"),
+                seed: arg_value(sub, "seed"),
+                output: arg_value(sub, "output"),
+            },
+            "history-size-levers" => Task::HistorySizeLevers {
+                source: arg_value(sub, "source"),
+                output: arg_value(sub, "output"),
+            },
+            other => unreachable!("clap rejects the unknown task {other}"),
+        };
+        Self { task }
+    }
+
+    /// Parses the process arguments. Help and usage errors print and exit as clap does.
+    fn parse() -> Self {
+        Self::from_matches(&Self::command().get_matches())
+    }
+
+    /// Parses an argument list without exiting, so tests can check the errors.
+    #[cfg(test)]
+    fn try_parse_from<I, T>(args: I) -> std::result::Result<Self, clap::Error>
+    where
+        I: IntoIterator<Item = T>,
+        T: Into<OsString> + Clone,
+    {
+        Ok(Self::from_matches(
+            &Self::command().try_get_matches_from(args)?,
+        ))
+    }
+}
+
+/// A required positional argument that holds a path.
+pub(crate) fn positional_path(
+    name: &'static str,
+    value_name: &'static str,
+    help: &'static str,
+) -> Arg {
+    Arg::new(name)
+        .value_name(value_name)
+        .help(help)
+        .required(true)
+        .value_parser(clap::value_parser!(PathBuf))
+}
+
+/// The value of an argument that clap has already checked for presence and type.
+pub(crate) fn arg_value<T>(matches: &ArgMatches, id: &str) -> T
+where
+    T: Any + Clone + Send + Sync + 'static,
+{
+    matches
+        .get_one::<T>(id)
+        .cloned()
+        .unwrap_or_else(|| unreachable!("clap checks the argument {id}"))
 }
 
 /// The repository root: this crate lives at crates/xtask.

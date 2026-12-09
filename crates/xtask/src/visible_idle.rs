@@ -15,7 +15,6 @@ use anyhow::{Context, Result};
 use regex::Regex;
 use serde_json::{Value, json};
 
-#[derive(clap::Args)]
 pub struct Args {
     /// PID of the running gtop.
     pub pid: i32,
@@ -23,6 +22,39 @@ pub struct Args {
     pub frame_log: PathBuf,
     /// Output JSON path.
     pub output: PathBuf,
+}
+
+impl Args {
+    /// Adds the positionals of the visible-idle task.
+    pub fn augment(command: clap::Command) -> clap::Command {
+        command
+            .arg(
+                clap::Arg::new("pid")
+                    .value_name("PID")
+                    .help("PID of the running gtop")
+                    .required(true)
+                    .value_parser(clap::value_parser!(i32)),
+            )
+            .arg(crate::positional_path(
+                "frame_log",
+                "FRAME_LOG",
+                "Frame log that gtop writes to while it runs",
+            ))
+            .arg(crate::positional_path(
+                "output",
+                "OUTPUT",
+                "Output JSON path",
+            ))
+    }
+
+    /// Reads the parsed positionals back into the struct.
+    pub fn from_matches(matches: &clap::ArgMatches) -> Self {
+        Self {
+            pid: crate::arg_value(matches, "pid"),
+            frame_log: crate::arg_value(matches, "frame_log"),
+            output: crate::arg_value(matches, "output"),
+        }
+    }
 }
 
 const SECONDS: u64 = 60;
