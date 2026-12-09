@@ -8,7 +8,7 @@ Do not build or profile during the comparison.
 Run the alternating comparison from the repository root.
 
 ```sh
-rtk proxy python3 crates/gtop-core/benches/compare.py /absolute/base /absolute/candidate /absolute/results
+rtk proxy cargo xtask compare /absolute/base /absolute/candidate /absolute/results
 ```
 
 The defaults are five alternating pairs, 60 measured ticks per run, and the native app's default three-second interval.
@@ -62,7 +62,7 @@ Keep its window frontmost and exposed for the full measurement.
 Do not interact with it during the 60 seconds.
 
 ```sh
-rtk proxy python3 crates/gtop-core/benches/visible_idle.py GTOP_PID /absolute/new-frame.log /absolute/visible.json
+rtk proxy cargo xtask visible-idle GTOP_PID /absolute/new-frame.log /absolute/visible.json
 ```
 
 The script checks the frontmost PID before each of 60 `ps` samples.
