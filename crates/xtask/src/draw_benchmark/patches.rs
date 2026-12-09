@@ -43,26 +43,26 @@ pub const WINDOW_APPEND: &str = r##"
         #[allow(missing_docs)]
         pub fn draw_benchmark_equality_probes(&mut self) {
             use crate::AtlasBackend;
-            let original_background = self.rendered_frame.scene.paths[0].color;
-            self.rendered_frame.scene.paths[0].color = crate::linear_gradient(90.,
+            let original_background = self.rendered_frame.scene.paths[0].draw_benchmark_paint_mut().color;
+            self.rendered_frame.scene.paths[0].draw_benchmark_paint_mut().color = crate::linear_gradient(90.,
                 crate::linear_color_stop(crate::rgb(0xff0000), 0.),
                 crate::linear_color_stop(crate::rgb(0x0000ff), 1.));
             let before = self.draw_benchmark_scene().5;
-            let old_space = self.rendered_frame.scene.paths[0].color.color_space;
-            self.rendered_frame.scene.paths[0].color.color_space = match old_space {
+            let old_space = self.rendered_frame.scene.paths[0].draw_benchmark_paint_mut().color.color_space;
+            self.rendered_frame.scene.paths[0].draw_benchmark_paint_mut().color.color_space = match old_space {
                 crate::ColorSpace::Srgb => crate::ColorSpace::Oklab,
                 crate::ColorSpace::Oklab => crate::ColorSpace::Srgb,
             };
             assert_ne!(before, self.draw_benchmark_scene().5, "color-space mutation escaped digest");
-            self.rendered_frame.scene.paths[0].color.color_space = old_space;
+            self.rendered_frame.scene.paths[0].draw_benchmark_paint_mut().color.color_space = old_space;
             let tile = self.rendered_frame.scene.monochrome_sprites[0].tile;
             let key = (tile.texture_id.index, tile.tile_id.0);
             let saved = crate::platform::DRAW_BENCH_TILES.with(|tiles| tiles.borrow().clone());
             let mut backend = crate::HeadlessAtlasBackend::default();
-            let a = backend.insert(tile.texture_id.kind, crate::size(crate::DevicePixels(2), crate::DevicePixels(2)), &[0; 16]).unwrap();
+            let a = backend.insert(tile.texture_id.kind, false, crate::size(crate::DevicePixels(2), crate::DevicePixels(2)), &[0; 16]).unwrap();
             let first = crate::platform::DRAW_BENCH_TILES.with(|tiles| tiles.borrow()[&(a.texture_id.index, a.tile_id.0)]);
             let mut backend = crate::HeadlessAtlasBackend::default();
-            let b = backend.insert(tile.texture_id.kind, crate::size(crate::DevicePixels(2), crate::DevicePixels(2)), &[255; 16]).unwrap();
+            let b = backend.insert(tile.texture_id.kind, false, crate::size(crate::DevicePixels(2), crate::DevicePixels(2)), &[255; 16]).unwrap();
             let second = crate::platform::DRAW_BENCH_TILES.with(|tiles| tiles.borrow()[&(b.texture_id.index, b.tile_id.0)]);
             assert_eq!(a, b);
             assert_ne!(first, second);
@@ -73,7 +73,7 @@ pub const WINDOW_APPEND: &str = r##"
             assert_ne!(first_scene, self.draw_benchmark_scene().5, "atlas mutation escaped digest");
             crate::platform::DRAW_BENCH_TILES.with(|tiles| *tiles.borrow_mut() = saved);
             assert_eq!(before, self.draw_benchmark_scene().5);
-            self.rendered_frame.scene.paths[0].color = original_background;
+            self.rendered_frame.scene.paths[0].draw_benchmark_paint_mut().color = original_background;
         }
         #[allow(missing_docs)]
         pub fn draw_benchmark_scene(&self) -> (usize, usize, usize, usize, usize, u64) {
@@ -84,7 +84,7 @@ pub const WINDOW_APPEND: &str = r##"
             format!("{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}", scene.paths, scene.quads,
                 scene.shadows, scene.underlines, scene.monochrome_sprites, scene.subpixel_sprites,
                 scene.polychrome_sprites, scene.surfaces).hash(&mut hash);
-            for background in scene.paths.iter().map(|p| &p.color).chain(scene.quads.iter().map(|q| &q.background)) {
+            for background in scene.paths.iter().map(|p| &p.draw_benchmark_paint().color).chain(scene.quads.iter().map(|q| &q.background)) {
                 format!("{:?}", (background.tag, background.color_space, background.solid,
                     background.gradient_angle_or_pattern_height, background.colors)).hash(&mut hash);
             }
@@ -97,7 +97,7 @@ pub const WINDOW_APPEND: &str = r##"
                 });
             }
             let glyphs = scene.monochrome_sprites.len() + scene.subpixel_sprites.len();
-            (scene.paths.len(), scene.paths.iter().map(|path| path.vertices.len()).sum(),
+            (scene.paths.len(), scene.paths.iter().map(|path| path.draw_benchmark_vertex_count()).sum(),
                 scene.paths.len() + scene.quads.len() + scene.shadows.len() + scene.underlines.len()
                 + glyphs + scene.polychrome_sprites.len() + scene.surfaces.len(),
                 crate::element::DRAW_BENCH_ELEMENTS.with(|count| count.get()), glyphs, hash.finish())
@@ -126,19 +126,17 @@ impl App {
 }
 "##;
 
-pub const PLATFORM_ANCHOR_BYTES: &str = "        _bytes: &[u8],\n    ) -> Result<AtlasTile> {";
+pub const PLATFORM_ANCHOR_TILE: &str = r##"        self.texture_bytes.insert(texture_id, bytes);
+        Ok(AtlasTile {"##;
 
-pub const PLATFORM_REPLACEMENT_BYTES: &str = "        bytes: &[u8],\n    ) -> Result<AtlasTile> {";
-
-pub const PLATFORM_ANCHOR_TILE: &str =
-    "        let tile_id = self.next_id;\n        Ok(AtlasTile {";
-
-pub const PLATFORM_REPLACEMENT_TILE: &str = "        let tile_id = self.next_id;
-        use std::hash::{Hash, Hasher};
-        let mut digest = std::collections::hash_map::DefaultHasher::new();
-        bytes.hash(&mut digest);
-        DRAW_BENCH_TILES.with(|tiles| tiles.borrow_mut().insert((texture_id, tile_id), digest.finish()));
-        Ok(AtlasTile {";
+pub const PLATFORM_REPLACEMENT_TILE: &str = r##"        {
+            use std::hash::{Hash, Hasher};
+            let mut digest = std::collections::hash_map::DefaultHasher::new();
+            _bytes.hash(&mut digest);
+            DRAW_BENCH_TILES.with(|tiles| tiles.borrow_mut().insert((texture_id.index, tile_id), digest.finish()));
+        }
+        self.texture_bytes.insert(texture_id, bytes);
+        Ok(AtlasTile {"##;
 
 pub const PLATFORM_APPEND: &str = r##"
 thread_local! {
@@ -159,5 +157,33 @@ pub fn draw_benchmark_record_draws(enabled: bool) {
 #[allow(missing_docs)]
 pub fn draw_benchmark_take_draws() -> Vec<u64> {
     element::DRAW_BENCH_TIMES.with(|times| std::mem::take(&mut *times.borrow_mut()))
+}
+"##;
+
+/// Accessors that the draw benchmark's probes and digest need in this GPUI.
+pub const SCENE_APPEND: &str = r##"
+impl PaintedPath {
+    #[allow(missing_docs)]
+    pub(crate) fn draw_benchmark_paint(&self) -> &PathPaint {
+        &self.paint
+    }
+    #[allow(missing_docs)]
+    pub(crate) fn draw_benchmark_paint_mut(&mut self) -> &mut PathPaint {
+        &mut self.paint
+    }
+    /// Curves stand in for the vertex count of older GPUI, which this version does not keep.
+    #[allow(missing_docs)]
+    pub(crate) fn draw_benchmark_vertex_count(&self) -> usize {
+        self.tiles.draw_benchmark_curve_count()
+    }
+}
+"##;
+
+pub const PATH_WINDING_APPEND: &str = r##"
+impl PathTiles {
+    #[allow(missing_docs)]
+    pub(crate) fn draw_benchmark_curve_count(&self) -> usize {
+        self.curves.len()
+    }
 }
 "##;

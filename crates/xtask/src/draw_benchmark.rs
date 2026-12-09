@@ -19,7 +19,7 @@ use walkdir::WalkDir;
 use patches::*;
 
 const MARKER: &str = ".draw-benchmark-source";
-const PINNED: &str = "gpui-pre-0.3.9";
+const PINNED: &str = "gpui-pre-0.3.16";
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -127,6 +127,8 @@ fn patch_tree(scratch: &Path) -> Result<()> {
     let window = scratch.join("src/window.rs");
     replace_once(&window, WINDOW_ANCHOR, WINDOW_REPLACEMENT)?;
     append(&window, WINDOW_APPEND)?;
+    append(&scratch.join("src/scene.rs"), SCENE_APPEND)?;
+    append(&scratch.join("src/path_winding.rs"), PATH_WINDING_APPEND)?;
 
     append(
         &scratch.join("src/app/test_context.rs"),
@@ -135,7 +137,6 @@ fn patch_tree(scratch: &Path) -> Result<()> {
     append(&scratch.join("src/app.rs"), APP_APPEND)?;
 
     let platform = scratch.join("src/platform.rs");
-    replace_once(&platform, PLATFORM_ANCHOR_BYTES, PLATFORM_REPLACEMENT_BYTES)?;
     replace_once(&platform, PLATFORM_ANCHOR_TILE, PLATFORM_REPLACEMENT_TILE)?;
     append(&platform, PLATFORM_APPEND)?;
 
@@ -169,7 +170,7 @@ fn prepare(source: &Path, scratch: &Path) -> Result<String> {
 fn patched_lock(original: &[u8]) -> Result<Vec<u8>> {
     let text = std::str::from_utf8(original).context("Cargo.lock is not UTF-8")?;
     let pattern = Regex::new(
-        r#"(\[\[package\]\]\nname = "gpui-pre"\nversion = "0.3.9"\n)source = "[^"\n]+"\nchecksum = "[^"\n]+"\n"#,
+        r#"(\[\[package\]\]\nname = "gpui-pre"\nversion = "0.3.16"\n)source = "[^"\n]+"\nchecksum = "[^"\n]+"\n"#,
     )?;
     if pattern.find_iter(text).count() != 1 {
         bail!("expected one registry gpui-pre lock entry; run stock cargo first");
@@ -213,7 +214,7 @@ fn check_dimension(name: &str, value: Option<&OsStr>, maximum: u64) -> Result<()
     }
 }
 
-/// The cached upstream source: exactly one directory named gpui-pre-0.3.9 under the registry.
+/// The cached upstream source: exactly one directory named gpui-pre-0.3.16 under the registry.
 fn pinned_source(cargo_home: &Path) -> Result<PathBuf> {
     let registry = cargo_home.join("registry/src");
     let mut matches = Vec::new();
@@ -369,7 +370,7 @@ mod tests {
     use super::*;
 
     fn lock_with(source_line: &str) -> Vec<u8> {
-        format!("[[package]]\nname = \"gpui-pre\"\nversion = \"0.3.9\"\n{source_line}\ndependencies = []\n").into_bytes()
+        format!("[[package]]\nname = \"gpui-pre\"\nversion = \"0.3.16\"\n{source_line}\ndependencies = []\n").into_bytes()
     }
 
     #[test]
@@ -378,7 +379,7 @@ mod tests {
         let patched = patched_lock(&original).unwrap();
         assert_eq!(
             patched,
-            b"[[package]]\nname = \"gpui-pre\"\nversion = \"0.3.9\"\ndependencies = []\n"
+            b"[[package]]\nname = \"gpui-pre\"\nversion = \"0.3.16\"\ndependencies = []\n"
         );
     }
 
@@ -431,7 +432,7 @@ mod tests {
 
     /// Needs the pinned upstream source in the Cargo registry; run with --ignored.
     #[test]
-    #[ignore = "needs the cached gpui-pre-0.3.9 source"]
+    #[ignore = "needs the cached gpui-pre-0.3.16 source"]
     fn prepared_cache_is_reused_and_repaired() {
         let source = pinned_source(
             &env::var_os("HOME")
