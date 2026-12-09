@@ -430,6 +430,20 @@ mod tests {
         assert!(test_executable(r#"{"reason":"build-finished"}"#).is_err());
     }
 
+    #[test]
+    fn scene_line_names_its_curve_count() {
+        let bench = include_str!("../../gtop/src/draw_benchmark.rs");
+        assert!(
+            bench.contains("paths={} curves={} primitives"),
+            "scene line"
+        );
+        assert!(
+            !bench.contains("vertices={}"),
+            "scene line still says vertices"
+        );
+        assert!(include_str!("../README.md").contains("`curves` field"));
+    }
+
     /// Needs the pinned upstream source in the Cargo registry; run with --ignored.
     #[test]
     #[ignore = "needs the cached gpui-pre-0.3.16 source"]

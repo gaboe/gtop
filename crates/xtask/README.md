@@ -55,7 +55,7 @@ Scene equality covers every primitive vector in draw order. Pinned scene structs
 
 The copied HeadlessAtlasBackend hashes raster bytes at insertion. Scene digests include the content digest of each used monochrome, subpixel and polychrome tile. The validation pass tests same-size zero versus 255 atlas bytes and a gradient color-space mutation. Both must change the scene digest. This proves equality of scene construction and raster inputs for this pinned source, not GPU pixel equality. An equivalent rendering with a changed primitive representation can have a different digest. The digest uses Rust DefaultHasher and is scoped to this compiler and pinned dependency set.
 
-Save complete validation output as a reference before optimization. Compare `scene` lines across independent runs at both scales. Save raw CPU samples and successful draw counts. Alternate at least five runs per side for sensitivity and observer calibration. Report median and range. A gap inside run variation is inconclusive. A busy machine can affect thread CPU through frequency and cache contention.
+Save complete validation output as a reference before optimization. Compare `scene` lines across independent runs at both scales. The `curves` field in each `scene` line sums, over all paths, the curve entries that each path stores for its tiles, so a curve that two tiles store counts twice. It is not a vertex count. Save raw CPU samples and successful draw counts. Alternate at least five runs per side for sensitivity and observer calibration. Report median and range. A gap inside run variation is inconclusive. A busy machine can affect thread CPU through frequency and cache contention.
 
 Run isolated state probes with this command.
 

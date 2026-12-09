@@ -97,7 +97,7 @@ pub const WINDOW_APPEND: &str = r##"
                 });
             }
             let glyphs = scene.monochrome_sprites.len() + scene.subpixel_sprites.len();
-            (scene.paths.len(), scene.paths.iter().map(|path| path.draw_benchmark_vertex_count()).sum(),
+            (scene.paths.len(), scene.paths.iter().map(|path| path.draw_benchmark_curve_count()).sum(),
                 scene.paths.len() + scene.quads.len() + scene.shadows.len() + scene.underlines.len()
                 + glyphs + scene.polychrome_sprites.len() + scene.surfaces.len(),
                 crate::element::DRAW_BENCH_ELEMENTS.with(|count| count.get()), glyphs, hash.finish())
@@ -173,7 +173,7 @@ impl PaintedPath {
     }
     /// Curves stand in for the vertex count of older GPUI, which this version does not keep.
     #[allow(missing_docs)]
-    pub(crate) fn draw_benchmark_vertex_count(&self) -> usize {
+    pub(crate) fn draw_benchmark_curve_count(&self) -> usize {
         self.tiles.draw_benchmark_curve_count()
     }
 }

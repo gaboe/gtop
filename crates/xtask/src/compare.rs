@@ -410,24 +410,21 @@ fn build_run(
 /// The smallest or largest process count, keeping the JSON number as the collector wrote it.
 /// The first row wins a tie, as Python's min and max did.
 fn process_value(rows: &[Value], pick_max: bool) -> Value {
-    let mut best: Option<&Value> = None;
+    let mut best: Option<(f64, &Value)> = None;
     for row in rows {
         let Some(value) = row.get("processes") else {
             continue;
         };
-        best = Some(match best {
-            None => value,
-            Some(current) => {
-                let (candidate, held) = (field(row, "processes"), field(current, "processes"));
-                if (pick_max && candidate > held) || (!pick_max && candidate < held) {
-                    value
-                } else {
-                    current
-                }
-            }
-        });
+        let candidate = field(row, "processes");
+        let replaces = match best {
+            None => true,
+            Some((held, _)) => (pick_max && candidate > held) || (!pick_max && candidate < held),
+        };
+        if replaces {
+            best = Some((candidate, value));
+        }
     }
-    best.cloned().unwrap_or(Value::Null)
+    best.map_or(Value::Null, |(_, value)| value.clone())
 }
 
 fn summary_side(runs: &[Run], side: &str) -> Value {
@@ -561,43 +558,41 @@ pub fn run(args: &Args) -> Result<ExitCode> {
     report.insert("runs".into(), Value::Array(Vec::new()));
     report.insert("binaries".into(), Value::Object(binaries_json));
     let mut runs: Vec<Run> = Vec::new();
+    let mut record = |pair: u64, side: &'static str, result: Measured| -> Result<()> {
+        let (run, errors) = build_run(pair, side, result, args, cores)?;
+        report["runs"]
+            .as_array_mut()
+            .context("runs")?
+            .push(run.json.clone());
+        fs::write(
+            args.output.join("results.json"),
+            serde_json::to_string_pretty(&Value::Object(report.clone()))? + "\n",
+        )?;
+        let mut printed = run.json.clone();
+        if let Some(object) = printed.as_object_mut() {
+            object.remove("rows");
+        }
+        println!("{}", serde_json::to_string(&printed)?);
+        std::io::stdout().flush()?;
+        runs.push(run);
+        if errors > 0 {
+            bail!("Invalid run. See saved output.");
+        }
+        Ok(())
+    };
     for pair in 0..args.runs {
-        let measured: Vec<(&'static str, Measured)> = if args.interleave {
+        if args.interleave {
             let [base, candidate] = measure_pair(
                 [binaries[0].0.as_path(), binaries[1].0.as_path()],
                 args.ticks,
                 args.interval,
             )?;
-            vec![("base", base), ("candidate", candidate)]
+            record(pair, "base", base)?;
+            record(pair, "candidate", candidate)?;
         } else {
-            let mut sequential = Vec::new();
             for (index, side) in SIDES.iter().enumerate() {
-                sequential.push((
-                    *side,
-                    measure(&binaries[index].0, args.ticks, args.interval)?,
-                ));
-            }
-            sequential
-        };
-        for (side, result) in measured {
-            let (run, errors) = build_run(pair, side, result, args, cores)?;
-            report["runs"]
-                .as_array_mut()
-                .context("runs")?
-                .push(run.json.clone());
-            fs::write(
-                args.output.join("results.json"),
-                serde_json::to_string_pretty(&Value::Object(report.clone()))? + "\n",
-            )?;
-            let mut printed = run.json.clone();
-            if let Some(object) = printed.as_object_mut() {
-                object.remove("rows");
-            }
-            println!("{}", serde_json::to_string(&printed)?);
-            std::io::stdout().flush()?;
-            runs.push(run);
-            if errors > 0 {
-                bail!("Invalid run. See saved output.");
+                let result = measure(&binaries[index].0, args.ticks, args.interval)?;
+                record(pair, side, result)?;
             }
         }
     }
@@ -664,6 +659,33 @@ mod tests {
         let ok = r#"{"tick":0,"errors":0,"elapsed_us":5,"cpu_us":3,"processes":4,"gap_us":1500000,"started_unix_us":7}"#;
         assert!(accept_row(late, 0, true, 3.0).is_none());
         assert!(accept_row(ok, 0, true, 3.0).is_some());
+    }
+
+    #[test]
+    fn process_extremes_are_the_true_min_and_max() {
+        let rows: Vec<Value> = [120, 80, 100]
+            .iter()
+            .map(|count| json!({"processes": count}))
+            .collect();
+        assert_eq!(process_value(&rows, false), json!(80));
+        assert_eq!(process_value(&rows, true), json!(120));
+    }
+
+    #[test]
+    fn sequential_run_saves_the_first_result_before_the_second_starts() {
+        let directory = tempfile::tempdir().unwrap();
+        let args = Args {
+            base: PathBuf::from("/usr/bin/false"),
+            candidate: Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"),
+            output: directory.path().join("out"),
+            interleave: false,
+            runs: 1,
+            ticks: 1,
+            interval: 1.0,
+        };
+        let error = run(&args).unwrap_err();
+        assert!(format!("{error:#}").contains("Invalid run"), "{error:#}");
+        assert!(args.output.join("results.json").is_file());
     }
 
     #[test]
