@@ -27,7 +27,7 @@ cargo install --locked --git https://github.com/gaboe/gtop gtop
 Run `gtop` from your terminal. To build an app bundle instead, clone this repository and run:
 
 ```sh
-sh crates/gtop/package-macos.sh
+cargo xtask package-macos
 cp -R target/gtop-native/gtop.app /Applications/
 ```
 

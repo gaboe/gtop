@@ -11,7 +11,7 @@ The app uses `gtop-core` for system monitoring. It does not start a webview.
 To create an ad hoc signed macOS bundle, run:
 
 ```sh
-sh crates/gtop/package-macos.sh
+cargo xtask package-macos
 ```
 
 The bundle is `target/gtop-native/gtop.app`. Packaging does not install it in `/Applications`.

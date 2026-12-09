@@ -42,7 +42,7 @@ Prove a UI change with the `rust-gui-testing` skill. Run a script headless with 
 ## Screen
 
 - Never draw on the user's displays. No full-screen covers, and no visible, activated, moved, hidden, or captured windows. The user has one monitor and works on it.
-- Measure with headless GPUI test contexts, the headless draw benchmark, the telemetry of the installed app (`perf.sqlite` and `crates/gtop/scripts/perf-report.py`), or passive `proc_pid_rusage` of the running gtop.
+- Measure with headless GPUI test contexts, the headless draw benchmark, the telemetry of the installed app (`perf.sqlite` and `cargo xtask perf-report`), or passive `proc_pid_rusage` of the running gtop.
 - Put this rule in every brief.
 
 ## Dependencies
@@ -55,7 +55,7 @@ Prove a UI change with the `rust-gui-testing` skill. Run a script headless with 
 - Do not open pull requests. After the review passes, push straight to `main` as a normal fast-forward: `git push origin <sha>:main`. Rebase on `origin/main` first when necessary. Never force-push.
 - After each finished change (committed, checks pass), build and install the app without asking:
   1. Back up `~/Library/Application Support/gtop` when the change touches stored data.
-  2. Run `sh crates/gtop/package-macos.sh`.
+  2. Run `cargo xtask package-macos`.
   3. Quit gtop with `osascript -e 'quit app "gtop"'`. Never kill it.
   4. Replace the bundle: `ditto target/gtop-native/gtop.app /Applications/gtop.app`.
   5. Open it again: `open -a /Applications/gtop.app`.

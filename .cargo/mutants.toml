@@ -1,4 +1,4 @@
-# cargo-mutants scope for gtop. Run `sh scripts/mutants-diff.sh` for changed code.
+# cargo-mutants scope for gtop. Run `cargo xtask mutants-diff` for changed code.
 # Only domain logic is mutated: collectors' pure parsing, state, history, disk scan,
 # search, sorting, and number formatting. GPUI views, FFI shells, and test code are out.
 # Disk view state (disk.rs, disk/*.rs) is in: its scan, navigation and reply logic had
