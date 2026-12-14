@@ -3836,7 +3836,7 @@ mod tests {
         let overflow = dot_bounds(0.0, 0.0, 500.0, 500.0);
         assert!(
             super::build_win_dots(overflow).is_some(),
-            "gpui 0.3.16 builds large dot meshes"
+            "gpui 0.3.0 builds large dot meshes"
         );
         let failed_cache = std::cell::RefCell::new(super::WinDotCache::new());
         assert!(super::cached_win_dots_with(&failed_cache, overflow, |_| None).is_none());

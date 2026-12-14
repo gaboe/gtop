@@ -47,7 +47,7 @@ Prove a UI change with the `rust-gui-testing` skill. Run a script headless with 
 
 ## Dependencies
 
-- Stay on `gpui-pre` 0.3.16 and `gpui-component` 0.13.0, the set that `rust-gui-testing` pins.
+- Stay on the official `gpui`, `gpui_platform` and `gpui_platform_apple` crates at `=0.3.0` and on GPUI Kit (`gpui-component`, `gpui-base`, `gpui-kit-assets`) at `=1.0.0`, the set that `rust-gui-testing` pins (rev a20157c). All GPUI apps in `~/op` share this GPUI Kit version.
 - Do not add experimental dependencies, such as the `gpui-fast` backend, even for speed. Look for speed in gtop's own code first.
 
 ## Delivery
