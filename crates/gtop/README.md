@@ -38,7 +38,7 @@ To log sampling and visible UI ticks, run:
 GTOP_PERF=1 cargo run --release -p gtop
 ```
 
-The app pins `gpui-pre` and its platform crate to `0.3.9`. It pins `gpui-component` to `0.8.0`, which requires that exact GPUI version. The process table uses custom GPUI elements. It renders the first ten rows directly and virtualizes the remaining rows with `uniform_list`. Columns are not virtualized. Search and sorting run when input or a snapshot changes. They do not run during row rendering.
+The app pins `gpui` and `gpui_platform` to `=0.3.0`. It pins `gpui-component`, `gpui-base` and `gpui-kit-assets` to `=1.0.0` (GPUI Kit 1.0), which requires that exact GPUI version. The process table uses custom GPUI elements. It renders the first ten rows directly and virtualizes the remaining rows with `uniform_list`. Columns are not virtualized. Search and sorting run when input or a snapshot changes. They do not run during row rendering.
 
 On macOS, `font-kit` enables native text. The app compiles Metal shaders at startup through GPUI's `runtime_shaders` feature. This avoids a build dependency on Apple's optional Metal Toolchain. The first window can take longer to appear.
 

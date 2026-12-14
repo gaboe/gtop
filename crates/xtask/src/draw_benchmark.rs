@@ -19,7 +19,7 @@ use walkdir::WalkDir;
 use patches::*;
 
 const MARKER: &str = ".draw-benchmark-source";
-const PINNED: &str = "gpui-pre-0.3.16";
+const PINNED: &str = "gpui-0.3.0";
 
 pub struct Args {
     /// Build without --release. Use it only to check the tool.
@@ -205,14 +205,14 @@ fn prepare(source: &Path, scratch: &Path) -> Result<String> {
     Ok(identity)
 }
 
-/// The Cargo.lock bytes with the registry source of gpui-pre removed, as the benchmark build needs.
+/// The Cargo.lock bytes with the registry source of gpui removed, as the benchmark build needs.
 fn patched_lock(original: &[u8]) -> Result<Vec<u8>> {
     let text = std::str::from_utf8(original).context("Cargo.lock is not UTF-8")?;
     let pattern = Regex::new(
-        r#"(\[\[package\]\]\nname = "gpui-pre"\nversion = "0.3.16"\n)source = "[^"\n]+"\nchecksum = "[^"\n]+"\n"#,
+        r#"(\[\[package\]\]\nname = "gpui"\nversion = "0.3.0"\n)source = "[^"\n]+"\nchecksum = "[^"\n]+"\n"#,
     )?;
     if pattern.find_iter(text).count() != 1 {
-        bail!("expected one registry gpui-pre lock entry; run stock cargo first");
+        bail!("expected one registry gpui lock entry; run stock cargo first");
     }
     Ok(pattern.replace_all(text, "$1").into_owned().into_bytes())
 }
@@ -253,7 +253,7 @@ fn check_dimension(name: &str, value: Option<&OsStr>, maximum: u64) -> Result<()
     }
 }
 
-/// The cached upstream source: exactly one directory named gpui-pre-0.3.16 under the registry.
+/// The cached upstream source: exactly one directory named gpui-0.3.0 under the registry.
 fn pinned_source(cargo_home: &Path) -> Result<PathBuf> {
     let registry = cargo_home.join("registry/src");
     let mut matches = Vec::new();
@@ -344,7 +344,7 @@ pub fn run(root: &Path, args: &Args) -> Result<ExitCode> {
         .current_dir(root)
         .arg("--config")
         .arg(format!(
-            "patch.crates-io.gpui-pre.path=\"{}\"",
+            "patch.crates-io.gpui.path=\"{}\"",
             scratch.display()
         ))
         .args([
@@ -409,7 +409,10 @@ mod tests {
     use super::*;
 
     fn lock_with(source_line: &str) -> Vec<u8> {
-        format!("[[package]]\nname = \"gpui-pre\"\nversion = \"0.3.16\"\n{source_line}\ndependencies = []\n").into_bytes()
+        format!(
+            "[[package]]\nname = \"gpui\"\nversion = \"0.3.0\"\n{source_line}\ndependencies = []\n"
+        )
+        .into_bytes()
     }
 
     #[test]
@@ -418,7 +421,7 @@ mod tests {
         let patched = patched_lock(&original).unwrap();
         assert_eq!(
             patched,
-            b"[[package]]\nname = \"gpui-pre\"\nversion = \"0.3.16\"\ndependencies = []\n"
+            b"[[package]]\nname = \"gpui\"\nversion = \"0.3.0\"\ndependencies = []\n"
         );
     }
 
@@ -485,7 +488,7 @@ mod tests {
 
     /// Needs the pinned upstream source in the Cargo registry; run with --ignored.
     #[test]
-    #[ignore = "needs the cached gpui-pre-0.3.16 source"]
+    #[ignore = "needs the cached gpui-0.3.0 source"]
     fn prepared_cache_is_reused_and_repaired() {
         let source = pinned_source(
             &env::var_os("HOME")
