@@ -10,3 +10,8 @@ lto = "fat"
 opt-level = 3
 strip = true
 incremental = false
+
+# Custom lints of the gmac fork of ohmyrust: `large_file` denies a production file over 800 lines.
+# Run `cargo dylint --all` (install: `cargo install --locked cargo-dylint@6.6.0 dylint-link@6.6.0`).
+[workspace.metadata.dylint]
+libraries = [{ git = "https://github.com/gaboe/ohmyrust", branch = "gmac", pattern = "lints/gmac_lints" }]

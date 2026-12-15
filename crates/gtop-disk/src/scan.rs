@@ -14,6 +14,10 @@
 //! What is added on top of dust's approach: live progress counters the UI can
 //! poll without locking, and cooperative cancellation so a re-scan can abandon
 //! a walk of a large home directory instead of queueing behind it.
+#![cfg_attr(
+    dylint_lib = "gmac_lints",
+    allow(large_file, reason = "split pending; tracked by the 800-line cap")
+)]
 
 use rustix::fs::{AtFlags, Mode, OFlags};
 #[cfg(not(any(windows, target_os = "macos")))]

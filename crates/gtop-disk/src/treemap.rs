@@ -9,6 +9,10 @@
 //! Layout runs in pixels, in the coordinate space of an unzoomed viewport. The
 //! view applies its own pan and zoom when painting, so re-layout is only needed
 //! when the tree, the viewport size, or the requested depth changes.
+#![cfg_attr(
+    dylint_lib = "gmac_lints",
+    allow(large_file, reason = "split pending; tracked by the 800-line cap")
+)]
 
 use crate::filter::{Keep, Matches};
 use crate::tree::{Metric, Node};
