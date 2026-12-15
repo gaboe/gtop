@@ -10,10 +10,10 @@ Run from the repository root:
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cargo dylint --all
+cargo dylint --all --workspace
 ```
 
-`cargo dylint --all` runs the lint `large_file`, which denies a production `.rs` file over 800 lines. Install its tools once: `cargo install --locked cargo-dylint@6.6.0 dylint-link@6.6.0`. Split a long file by what belongs together. A file that must stay longer carries `#![cfg_attr(dylint_lib = "gmac_lints", allow(large_file, reason = "..."))]` at its top, with the reason.
+`cargo dylint --all --workspace` runs the lint `large_file`, which denies a production `.rs` file over 800 lines. Install its tools once: `cargo install --locked cargo-dylint@6.6.0 dylint-link@6.6.0`. Split a long file by what belongs together. A file that must stay longer carries `#![cfg_attr(dylint_lib = "gmac_lints", allow(large_file, reason = "..."))]` at its top, with the reason.
 
 On the host, also run `cargo test -p gtop-core kernel_table_and_pid_lookup_agree_on_live_and_zombie_identity -- --ignored`.
 
