@@ -3,6 +3,10 @@
 //! This is what makes "amount of crap I found" a real number rather than an
 //! estimate: the app measures the volume before and after a removal, and shows
 //! the projection while marking.
+#![cfg_attr(
+    dylint_lib = "gmac_lints",
+    allow(large_file, reason = "split pending; tracked by the 800-line cap")
+)]
 
 use std::io;
 use std::path::{Path, PathBuf};

@@ -17,3 +17,6 @@ sha2 = "0.10"
 tempfile = "3"
 walkdir = "2"
 xshell = "0.2"
+
+[lints.rust]
+unexpected_cfgs = { level = "deny", check-cfg = ['cfg(dylint_lib, values(any()))'] }
