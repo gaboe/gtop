@@ -1,3 +1,7 @@
+#![cfg_attr(
+    dylint_lib = "gmac_lints",
+    allow(large_file, reason = "split pending; tracked by the 800-line cap")
+)]
 use super::{
     process_monitor::{process_row, run_time},
     ProcessInfo, ProcessMonitor,
