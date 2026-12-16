@@ -148,20 +148,29 @@ impl RowCell {
     /// The COMMAND cell: the program in the name column's ink, then the origin and
     /// the arguments in the dim ink. Its tooltip is the full command line.
     pub(super) fn command(self) -> View {
+        // The program keeps its width until the cell is narrower than the name: then
+        // it gives up the rest first and is cut with an ellipsis itself.
         let program = text(move || {
             self.data.with(|d| {
                 d.as_ref()
-                    .map(|d| d.command.program.clone())
+                    .and_then(|d| d.command.as_ref())
+                    .map(|command| command.program.clone())
                     .unwrap_or_default()
             })
         })
         .font_family(JETBRAINS_MONO)
         .whitespace_nowrap()
-        .flex_none();
+        .truncate()
+        .flex_shrink_1()
+        .min_w(px(0.0));
         let program = self.style(program, false, move |t| self.color(t, ProcessColumn::Name));
         let rest = text(move || {
-            self.data
-                .with(|d| d.as_ref().map(|d| d.command.rest()).unwrap_or_default())
+            self.data.with(|d| {
+                d.as_ref()
+                    .and_then(|d| d.command.as_ref())
+                    .map(|command| command.rest())
+                    .unwrap_or_default()
+            })
         })
         .font_family(JETBRAINS_MONO)
         .whitespace_nowrap()
