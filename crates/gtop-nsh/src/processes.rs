@@ -24,7 +24,7 @@ use gtop_model::{
     column_widths::{Column, Widths},
     command_display::CommandDisplay,
     format::tracked,
-    model::{ProcessColumn, ProcessKey, Search, logical_cpu_count, process_order},
+    model::{ProcessColumn, ProcessKey, Search, logical_cpu_count, process_order_by},
     palette::{CpuScale, MemoryMetric, Tokens},
     process_rows::{BLINK_CPU, RowTier, TOP_ROWS, row_tier},
 };
@@ -268,32 +268,23 @@ impl ProcessTable {
         let viewport = signal(0.0_f32);
         let snapshot = model.snapshot;
         let settings = model.settings;
+        let commands = model.commands.clone();
+        let sorted = commands.clone();
         let order = computed(move || {
             snapshot.with(|snapshot| {
                 snapshot.as_ref().map_or_else(Vec::new, |snapshot| {
-                    process_order(
+                    process_order_by(
                         &snapshot.processes,
                         &search.get(),
                         sort.get().column,
                         sort.get().descending,
                         settings.with(|s| s.memory),
+                        &mut |process| sorted.borrow_mut().display(process),
                     )
                 })
             })
         });
         let layout = computed(move || Layout::new(compact.get(), &widths.get(), viewport.get()));
-        let commands = Rc::new(RefCell::new(CommandCache::new(
-            std::env::var("HOME").unwrap_or_default(),
-        )));
-        // A process that left the list takes its display with it.
-        let pruned = commands.clone();
-        effect(move || {
-            snapshot.with(|snapshot| {
-                if let Some(snapshot) = snapshot {
-                    pruned.borrow_mut().retain(&snapshot.processes);
-                }
-            });
-        });
         let cursor = signal(None);
         let selected = model.selected;
         effect(move || {
@@ -476,12 +467,13 @@ impl ProcessTable {
             let (Some(key), Some(snapshot)) = (key, snapshot.as_ref()) else {
                 return false;
             };
-            process_order(
+            process_order_by(
                 &snapshot.processes,
                 &parsed,
                 sort.column,
                 sort.descending,
                 self.model.settings.with_untracked(|s| s.memory),
+                &mut |process| self.commands.borrow_mut().display(process),
             )
             .into_iter()
             .any(|i| ProcessKey::from(&snapshot.processes[i]) == key)

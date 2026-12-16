@@ -27,7 +27,7 @@ use crate::{
     history_view::HistoryState,
     keys::Keys,
     palette_panel::{PaletteState, palette_panel},
-    processes::ProcessTable,
+    processes::{CommandCache, ProcessTable},
     refresh::{self, AppConfig, Control, STARTING_STATUS, Traces},
     theme::{self, JETBRAINS_MONO},
 };
@@ -75,6 +75,9 @@ pub struct AppModel {
     pub settings: Signal<Settings>,
     /// CPU history of each process, the last 90 s.
     pub traces: Rc<RefCell<Traces>>,
+    /// The COMMAND cell of each process, made once; the sampler drops the
+    /// entries of processes that left the list.
+    pub commands: Rc<RefCell<CommandCache>>,
     pub(crate) last_sample: Rc<Cell<Option<f64>>>,
     /// The newest sample the hidden app kept back, shown when it is in front again.
     pub(crate) held: Rc<RefCell<Option<refresh::Held>>>,
@@ -113,6 +116,9 @@ impl AppModel {
             tokens: signal_with(tokens, SignalEquals::Never),
             settings: signal_with(settings, SignalEquals::Never),
             traces: Rc::default(),
+            commands: Rc::new(RefCell::new(CommandCache::new(
+                std::env::var("HOME").unwrap_or_default(),
+            ))),
             last_sample: Rc::default(),
             held: Rc::default(),
             history: Arc::default(),

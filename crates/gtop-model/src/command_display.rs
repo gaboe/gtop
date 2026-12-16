@@ -12,6 +12,10 @@ pub struct CommandDisplay {
     pub origin: Option<String>,
     /// The arguments, with the home folder as `~`, long paths and ids shortened.
     pub args: String,
+    /// What the COMMAND sort compares, made once with the display: the program in
+    /// lower case (the NAME column ignores case too), then the origin, then the
+    /// arguments, each ended by a NUL, so one comparison orders the cells.
+    pub sort_key: String,
 }
 
 /// Paths longer than this many characters are shortened.
@@ -45,6 +49,7 @@ impl CommandDisplay {
         let Some((path, arguments)) = argv.split_first() else {
             return Self {
                 program: name.to_owned(),
+                sort_key: sort_key(name, None, ""),
                 ..Self::default()
             };
         };
@@ -55,27 +60,17 @@ impl CommandDisplay {
             .collect::<Vec<_>>()
             .join(" ");
         Self {
+            sort_key: sort_key(&program, origin.as_deref(), &args),
             program,
             origin,
             args,
         }
     }
 
-    /// The program name of a process as the cell shows it, without the rest:
-    /// what the COMMAND sort compares first. It borrows unless a bundle's
-    /// executable adds the `.app` suffix.
-    pub fn program_of<'a>(argv: &'a [String], command: &'a str, name: &'a str) -> Cow<'a, str> {
-        let path = match argv.first() {
-            Some(path) => path.as_str(),
-            None => command.split_whitespace().next().unwrap_or(""),
-        };
-        if path.is_empty() {
-            return Cow::Borrowed(name);
-        }
-        match bundle_of(path) {
-            Some(bundle) => bundle.program(path),
-            None => Cow::Borrowed(path.rsplit('/').next().unwrap_or(path)),
-        }
+    /// How the COMMAND sort orders two cells: the program name, ignoring case,
+    /// then the text the cell shows after it (its origin, then its arguments).
+    pub fn sort_order(&self, other: &Self) -> std::cmp::Ordering {
+        self.sort_key.cmp(&other.sort_key)
     }
 
     /// The text after the program: the origin, then the arguments.
@@ -96,6 +91,15 @@ impl CommandDisplay {
     pub fn plain(&self) -> String {
         format!("{}{}", self.program, self.rest())
     }
+}
+
+fn sort_key(program: &str, origin: Option<&str>, args: &str) -> String {
+    let mut key: String = program.chars().flat_map(char::to_lowercase).collect();
+    key.push('\0');
+    key.push_str(origin.unwrap_or(""));
+    key.push('\0');
+    key.push_str(args);
+    key
 }
 
 /// The innermost bundle of a program path, by byte ranges of the path.
@@ -422,21 +426,18 @@ mod tests {
     }
 
     #[test]
-    fn program_of_agrees_with_the_cell() {
-        let argv =
-            |words: &[&str]| -> Vec<String> { words.iter().map(|w| (*w).to_owned()).collect() };
-        for (words, command) in [
-            (vec!["/Applications/Outer.app/Contents/MacOS/Worker"], ""),
-            (vec!["/usr/libexec/trustd", "--agent"], ""),
-            (vec![], "kernel_task"),
-            (vec![], ""),
-        ] {
-            let argv = argv(&words);
-            assert_eq!(
-                CommandDisplay::program_of(&argv, command, "fallback"),
-                CommandDisplay::new(&argv, command, "fallback", "/Users/u").program,
-            );
-        }
+    fn the_sort_orders_by_program_then_by_the_text_the_cell_shows() {
+        let shown = |argv: &[&str]| split(argv, "");
+        // The program first, ignoring case.
+        assert_eq!(
+            shown(&["/bin/Zsh"]).sort_order(&shown(&["/usr/bin/awk", "-f"])),
+            std::cmp::Ordering::Greater
+        );
+        // The same program: the origin, then the arguments the cell shows.
+        let (a, b) = (shown(&["/opt/a/tool", "-z"]), shown(&["/opt/b/tool", "-a"]));
+        assert_eq!(a.sort_order(&b), std::cmp::Ordering::Less);
+        let (low, high) = (shown(&["/usr/bin/tool", "-a"]), shown(&["/bin/tool", "-z"]));
+        assert_eq!(low.sort_order(&high), std::cmp::Ordering::Less);
     }
 
     #[test]
