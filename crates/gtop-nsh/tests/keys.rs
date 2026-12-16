@@ -886,6 +886,14 @@ fn the_kill_answer_is_filled_with_the_danger_color() {
 fn enter_answers_a_kill_question_while_a_moment_is_open() {
     let (mut run, _home) = plain_history();
     run.until("the ranking", |run| run.count("id:moment-process") >= 2);
+    // One minute back, as in the ranking test: a newest minute of zeros falls back to
+    // the name order.
+    run.key("h");
+    run.until("the ranking", |run| {
+        run.texts()
+            .iter()
+            .any(|text| text.ends_with(" min") && text != "0.0 min")
+    });
     gtop_nsh::details::fixture_kills().lock().unwrap().clear();
     // The ranking's cursor stands on the second row, the pointer picks the first.
     run.key("j");
