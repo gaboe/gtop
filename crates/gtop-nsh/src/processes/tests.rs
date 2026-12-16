@@ -64,14 +64,7 @@ fn a_blinking_lamp_needs_a_listed_process_above_the_limit() {
 #[test]
 fn a_row_reads_its_process_and_marks_a_culprit_in_the_first_four() {
     let hot = process(7, "burn", 250.);
-    let data = RowData::new(
-        0,
-        &hot,
-        8,
-        CpuScale::Core,
-        MemoryMetric::Resident,
-        "/Users/fixture",
-    );
+    let data = RowData::new(0, &hot, 8, CpuScale::Core, MemoryMetric::Resident, None);
     assert_eq!(data.key, ProcessKey::from(&hot));
     assert!(data.culprit);
     assert_eq!(data.tier, RowTier::Priority);
@@ -81,17 +74,7 @@ fn a_row_reads_its_process_and_marks_a_culprit_in_the_first_four() {
         format_cpu_share(250., 8, CpuScale::Core)
     );
     assert!(data.label.starts_with("burn PID 7 CPU 250"));
-    assert!(
-        !RowData::new(
-            4,
-            &hot,
-            8,
-            CpuScale::Core,
-            MemoryMetric::Resident,
-            "/Users/fixture"
-        )
-        .culprit
-    );
+    assert!(!RowData::new(4, &hot, 8, CpuScale::Core, MemoryMetric::Resident, None).culprit);
     assert_eq!(
         RowData::new(
             TOP_ROWS,
@@ -99,7 +82,7 @@ fn a_row_reads_its_process_and_marks_a_culprit_in_the_first_four() {
             8,
             CpuScale::Core,
             MemoryMetric::Resident,
-            "/Users/fixture"
+            None
         )
         .tier,
         RowTier::Remaining
@@ -114,18 +97,20 @@ fn a_command_cell_starts_with_the_program_name() {
         "--serve".into(),
     ];
     daemon.command = daemon.argv.join(" ");
+    let display = CommandCache::new("/Users/fixture".into()).display(&daemon);
     let data = RowData::new(
         0,
         &daemon,
         8,
         CpuScale::Core,
         MemoryMetric::Resident,
-        "/Users/fixture",
+        Some(display),
     );
+    let command = data.command.as_ref().unwrap();
     assert_eq!(
-        data.command.plain(),
+        command.plain(),
         "ba-daemon · ~/.local/share/baku/…/0.7.2/bin  --serve"
     );
-    assert!(data.command.plain().starts_with("ba-daemon"));
+    assert!(command.plain().starts_with("ba-daemon"));
     assert!(data.text(ProcessColumn::Command).ends_with("--serve"));
 }

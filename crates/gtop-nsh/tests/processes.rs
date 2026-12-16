@@ -61,6 +61,19 @@ fn still_snapshot() -> Snapshot {
     big_snapshot_at(0)
 }
 
+/// The program name that is wider than any COMMAND cell.
+const LONG_PROGRAM: &str = "a-program-with-a-name-so-long-that-no-command-column-of-the-table-can-hold-it-whole-not-even-the-widest-one";
+
+/// proc001 runs a program with a very long name and the most CPU of all.
+fn long_program_snapshot() -> Snapshot {
+    let mut snapshot = big_snapshot_at(0);
+    let process = &mut Arc::make_mut(&mut snapshot.processes)[0];
+    process.cpu_usage = 99.5;
+    process.argv = vec![format!("/usr/bin/{LONG_PROGRAM}"), "--serve".into()];
+    process.command = process.argv.join(" ");
+    snapshot
+}
+
 /// The physical footprint of proc007, which no other process has.
 const FOOTPRINT: u64 = 123_456_789;
 
@@ -93,7 +106,10 @@ fn Shell() -> impl IntoElement {
 fn Table() -> impl IntoElement {
     let config = CONFIG.lock().unwrap().clone().expect("a config to mount");
     let (model, _wake, _settings) = AppModel::new(&config);
-    model.snapshot.set(Some(Arc::new(still_snapshot())));
+    let Source::Fixture { snapshot } = config.source else {
+        unreachable!("the table harness runs on a fixture");
+    };
+    model.snapshot.set(Some(Arc::new(snapshot())));
     effect(move || *SELECTED.lock().unwrap() = model.selected.get());
     view()
         .w(px(1100.0))
@@ -141,8 +157,12 @@ fn launch(
 }
 
 fn launch_table(dir: &Path) -> (Headless, MutexGuard<'static, ()>) {
+    launch_table_of(dir, still_snapshot)
+}
+
+fn launch_table_of(dir: &Path, snapshot: fn() -> Snapshot) -> (Headless, MutexGuard<'static, ()>) {
     let (app, _, guard) = start(
-        config(dir, still_snapshot, Duration::from_secs(60)),
+        config(dir, snapshot, Duration::from_secs(60)),
         windowed_root::<Table>(),
         Size::new(px(1100.0), px(700.0)),
     );
@@ -316,6 +336,29 @@ fn a_cell_text_has_a_box_fixed_by_its_column_and_its_row() {
         assert_eq!(text.bounds.size.width.0, name_column - 20.0, "row {index}");
         assert_eq!(text.bounds.size.height.0, height - 1.0, "row {index}");
     }
+}
+
+#[test]
+fn a_program_name_wider_than_its_cell_is_cut_inside_the_cell() {
+    let home = tempfile::tempdir().unwrap();
+    let (app, _guard) = launch_table_of(&home.path().join("gtop-nsh"), long_program_snapshot);
+    let cell = width(app.screen(), "header-command");
+    let program = app
+        .screen()
+        .layout("text:/^a-program-with/")
+        .unwrap()
+        .unwrap_or_else(|| {
+            panic!(
+                "the program of the first row; on screen: {:?}",
+                app.screen().texts()
+            )
+        });
+    assert!(
+        program.bounds.size.width.0 <= cell - 20.0,
+        "the program is {} wide in a cell {} wide",
+        program.bounds.size.width.0,
+        cell - 20.0
+    );
 }
 
 #[test]

@@ -224,7 +224,19 @@ impl ProcessColumn {
                 (Some(a), Some(b)) => a.total_cmp(&b),
             },
             Self::Ports => a.ports.cmp(&b.ports),
-            Self::Command => a.command.cmp(&b.command),
+            // The program name the cell shows comes first, ignoring case as the
+            // NAME column does; the whole line orders the programs that tie.
+            Self::Command => {
+                fn program(p: &ProcessInfo) -> std::borrow::Cow<'_, str> {
+                    crate::command_display::CommandDisplay::program_of(&p.argv, &p.command, &p.name)
+                }
+                let (a_program, b_program) = (program(a), program(b));
+                a_program
+                    .chars()
+                    .flat_map(char::to_lowercase)
+                    .cmp(b_program.chars().flat_map(char::to_lowercase))
+                    .then_with(|| a.command.cmp(&b.command))
+            }
         }
     }
     pub fn text(
@@ -500,6 +512,37 @@ mod tests {
         assert_eq!(
             format_cpu_share(350., logical_cpu_count(None), crate::palette::CpuScale::Mac),
             expected
+        );
+    }
+
+    #[test]
+    fn command_sort_orders_by_the_program_name_the_cell_shows() {
+        let with_argv = |pid: u32, argv: &[&str]| {
+            let mut process = process(pid, "p", 0., vec![]);
+            process.argv = argv.iter().map(|word| (*word).to_owned()).collect();
+            process.command = process.argv.join(" ");
+            process
+        };
+        let processes = vec![
+            with_argv(1, &["/opt/homebrew/bin/zsh"]),
+            with_argv(2, &["/usr/bin/awk", "-f"]),
+            with_argv(3, &["/Applications/Outer.app/Contents/MacOS/Worker"]),
+            with_argv(4, &["/bin/cat"]),
+        ];
+        let order = process_order(
+            &processes,
+            &Search::default(),
+            ProcessColumn::Command,
+            false,
+            MemoryMetric::Resident,
+        );
+        assert_eq!(
+            order
+                .iter()
+                .map(|&index| processes[index].pid)
+                .collect::<Vec<_>>(),
+            [2, 4, 3, 1],
+            "awk, cat, Worker.app, zsh"
         );
     }
 

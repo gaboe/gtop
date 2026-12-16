@@ -1,6 +1,8 @@
 //! The COMMAND cell's text: the program name first, then where the program
 //! lives, then its shortened arguments. The full command line stays on the row.
 
+use std::borrow::Cow;
+
 /// A command line, split for the table.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CommandDisplay {
@@ -17,18 +19,22 @@ const SHORT_PATH: usize = 32;
 
 /// Folders of system programs. A program there names no origin.
 const SYSTEM_DIRS: [&str; 6] = [
-    "/usr/",
-    "/System/",
-    "/Library/",
-    "/sbin/",
-    "/bin/",
-    "/Applications/",
+    "/usr",
+    "/System",
+    "/Library",
+    "/sbin",
+    "/bin",
+    "/Applications",
 ];
+
+/// The bundle folders a program can sit in, each with the folder that follows it.
+const BUNDLES: [&str; 3] = [".app/Contents/", ".appex/Contents/", ".xpc/Contents/"];
 
 impl CommandDisplay {
     /// Splits one process. Some processes have no argv: then the words of the
-    /// command line stand in for it.
-    pub fn new(argv: &[String], command: &str, home: &str) -> Self {
+    /// command line stand in for it, and with no command either the process
+    /// `name` is the program.
+    pub fn new(argv: &[String], command: &str, name: &str, home: &str) -> Self {
         let words: Vec<String>;
         let argv = if argv.is_empty() {
             words = command.split_whitespace().map(str::to_owned).collect();
@@ -37,7 +43,10 @@ impl CommandDisplay {
             argv
         };
         let Some((path, arguments)) = argv.split_first() else {
-            return Self::default();
+            return Self {
+                program: name.to_owned(),
+                ..Self::default()
+            };
         };
         let (program, origin) = program_and_origin(path, home);
         let args = arguments
@@ -49,6 +58,23 @@ impl CommandDisplay {
             program,
             origin,
             args,
+        }
+    }
+
+    /// The program name of a process as the cell shows it, without the rest:
+    /// what the COMMAND sort compares first. It borrows unless a bundle's
+    /// executable adds the `.app` suffix.
+    pub fn program_of<'a>(argv: &'a [String], command: &'a str, name: &'a str) -> Cow<'a, str> {
+        let path = match argv.first() {
+            Some(path) => path.as_str(),
+            None => command.split_whitespace().next().unwrap_or(""),
+        };
+        if path.is_empty() {
+            return Cow::Borrowed(name);
+        }
+        match bundle_of(path) {
+            Some(bundle) => bundle.program(path),
+            None => Cow::Borrowed(path.rsplit('/').next().unwrap_or(path)),
         }
     }
 
@@ -72,25 +98,80 @@ impl CommandDisplay {
     }
 }
 
-fn is_bundle(part: &str) -> bool {
-    [".app", ".appex", ".xpc"]
+/// The innermost bundle of a program path, by byte ranges of the path.
+struct Bundle {
+    /// Where the bundle's folder name starts.
+    start: usize,
+    /// Where its extension ends.
+    end: usize,
+    /// Where its folder name's extension starts.
+    extension: usize,
+}
+
+impl Bundle {
+    /// The bundle's folder name, `Foo.app`.
+    fn name<'a>(&self, path: &'a str) -> &'a str {
+        &path[self.start..self.end]
+    }
+
+    /// The executable's file name when the path goes on past `Contents/`.
+    fn executable<'a>(&self, path: &'a str) -> Option<&'a str> {
+        let file = path.rsplit('/').next()?;
+        (path.len() > self.end + "/Contents/".len() && !file.is_empty()).then_some(file)
+    }
+
+    /// An app is named by its executable (`Worker.app`); an extension or XPC
+    /// service by its folder (`Intents.appex`).
+    fn program<'a>(&self, path: &'a str) -> Cow<'a, str> {
+        let name = self.name(path);
+        if &path[self.extension..self.end] != ".app" {
+            return Cow::Borrowed(name);
+        }
+        match self.executable(path) {
+            Some(file) if file != &name[..name.len() - ".app".len()] => {
+                Cow::Owned(format!("{file}.app"))
+            }
+            _ => Cow::Borrowed(name),
+        }
+    }
+}
+
+/// The innermost bundle `path` runs from, when it runs from one.
+fn bundle_of(path: &str) -> Option<Bundle> {
+    BUNDLES
         .iter()
-        .any(|suffix| part.ends_with(suffix))
+        .filter_map(|suffix| {
+            let at = path.rfind(suffix)?;
+            Some((at, suffix.len() - "/Contents/".len()))
+        })
+        .max_by_key(|(at, _)| *at)
+        .map(|(extension, length)| {
+            let start = path[..extension].rfind('/').map_or(0, |slash| slash + 1);
+            Bundle {
+                start,
+                end: extension + length,
+                extension,
+            }
+        })
 }
 
 /// The program's name, and where it lives. A program inside a bundle is named
-/// by the bundle, and its origin is the outer `.app` when there is one.
+/// by the bundle or its executable, and its origin is the app around it.
 fn program_and_origin(path: &str, home: &str) -> (String, Option<String>) {
-    let parts: Vec<&str> = path.split('/').collect();
-    let bundle = (0..parts.len().saturating_sub(1))
-        .rev()
-        .find(|&i| is_bundle(parts[i]) && parts[i + 1] == "Contents");
-    if let Some(i) = bundle {
-        let origin = parts[..i]
-            .iter()
-            .find_map(|part| part.strip_suffix(".app"))
-            .map(str::to_owned);
-        return (parts[i].to_owned(), origin);
+    if let Some(bundle) = bundle_of(path) {
+        let program = bundle.program(path).into_owned();
+        let outer = path[..bundle.start].find(".app/").map(|end| {
+            let name = &path[..end];
+            name.rsplit('/').next().unwrap_or(name).to_owned()
+        });
+        let stem = || {
+            let name = bundle.name(path);
+            name.strip_suffix(".app").map(str::to_owned)
+        };
+        let origin = outer.or_else(|| {
+            stem().filter(|stem| program.strip_suffix(".app").is_some_and(|p| p != stem))
+        });
+        return (program, origin);
     }
     match path.rfind('/') {
         Some(slash) => (
@@ -102,16 +183,21 @@ fn program_and_origin(path: &str, home: &str) -> (String, Option<String>) {
 }
 
 fn origin_of_folder(folder: &str, home: &str) -> Option<String> {
-    if folder.is_empty() || SYSTEM_DIRS.iter().any(|dir| folder.starts_with(dir)) {
+    let in_system = SYSTEM_DIRS.iter().any(|dir| {
+        folder
+            .strip_prefix(dir)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    });
+    if folder.is_empty() || in_system {
         return None;
     }
     let Some(inside) = under_home(folder, home) else {
-        return Some(shorten_path(folder));
+        return Some(shorten_origin(folder));
     };
     let parts: Vec<&str> = inside.split('/').filter(|part| !part.is_empty()).collect();
     match parts.as_slice() {
         [".cargo", "targets", build, ..] => Some(format!("~/.cargo/targets/{build}")),
-        _ => Some(shorten_path(&format!("~{inside}"))),
+        _ => Some(shorten_origin(&format!("~{inside}"))),
     }
 }
 
@@ -135,7 +221,7 @@ fn argument_text(argument: &str, home: &str) -> String {
         None => argument.to_owned(),
     };
     if text.starts_with('/') || text.starts_with("~/") {
-        shorten_path(&text)
+        shorten_argument_path(&text)
     } else {
         text
     }
@@ -153,8 +239,8 @@ fn is_hex_run(text: &str) -> bool {
     text.len() >= 16 && text.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
-/// A long path keeps its first four parts and its last two: `~/.local/share/baku/…/0.7.2/bin`.
-fn shorten_path(path: &str) -> String {
+/// A long origin keeps its first four parts and its last two: `~/.local/share/baku/…/0.7.2/bin`.
+fn shorten_origin(path: &str) -> String {
     let parts: Vec<&str> = path.split('/').collect();
     if path.chars().count() <= SHORT_PATH || parts.len() <= 6 {
         return path.to_owned();
@@ -166,13 +252,29 @@ fn shorten_path(path: &str) -> String {
     )
 }
 
+/// A long path argument keeps its first part and its last two: `/Users/…/src/main.rs`,
+/// `~/…/src/main.rs`. A path with nothing to leave out stays whole.
+fn shorten_argument_path(path: &str) -> String {
+    if path.chars().count() <= SHORT_PATH {
+        return path.to_owned();
+    }
+    let parts: Vec<&str> = path.split('/').collect();
+    // An absolute path starts with an empty part; its first part is the next one.
+    let first = if parts[0].is_empty() { 2 } else { 1 };
+    if parts.len() < first + 3 {
+        return path.to_owned();
+    }
+    let lead = parts[..first].join("/");
+    format!("{lead}/…/{}", parts[parts.len() - 2..].join("/"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn split(argv: &[&str], command: &str) -> CommandDisplay {
         let argv: Vec<String> = argv.iter().map(|word| (*word).to_owned()).collect();
-        CommandDisplay::new(&argv, command, "/Users/u")
+        CommandDisplay::new(&argv, command, "fallback", "/Users/u")
     }
 
     #[test]
@@ -262,6 +364,79 @@ mod tests {
         assert_eq!(shown.program, "kernel_task");
         assert_eq!(shown.origin, None);
         assert_eq!(shown.plain(), "kernel_task");
+    }
+
+    #[test]
+    fn a_process_with_no_argv_and_no_command_shows_its_name() {
+        let shown = split(&[], "");
+        assert_eq!(shown.program, "fallback");
+        assert_eq!(shown.origin, None);
+        assert_eq!(shown.plain(), "fallback");
+    }
+
+    #[test]
+    fn a_program_directly_in_a_system_folder_has_no_origin() {
+        assert_eq!(split(&["/bin/ls", "-l"], "").origin, None);
+        assert_eq!(split(&["/sbin/launchd"], "").origin, None);
+        assert_eq!(split(&["/usr/bin/awk"], "").origin, None);
+        // A folder that only starts with the same letters is not a system folder.
+        assert_eq!(
+            split(&["/binary/tool"], "").origin.as_deref(),
+            Some("/binary")
+        );
+    }
+
+    #[test]
+    fn an_app_with_another_executable_name_shows_the_executable_and_the_app() {
+        let shown = split(&["/Applications/Outer.app/Contents/MacOS/Worker"], "");
+        assert_eq!(shown.program, "Worker.app");
+        assert_eq!(shown.origin.as_deref(), Some("Outer"));
+    }
+
+    #[test]
+    fn a_long_path_argument_keeps_its_first_part_and_last_two() {
+        let shown = split(
+            &[
+                "tool",
+                "/Users/u/work/projects/gtop/crates/gtop-nsh/src/main.rs",
+                "/Users/u/work/projects/gtop/crates/gtop-nsh/src",
+                "/tmp/abcdefghijklmnopqrstuvwxyz0123456789",
+            ],
+            "",
+        );
+        assert_eq!(
+            shown.args,
+            "~/…/src/main.rs ~/…/gtop-nsh/src /tmp/abcdefghijklmnopqrstuvwxyz0123456789"
+        );
+        let outside = split(
+            &["tool", "/opt/homebrew/Cellar/foo/1.0.0/lib/libfoo.dylib"],
+            "",
+        );
+        assert_eq!(outside.args, "/opt/…/lib/libfoo.dylib");
+    }
+
+    #[test]
+    fn a_short_path_argument_stays_whole() {
+        let shown = split(&["tool", "/Users/u/src/a.rs"], "");
+        assert_eq!(shown.args, "~/src/a.rs");
+    }
+
+    #[test]
+    fn program_of_agrees_with_the_cell() {
+        let argv =
+            |words: &[&str]| -> Vec<String> { words.iter().map(|w| (*w).to_owned()).collect() };
+        for (words, command) in [
+            (vec!["/Applications/Outer.app/Contents/MacOS/Worker"], ""),
+            (vec!["/usr/libexec/trustd", "--agent"], ""),
+            (vec![], "kernel_task"),
+            (vec![], ""),
+        ] {
+            let argv = argv(&words);
+            assert_eq!(
+                CommandDisplay::program_of(&argv, command, "fallback"),
+                CommandDisplay::new(&argv, command, "fallback", "/Users/u").program,
+            );
+        }
     }
 
     #[test]

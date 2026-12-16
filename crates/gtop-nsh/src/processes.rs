@@ -13,6 +13,7 @@
 //! drag runs and go through `AppModel::edit_settings` when it ends.
 
 use std::{
+    cell::RefCell,
     rc::Rc,
     sync::Arc,
     time::{Duration, Instant},
@@ -21,6 +22,7 @@ use std::{
 use gtop_core::{ProcessInfo, Snapshot};
 use gtop_model::{
     column_widths::{Column, Widths},
+    command_display::CommandDisplay,
     format::tracked,
     model::{ProcessColumn, ProcessKey, Search, logical_cpu_count, process_order},
     palette::{CpuScale, MemoryMetric, Tokens},
@@ -44,6 +46,8 @@ mod view;
 pub use view::*;
 mod cells;
 use cells::*;
+mod command_cache;
+pub use command_cache::CommandCache;
 #[cfg(test)]
 mod tests;
 
@@ -173,8 +177,9 @@ pub struct RowData {
     pub culprit: bool,
     /// The text of each column, in [`ProcessColumn::ALL`] order.
     pub texts: Vec<String>,
-    /// The COMMAND cell's program, origin and arguments.
-    pub command: gtop_model::command_display::CommandDisplay,
+    /// The COMMAND cell's program, origin and arguments; none while the column
+    /// is hidden, which is when nothing reads it.
+    pub command: Option<Arc<CommandDisplay>>,
     pub label: String,
 }
 
@@ -185,7 +190,7 @@ impl RowData {
         logical_cpus: usize,
         scale: CpuScale,
         memory: MemoryMetric,
-        home: &str,
+        command: Option<Arc<CommandDisplay>>,
     ) -> Self {
         let text = |column: ProcessColumn| column.text(process, logical_cpus, scale, memory);
         Self {
@@ -194,11 +199,7 @@ impl RowData {
             cpu: process.cpu_usage,
             culprit: process.cpu_usage > 100. && row < 4,
             texts: ProcessColumn::ALL.into_iter().map(text).collect(),
-            command: gtop_model::command_display::CommandDisplay::new(
-                &process.argv,
-                &process.command,
-                home,
-            ),
+            command,
             label: format!(
                 "{} PID {} CPU {}% memory {} ports {}",
                 process.name,
@@ -252,6 +253,7 @@ pub struct ProcessTable {
     blink: Signal<bool>,
     order: Memo<Vec<usize>>,
     layout: Memo<Layout>,
+    commands: Rc<RefCell<CommandCache>>,
 }
 
 impl ProcessTable {
@@ -280,6 +282,18 @@ impl ProcessTable {
             })
         });
         let layout = computed(move || Layout::new(compact.get(), &widths.get(), viewport.get()));
+        let commands = Rc::new(RefCell::new(CommandCache::new(
+            std::env::var("HOME").unwrap_or_default(),
+        )));
+        // A process that left the list takes its display with it.
+        let pruned = commands.clone();
+        effect(move || {
+            snapshot.with(|snapshot| {
+                if let Some(snapshot) = snapshot {
+                    pruned.borrow_mut().retain(&snapshot.processes);
+                }
+            });
+        });
         let cursor = signal(None);
         let selected = model.selected;
         effect(move || {
@@ -304,6 +318,7 @@ impl ProcessTable {
             blink: signal(false),
             order,
             layout,
+            commands,
         };
         table.start_blink();
         table
@@ -341,14 +356,16 @@ impl ProcessTable {
         let snapshot = self.snapshot()?;
         let index = self.order.with(|order| order.get(row).copied())?;
         let (scale, memory) = self.model.settings.with(|s| (s.cpu_scale, s.memory));
-        let home = std::env::var("HOME").unwrap_or_default();
+        let process = &snapshot.processes[index];
+        // The COMMAND column is not shown beside a panel: no display is made then.
+        let command = (!self.compact.get()).then(|| self.commands.borrow_mut().display(process));
         Some(RowData::new(
             row,
-            &snapshot.processes[index],
+            process,
             logical_cpu_count(Some(&snapshot)),
             scale,
             memory,
-            &home,
+            command,
         ))
     }
 
