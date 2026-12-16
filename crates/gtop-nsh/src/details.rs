@@ -93,6 +93,19 @@ pub enum ProcessControl {
     Fixture(Arc<Mutex<Vec<ProcessKey>>>),
 }
 
+/// How long a process the fixture source killed stays in the list: none by
+/// default; a test sets it to follow a slow exit.
+pub fn fixture_exit_delay() -> &'static Mutex<std::time::Duration> {
+    static DELAY: OnceLock<Mutex<std::time::Duration>> = OnceLock::new();
+    DELAY.get_or_init(Mutex::default)
+}
+
+/// When the fixture source last recorded a kill.
+fn fixture_killed_at() -> &'static Mutex<Option<std::time::Instant>> {
+    static KILLED: OnceLock<Mutex<Option<std::time::Instant>>> = OnceLock::new();
+    KILLED.get_or_init(Mutex::default)
+}
+
 /// The kills the fixture source recorded in this process.
 pub fn fixture_kills() -> Arc<Mutex<Vec<ProcessKey>>> {
     static KILLS: OnceLock<Arc<Mutex<Vec<ProcessKey>>>> = OnceLock::new();
@@ -121,24 +134,32 @@ impl ProcessControl {
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
                     .push(key);
+                *fixture_killed_at()
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner) = Some(std::time::Instant::now());
                 Ok(true)
             }
         }
     }
 
-    /// Blocks until the process with `key` is gone after a kill, or a moment has
-    /// passed (the GPUI app's `process_stopped` poll). The fixture has nothing to wait for.
-    fn wait_stopped(&self, core: &OnceLock<AppState>, key: ProcessKey) {
-        let Self::System = self else { return };
-        let Some(core) = core.get() else { return };
-        for _ in 0..30 {
-            if core
-                .process_stopped(key.pid, key.start_time)
-                .unwrap_or(true)
-            {
-                return;
+    /// Whether the process with `key` is gone after a kill (the GPUI app's
+    /// `process_stopped` poll). The fixture's process goes `fixture_exit_delay` after
+    /// the kill.
+    fn stopped(&self, core: &OnceLock<AppState>, key: ProcessKey) -> bool {
+        match self {
+            Self::System => core.get().is_none_or(|core| {
+                core.process_stopped(key.pid, key.start_time)
+                    .unwrap_or(true)
+            }),
+            Self::Fixture(_) => {
+                let killed = *fixture_killed_at()
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
+                let delay = *fixture_exit_delay()
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
+                killed.is_none_or(|at| at.elapsed() >= delay)
             }
-            std::thread::sleep(std::time::Duration::from_millis(50));
         }
     }
 
@@ -199,6 +220,9 @@ pub struct Details {
     pending_kill: Signal<Option<ProcessKey>>,
     /// A process the key map asked to kill: asked once the panel shows it.
     ask: Signal<Option<ProcessKey>>,
+    /// The question opened from a button: its strip takes the keyboard focus, so
+    /// a text field that had it cannot take Enter or Y.
+    focus_confirm: Rc<Cell<bool>>,
     /// What a copy of the selection gives; empty when nothing is selected.
     pub selection: Signal<String>,
     body: ElementRef,
@@ -262,6 +286,7 @@ impl Details {
             kill: signal(KillState::Ready),
             pending_kill: signal(None),
             ask: signal(None),
+            focus_confirm: Rc::default(),
             selection: signal(String::new()),
             body: element_ref(),
         };
@@ -509,6 +534,13 @@ impl Details {
         self.kill.set(KillState::Confirming);
     }
 
+    /// The Kill button: asks as the X key does, and the strip that opens takes the
+    /// keyboard focus.
+    pub fn request_kill_by_press(&self) {
+        self.request_kill();
+        self.focus_confirm.set(self.confirming_kill());
+    }
+
     /// [`Self::confirming_kill`], subscribing the running computation.
     pub fn confirming_kill_tracked(&self) -> bool {
         self.kill.get() == KillState::Confirming
@@ -549,15 +581,20 @@ impl Details {
             timestamp(known.key.start_time, "%Y-%m-%d %H:%M:%S")
         );
         let (kill, keep) = (self.clone(), self.clone());
+        let (answer, take_focus) = (element_ref(), Cell::new(self.focus_confirm.take()));
         Some(
             confirm::strip("kill-confirmation", message, tokens)
-                .child(confirm::answer(
-                    "confirm-kill",
-                    "Kill · Y",
-                    true,
-                    tokens,
-                    move || kill.confirm_kill(),
-                ))
+                .child(
+                    confirm::answer("confirm-kill", "Kill · Y", true, tokens, move || {
+                        kill.confirm_kill()
+                    })
+                    .element_ref(&answer)
+                    .on_layout(move |_: &Bounds<Points>| {
+                        if take_focus.replace(false) {
+                            answer.focus();
+                        }
+                    }),
+                )
                 .child(confirm::answer(
                     "cancel-kill",
                     "Keep · N",
@@ -603,10 +640,23 @@ impl Details {
                 }
                 if sent && details.model.paused.get_untracked() {
                     // A paused sampler takes no sample of its own: the strip would
-                    // wait for a refresh for good. As GPUI polls the process, wait
-                    // for it to go, then take one sample.
-                    let _ = blocking(move || waiter.wait_stopped(&waiter_core, key)).await;
-                    details.model.refresh_now();
+                    // wait for a refresh for good. As GPUI polls the process, follow
+                    // its exit for as long as it takes, then take one sample.
+                    loop {
+                        let (waiter, waiter_core) = (waiter.clone(), waiter_core.clone());
+                        let gone = blocking(move || waiter.stopped(&waiter_core, key))
+                            .await
+                            .unwrap_or(true);
+                        if gone {
+                            details.model.refresh_now();
+                            break;
+                        }
+                        // A sample that came some other way settled the kill.
+                        if details.pending_kill.get_untracked() != Some(key) {
+                            break;
+                        }
+                        timer(std::time::Duration::from_millis(50)).await;
+                    }
                 } else {
                     details.model.wake();
                 }

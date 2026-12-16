@@ -1,5 +1,7 @@
 //! The sibling menu, toolbar, disclosure menus and legend.
 
+use nsh_core::element::input;
+
 use super::*;
 
 /// The sibling folders of a breadcrumb, 28 points a row.
@@ -79,16 +81,16 @@ pub(super) fn sibling_menu(ex: &Explorer, t: &Tokens) -> View {
         .child(list)
 }
 
-/// The mode, the filter text and the hint line under them.
+/// The mode and the hint line under it.
 #[derive(Clone, Default, PartialEq)]
 pub(super) struct ToolbarKey {
     pub(super) mode: Mode,
-    pub(super) filter: String,
     pub(super) hint: &'static str,
 }
 
-/// The "map by" modes, the filter and the view menu, and the hint line. Made
-/// again only when the mode, the filter or the size rule changes.
+/// The "map by" modes, the filter field and the view menu, and the hint line. The
+/// modes and the hint are made again only when the mode or the size rule changes;
+/// the filter field is made once, so it keeps the keyboard while it is typed in.
 pub(super) fn toolbar(ex: &Explorer, tokens: Signal<Tokens>) -> View {
     let t = tokens.get();
     let key = {
@@ -107,64 +109,110 @@ pub(super) fn toolbar(ex: &Explorer, tokens: Signal<Tokens>) -> View {
                 };
                 ToolbarKey {
                     mode: disk.map.mode,
-                    filter: disk.map.filter.clone(),
                     hint,
                 }
             })
             .unwrap_or_default()
         })
     };
-    let ex = ex.clone();
-    dynamic_view(move || {
-        let ToolbarKey { mode, filter, hint } = key.get();
-        let mut modes = view().flex_row().border_1().border_color(rgb(t.rule_hi));
-        for (index, (label, candidate)) in [
-            ("Space", Mode::Size),
-            ("File count", Mode::Files),
-            ("Age", Mode::Age),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let ex = ex.clone();
-            let chosen = mode == candidate;
-            let mut mode_button = button(&format!("map-mode-{index}"), label, tokens, move || {
-                ex.command(Command::Mode(candidate));
-            })
-            .border(px(0.0))
-            .bg(rgb(if chosen { t.selection } else { t.base.plate }));
-            if chosen {
-                mode_button = mode_button.text_color(rgb(t.base.led));
+    let modes = {
+        let ex = ex.clone();
+        dynamic_view(move || {
+            let mode = key.get().mode;
+            let mut modes = view().flex_row().border_1().border_color(rgb(t.rule_hi));
+            for (index, (label, candidate)) in [
+                ("Space", Mode::Size),
+                ("File count", Mode::Files),
+                ("Age", Mode::Age),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let ex = ex.clone();
+                let chosen = mode == candidate;
+                let mut mode_button =
+                    button(&format!("map-mode-{index}"), label, tokens, move || {
+                        ex.command(Command::Mode(candidate));
+                    })
+                    .border(px(0.0))
+                    .bg(rgb(if chosen { t.selection } else { t.base.plate }));
+                if chosen {
+                    mode_button = mode_button.text_color(rgb(t.base.led));
+                }
+                modes = modes.child(mode_button);
             }
-            modes = modes.child(mode_button);
-        }
-        let filter_label = if filter.is_empty() {
-            "Filter · /".to_string()
-        } else {
-            format!("Filter · {filter}")
-        };
-        view()
-            .flex_col()
-            .gap(px(8.0))
-            .child(
-                view()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(8.0))
-                    .child(vfd::label("MAP BY", tokens))
-                    .child(modes)
-                    .child(view().flex_1())
-                    .child(button("map-filter", filter_label, tokens, {
-                        let ex = ex.clone();
-                        move || ex.command(Command::Key("/"))
-                    }))
-                    .child(button("controls-view", "View · V", tokens, {
-                        let ex = ex.clone();
-                        move || ex.command(Command::Menu(Disclosure::View))
-                    })),
-            )
-            .child(small(hint, &t).test_id("map-hint"))
-    })
+            modes
+        })
+    };
+    let hint = dynamic_view(move || view().child(small(key.get().hint, &t).test_id("map-hint")));
+    let ex = ex.clone();
+    view()
+        .flex_col()
+        .gap(px(8.0))
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(8.0))
+                .child(vfd::label("MAP BY", tokens))
+                .child(modes)
+                .child(view().flex_1())
+                .child(filter_field(&ex, tokens))
+                .child(button("controls-view", "View · V", tokens, {
+                    let ex = ex.clone();
+                    move || ex.command(Command::Menu(Disclosure::View))
+                })),
+        )
+        .child(hint)
+}
+
+/// The filter: a text field, as FIND is. It owns the typed text while it has the
+/// keyboard, with the caret, the selection and the key repeat of a native field;
+/// the slash key and a press on it give it the keyboard. Enter applies the filter
+/// and Escape clears it.
+fn filter_field(ex: &Explorer, tokens: Signal<Tokens>) -> View {
+    let field = element_ref();
+    ex.0.lists.filter.set(Some(field));
+    let (value, change, focus, blur, press) =
+        (ex.clone(), ex.clone(), ex.clone(), ex.clone(), ex.clone());
+    view()
+        .test_id("map-filter")
+        .flex_row()
+        .items_center()
+        .flex_none()
+        .w(px(220.0))
+        .h(px(32.0))
+        .px(px(10.0))
+        .border_1()
+        .border_color(move || rgb(tokens.get().rule_hi))
+        .bg(move || rgb(tokens.get().well))
+        .child(
+            input()
+                .test_id("map-filter-input")
+                .flex_1()
+                .font_family(JETBRAINS_MONO)
+                .text_size(px(12.0))
+                .text_color(move || rgb(tokens.get().base.silk))
+                .placeholder("Filter · /")
+                .value(move || {
+                    value
+                        .read(|disk| disk.map.filter.clone())
+                        .unwrap_or_default()
+                })
+                .element_ref(&field)
+                .on_focus(move || focus.start_filtering())
+                .on_blur(move || blur.stop_filtering())
+                .on_key_press(move |key: &str| match key {
+                    "Escape" => {
+                        press.key("escape");
+                    }
+                    "Enter" => {
+                        press.key("enter");
+                    }
+                    _ => {}
+                })
+                .on_change(move |text: &str| change.set_filter(text)),
+        )
 }
 
 /// A region of one view, made again when what it reads changes.

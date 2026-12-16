@@ -156,11 +156,14 @@ pub(super) fn follow_store(model: &AppModel, state: HistoryState) {
                     });
                     // The first read of a span picks its newest moment; a moment the
                     // user closed since stays closed on the reads that follow.
-                    let first = state.loaded.get_untracked().is_none();
+                    let first = !state.read_once.get_untracked();
                     if !kept && (first || picked.is_some()) {
                         state.moment.set(history::newest_moment(&view));
                     }
-                    state.loaded.set(Some(Arc::new(view)));
+                    batch(|| {
+                        state.read_once.set(true);
+                        state.loaded.set(Some(Arc::new(view)));
+                    });
                     clear_read_error(&model);
                 }
                 Ok(Err(error)) => {

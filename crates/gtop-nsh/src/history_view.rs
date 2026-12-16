@@ -134,6 +134,9 @@ pub struct HistoryState {
     viewport: Signal<f32>,
     moment: Signal<Option<MomentSelection>>,
     loaded: Signal<Option<Arc<HistoryView>>>,
+    /// Whether a read of the span on show has landed: the first one picks the
+    /// newest moment, and a failed read does not make the next one the first.
+    read_once: Signal<bool>,
     /// The last hour LIVE shows in its strip, read on each sample.
     live: Signal<Option<Arc<HistoryView>>>,
     detail: Signal<Option<Arc<MomentDetail>>>,
@@ -154,6 +157,7 @@ impl HistoryState {
             viewport: signal(0.0),
             moment: model.moment,
             loaded: signal_with(None, SignalEquals::Never),
+            read_once: signal(false),
             live: signal_with(None, SignalEquals::Never),
             detail: signal_with(None, SignalEquals::Never),
             table: signal_with(Arc::new(Table::default()), SignalEquals::Never),
@@ -168,10 +172,11 @@ impl HistoryState {
         });
         // A new span shows nothing of the old one until its own read lands: not its
         // tape, not its rows, and not a moment picked on another step.
-        let (span, loaded) = (state.span, state.loaded);
+        let (span, loaded, read_once) = (state.span, state.loaded, state.read_once);
         effect(move || {
             let hours = span.get().unwrap_or(1);
             loaded.set(None);
+            read_once.set(false);
             let step = step_for(hours * 60);
             if moment
                 .get_untracked()

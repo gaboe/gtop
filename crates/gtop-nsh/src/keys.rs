@@ -9,14 +9,15 @@
 //! No binding fires while a text input has the keyboard focus: the search, the
 //! hex inputs and the mix name keep their keys (`When::NotEditing`). Escape and
 //! Return in the search go through the input's own `on_key_press` (processes.rs).
-//! The keys of the explorer go to [`Explorer::key`] while it is open.
+//! The keys of the explorer go to [`Explorer::key`] while it is open. No printable
+//! key is consumed outside a text field: the disk filter is a field of its own.
 
 use gtop_model::{
     model::{ProcessAction, action_target},
     rack_model::{settings_escape_closes, toggles_memory_breakdown},
 };
 use nsh_core::{
-    element::{KeyOptions, on_key_char, on_key_with},
+    element::{KeyOptions, on_key_with},
     keymap::When,
 };
 
@@ -75,18 +76,9 @@ pub const BINDINGS: [(&str, &str); 42] = [
     ("n", "n"),
 ];
 
-/// The keys a held key repeats: the ones that walk, and Backspace in the filter.
-const REPEATING: [&str; 9] = [
-    "left",
-    "right",
-    "up",
-    "down",
-    "h",
-    "j",
-    "k",
-    "l",
-    "backspace",
-];
+/// The keys a held key repeats: the ones that walk. Backspace repeats only in
+/// the filter field, by the field's own key handling.
+const REPEATING: [&str; 8] = ["left", "right", "up", "down", "h", "j", "k", "l"];
 
 /// The bindings that stand while the app runs.
 fn always_bound() -> impl Iterator<Item = (&'static str, &'static str)> {
@@ -146,16 +138,6 @@ pub fn install(keys: &Keys) {
             bind(&confirm_keys, "enter", "enter", true);
         }
     });
-    // The filter takes every character the keyboard types, not only the keys of
-    // BINDINGS: the characters no binding names come here.
-    let typing = keys.clone();
-    on_key_char(
-        KeyOptions {
-            repeat: true,
-            ..KeyOptions::default()
-        },
-        move |typed| typing.typed(typed),
-    );
 }
 
 /// Binds `stroke` (and Shift with it, for a letter) to the key `name` of the handler.
@@ -179,34 +161,29 @@ fn bind(keys: &Keys, stroke: &str, name: &'static str, for_focus: bool) {
 }
 
 impl Keys {
-    /// A character typed that no binding names: the disk filter takes it, as GPUI
-    /// reads the key (without Shift's case).
-    fn typed(&self, typed: &str) {
-        if self.palette.picker_open() {
-            return;
-        }
-        let explorer = disk::explorer();
-        let settings_open = self.model.palette_open.get_untracked();
-        let moment_shown = self.model.moment.get_untracked().is_some()
-            && self.history.span.get_untracked().is_some();
-        if explorer.is_open()
-            && !settings_open
-            && !moment_shown
-            && untracked(|| explorer.filtering())
-        {
-            explorer.key(&typed.to_lowercase());
-        }
-    }
-
     /// Does what the GPUI handler does for `key` (its name for the key). A key
     /// that does nothing there does nothing here.
     pub fn handle(&self, key: &str) {
         let model = &self.model;
+        let explorer = disk::explorer();
+        // A question waits for its answer, whatever else is open: Y or Enter
+        // answers yes, N or Escape no, and no other key does anything.
+        if self.details.confirming_kill() {
+            match key {
+                "y" | "enter" => self.details.confirm_kill(),
+                "n" | "escape" => self.details.keep_process(),
+                _ => {}
+            }
+            return;
+        }
+        if explorer.is_open() && untracked(|| explorer.confirming()) {
+            explorer.key(key);
+            return;
+        }
         // A color picker owns the keyboard.
         if self.palette.picker_open() {
             return;
         }
-        let explorer = disk::explorer();
         let settings_open = model.palette_open.get_untracked();
         let span = self.history.span.get_untracked();
         // The moment panel only shows in a span.
@@ -233,16 +210,6 @@ impl Keys {
             return;
         }
         if moment.is_some() && self.moment_key(key) {
-            return;
-        }
-        // A kill waits for its answer: Y or Enter kills, N or Escape keeps, and
-        // no other key does anything.
-        if self.details.confirming_kill() {
-            match key {
-                "y" | "enter" => self.details.confirm_kill(),
-                "n" | "escape" => self.details.keep_process(),
-                _ => {}
-            }
             return;
         }
         let breakdown = model

@@ -793,18 +793,46 @@ fn enter_answers_a_kill_confirmation_while_another_button_has_the_focus() {
 }
 
 #[test]
-fn the_disk_filter_takes_every_character_and_a_held_backspace_repeats() {
+fn the_disk_filter_is_a_text_field_that_owns_its_text() {
     let (mut run, _home) = plain();
     run.until_row("cargo");
     run.key("d");
     run.until("the explorer", |run| run.count("id:disk") == 1);
     run.key("/");
-    for typed in "cache.v2".chars() {
-        run.app.press_char(&typed.to_string()).unwrap();
-    }
+    let value = |run: &Run| {
+        run.app
+            .screen()
+            .input_text("id:map-filter-input")
+            .unwrap()
+            .map(str::to_owned)
+    };
+    run.app
+        .type_text("id:map-filter-input", "cache.v2")
+        .unwrap();
     run.app.wait(Duration::from_millis(150)).unwrap();
-    run.until("the typed filter", |run| run.shows("Filter · cache.v2"));
-    assert!(gtop_nsh::keys::repeats("backspace"));
+    assert_eq!(value(&run).as_deref(), Some("cache.v2"));
+    // Backspace edits the text of the field: it does not leave the folder, and the
+    // key map does not repeat it.
+    run.app.press_key("backspace").unwrap();
+    run.app.wait(Duration::from_millis(150)).unwrap();
+    assert_eq!(value(&run).as_deref(), Some("cache.v"));
+    assert!(!gtop_nsh::keys::repeats("backspace"));
+    assert_eq!(run.count("id:disk"), 1);
+}
+
+#[test]
+fn a_letter_typed_in_the_search_is_not_a_key_of_the_map() {
+    let (mut run, _home) = plain();
+    run.until_row("cargo");
+    run.key("/");
+    run.app.type_text("id:search", "dc").unwrap();
+    run.app.wait(Duration::from_millis(150)).unwrap();
+    assert_eq!(run.count("id:disk"), 0, "d typed into the search");
+    assert_eq!(
+        run.app.screen().input_text("id:search"),
+        Ok(Some("dc")),
+        "the search took both letters"
+    );
 }
 
 #[test]
@@ -851,5 +879,44 @@ fn the_kill_answer_is_filled_with_the_danger_color() {
         keep.expect("Keep").background_color,
         None,
         "Keep is not filled"
+    );
+}
+
+#[test]
+fn enter_answers_a_kill_question_while_a_moment_is_open() {
+    let (mut run, _home) = plain_history();
+    run.until("the ranking", |run| run.count("id:moment-process") >= 2);
+    gtop_nsh::details::fixture_kills().lock().unwrap().clear();
+    // The ranking's cursor stands on the second row, the pointer picks the first.
+    run.key("j");
+    run.app.press("id:moment-process >> nth=0").unwrap();
+    run.until("the details", |run| run.count("id:details") == 1);
+    assert_eq!(run.selected(), 1, "the top of the ranking is rustc, pid 1");
+    run.app.press("id:kill").unwrap();
+    run.until("the question", |run| run.kill_question().is_some());
+    // Enter answers the question: it does not open the cursor's row (cargo, pid 3).
+    run.key("enter");
+    run.until("the kill", |_| kills() == [1]);
+    assert_eq!(run.selected(), 1, "no other detail opened");
+}
+
+#[test]
+fn a_kill_question_opened_by_the_button_takes_the_keyboard_from_the_search() {
+    let (mut run, _home) = plain();
+    run.until_row("cargo");
+    gtop_nsh::details::fixture_kills().lock().unwrap().clear();
+    // The search holds the keyboard and the pointer opens the question.
+    run.key("/");
+    run.app.type_text("id:search", "c").unwrap();
+    run.app.press("label:/^cargo PID /").unwrap();
+    run.until("the details", |run| run.count("id:details") == 1);
+    run.app.press("id:kill").unwrap();
+    run.until("the question", |run| run.kill_question().is_some());
+    run.key("y");
+    run.until("the kill", |_| kills() == [3]);
+    assert_eq!(
+        run.app.screen().input_text("id:search"),
+        Ok(Some("c")),
+        "the answer was not typed into the search"
     );
 }

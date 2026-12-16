@@ -592,6 +592,49 @@ fn a_press_on_a_history_row_closes_the_moment_panel_and_it_stays_closed() {
     assert_eq!(app.screen().count("id:moment-panel").unwrap(), 0);
 }
 
+/// Runs `script` on the store of `dir` from another connection (the app keeps its own).
+fn alter_store(dir: &Path, script: &str) {
+    let status = std::process::Command::new("sqlite3")
+        .arg(dir.join("history.sqlite"))
+        .arg(script)
+        .status()
+        .expect("the sqlite3 tool");
+    assert!(status.success(), "{script}");
+}
+
+#[test]
+fn a_moment_the_user_closed_stays_closed_after_a_failed_read() {
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path());
+    let (mut app, _probe, _one) = launch(dir.path());
+    app.press(&format!("text:{}", tracked("1 H"))).unwrap();
+    run_until(&mut app, "the moment panel", |app| {
+        app.screen().count("id:moment-panel").unwrap_or(0) == 1
+    });
+    app.press("id:close-moment").unwrap();
+    run_until(&mut app, "the moment panel to close", |app| {
+        app.screen().count("id:moment-panel").unwrap_or(0) == 0
+    });
+    let failed = |app: &Headless| {
+        app.screen()
+            .texts()
+            .iter()
+            .any(|text| text.starts_with("History could not be read"))
+    };
+    // A read fails, then the next one works: the span is the same, so the newest
+    // moment is not picked again.
+    alter_store(dir.path(), "ALTER TABLE process RENAME TO held_aside;");
+    run_until(&mut app, "the failed read", failed);
+    alter_store(dir.path(), "ALTER TABLE held_aside RENAME TO process;");
+    run_until(&mut app, "the read to work again", |app| !failed(app));
+    app.wait(Duration::from_millis(500)).unwrap();
+    assert_eq!(
+        app.screen().count("id:moment-panel").unwrap(),
+        0,
+        "the closed moment did not come back"
+    );
+}
+
 #[test]
 fn the_history_titles_are_the_live_header_face() {
     let dir = tempfile::tempdir().unwrap();
