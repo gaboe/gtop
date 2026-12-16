@@ -2,6 +2,10 @@
 
 Run these as `cargo xtask <task>` from the repository root. The Python and shell scripts they replace are gone; the unit tests live in `crates/xtask`.
 
+## macOS bundle
+
+`cargo xtask package-macos` builds `gtop.app` from the NSH app: it runs `cargo build --release -p gtop-nsh`, copies the `gtop-nsh` binary to `Contents/MacOS/gtop`, and adds `crates/gtop/Info.plist`, the icon, the font OFL notices, the gtop license and the Apache license of the NSH checkout that `Cargo.lock` pins (found in `$CARGO_HOME/git/checkouts`). It signs the bundle ad hoc, verifies it, and prints `target/gtop-native/gtop.app`. It does not install it. The bundle keeps the name and bundle id `gtop`, so it replaces an installed GPUI build, and its data stays in `~/Library/Application Support/gtop`.
+
 ## Performance telemetry report
 
 Run the performance telemetry report with a copy of the app database.
@@ -72,3 +76,13 @@ Processes render per sample. Only `live_sample` represents an accepted live samp
 The ignored `warm_dot_cache_transitions` test uses the same instrumented binary.
 It compares warm scenes with a fresh dot-view cache and `window.refresh()` after
 colour edits, palette switches, resize, and scale changes.
+
+## NSH comparison
+
+`cargo xtask nsh-compare --dry-run` prints the run plan without building or starting an app.
+`cargo xtask nsh-compare --pairs 5` runs the windowed comparison of gtop and gtop-nsh in ABBA order. It opens windows, so run it at the desk. The output goes to `target/nsh-compare/<timestamp>/` (`summary.md`, `summary.json`, one JSON per run). Each run needs a window on screen in every sample and its `perf window content=WxH` line; the frontmost pid is recorded.
+`cargo xtask nsh-compare --nsh-a <checkout> --nsh-b <checkout>` compares two NSH checkouts in place of gtop. Each checkout's gtop-nsh is built with a patch to its crates into `target/nsh-ab/{a,b}/`, and the runs must log one content size. Cargo.lock is restored after each build.
+`cargo xtask nsh-compare --profile gtop-nsh` starts one app and prints the profiler commands with its pid.
+`cargo xtask nsh-sample-buckets <sample.txt>` sorts the busy samples of a `sample` profile into one bucket per NSH fix (A, C, B, R, M) and prints the busiest threads. Wait leaves are not busy.
+
+The headless probes are cargo examples: `cargo run --release -p gtop-model --example sampler -- --seconds 120` (P1), `... --example workload -- --seconds 120` (P2), and `cargo run --release -p gtop-nsh --example engine_cost -- --seconds 120` (P3). Each prints one JSON line.

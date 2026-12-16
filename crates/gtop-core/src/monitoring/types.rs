@@ -18,6 +18,9 @@ pub struct ProcessInfo {
     pub gpu_usage: Option<f32>,
     /// Physical memory usage in bytes
     pub memory_usage: u64,
+    /// Physical footprint in bytes, the figure Activity Monitor shows; None
+    /// when the kernel gives none for this process.
+    pub memory_footprint: Option<u64>,
     /// Process status as string
     pub status: String,
     /// Username of the process owner

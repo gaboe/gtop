@@ -1,0 +1,38 @@
+[package]
+name = "gtop-nsh"
+version = "2.0.0"
+edition = "2024"
+license = "MIT"
+description = "gtop on NSH (AppKit backend): the experiment that mirrors the GPUI app"
+repository = "https://github.com/gaboe/gtop"
+publish = false
+rust-version = "1.99.1"
+
+[lib]
+name = "gtop_nsh"
+path = "src/lib.rs"
+
+[[bin]]
+name = "gtop-nsh"
+path = "src/main.rs"
+
+[dependencies]
+futures = "0.3"
+gtop-core = { path = "../gtop-core", version = "2.0.0" }
+gtop-disk = { path = "../gtop-disk" }
+gtop-model = { path = "../gtop-model" }
+nsh-core = { git = "https://github.com/longbridge/nsh", branch = "main" }
+nsh-base = { git = "https://github.com/longbridge/nsh", branch = "main", default-features = false }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+nsh-platform-macos = { git = "https://github.com/longbridge/nsh", branch = "main", default-features = false }
+
+[dev-dependencies]
+gtop-model = { path = "../gtop-model", features = ["test-data"] }
+libc = "0.2"
+nsh-engine = { git = "https://github.com/longbridge/nsh", branch = "main", default-features = false }
+nsh-testing = { git = "https://github.com/longbridge/nsh", branch = "main", default-features = false }
+tempfile = "3"
+
+[lints.rust]
+unexpected_cfgs = { level = "deny", check-cfg = ['cfg(dylint_lib, values(any()))'] }

@@ -1,0 +1,38 @@
+[package]
+name = "gtop-model"
+version = "2.0.0"
+edition = "2021"
+license = "MIT"
+description = "Pure gtop logic shared by the GPUI and NSH apps"
+repository = "https://github.com/gaboe/gtop"
+publish = false
+rust-version = "1.99.1"
+
+[features]
+test-data = []
+test-hooks = []
+history-benchmark = []
+history-profile = []
+
+[dependencies]
+gtop-core = { path = "../gtop-core", version = "2.0.0" }
+gtop-disk = { path = "../gtop-disk" }
+chrono = "0.4"
+futures = "0.3"
+libc = "0.2"
+regex = "1"
+rusqlite = { version = "=0.41.0", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"
+ttf-parser = "=0.25.1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "=0.6.5"
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["NSArray", "NSEnumerator"] }
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["NSApplication", "NSResponder", "NSWindow"] }
+
+[lints.rust]
+unexpected_cfgs = { level = "deny", check-cfg = ['cfg(dylint_lib, values(any()))'] }

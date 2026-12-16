@@ -15,59 +15,14 @@ use gpui_component::{
     input::Input,
     Disableable, Sizable,
 };
-use gtop_core::{
-    monitoring::{BatteryState, MemoryBreakdown, Power},
-    CpuBanks, CpuTopology,
-};
+use gtop_core::{monitoring::MemoryBreakdown, CpuBanks, CpuTopology};
+use gtop_model::rack_model::*;
 use rust_gui_testing_gpui::ProbeExt;
 use std::{
     cell::RefCell,
     collections::HashMap,
     sync::{Mutex, OnceLock},
 };
-
-fn settings_escape_closes(key: &str, settings_open: bool, editing: bool) -> bool {
-    key == "escape" && settings_open && !editing
-}
-
-fn toggles_memory_breakdown(key: &str) -> bool {
-    key == "b"
-}
-
-fn gtop_self_cpu(cpu: Option<f32>, logical_cpus: usize, scale: palette::CpuScale) -> String {
-    cpu.map(|value| crate::model::format_cpu_share(value as f64, logical_cpus, scale))
-        .unwrap_or_else(|| "N/A".into())
-}
-
-fn battery_readouts(power: &Power) -> [String; 3] {
-    let state = match power.state {
-        BatteryState::Charging {
-            minutes_to_full: Some(minutes),
-        } => format!("FULL IN {}:{:02}", minutes / 60, minutes % 60),
-        BatteryState::Charging {
-            minutes_to_full: None,
-        } => "CHARGING".into(),
-        BatteryState::Discharging {
-            minutes_to_empty: Some(minutes),
-        } => format!("EMPTY IN {}:{:02}", minutes / 60, minutes % 60),
-        BatteryState::Discharging {
-            minutes_to_empty: None,
-        } => "ON BATTERY".into(),
-        BatteryState::Full => "FULL".into(),
-        BatteryState::NotCharging => "NOT CHARGING".into(),
-    };
-    [
-        state,
-        power
-            .system_watts
-            .map(|watts| format!("{watts:.1}"))
-            .unwrap_or_else(|| "N/A".into()),
-        power
-            .battery_watts
-            .map(|watts| format!("{watts:+.1}"))
-            .unwrap_or_else(|| "N/A".into()),
-    ]
-}
 
 pub trait RackButton {
     fn rack(self, t: &Tokens) -> Self;
@@ -129,40 +84,6 @@ fn keycap(key: &str, description: &str, t: &Tokens) -> Div {
 }
 
 // These match Doto's 9 ink span; the 5x7 canvas keeps its 10:14 ratio.
-const UNIT_GLYPH_TOP: f32 = 0.155;
-const UNIT_GLYPH_HEIGHT: f32 = 0.69;
-const UNIT_GLYPH_WIDTH_RATIO: f32 = 10. / 14.;
-
-#[derive(Clone, Copy)]
-struct UnitGlyphBounds {
-    top: f32,
-    width: f32,
-    height: f32,
-}
-
-fn unit_glyph_bounds(size: f32) -> UnitGlyphBounds {
-    let height = size * UNIT_GLYPH_HEIGHT;
-    UnitGlyphBounds {
-        top: size * UNIT_GLYPH_TOP,
-        width: height * UNIT_GLYPH_WIDTH_RATIO,
-        height,
-    }
-}
-
-const UNIT_GLYPHS: [(char, [&str; 7]); 2] = [
-    (
-        '%',
-        [
-            "11000", "11001", "00010", "00100", "01000", "10011", "00011",
-        ],
-    ),
-    (
-        '°',
-        [
-            "01100", "10010", "10010", "01100", "00000", "00000", "00000",
-        ],
-    ),
-];
 
 type UnitPaths = (Path, Option<Path>);
 type UnitCacheKey = (char, u32, u32, u32, bool);
@@ -174,15 +95,6 @@ thread_local! {
     pub(crate) static DIGIT_GHOST_TEST_TEXTS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
 
-fn core_time(seconds: f64) -> String {
-    let minutes = seconds / 60.;
-    if minutes >= 60. {
-        format!("{} h {:02} min", minutes as u64 / 60, minutes as u64 % 60)
-    } else {
-        format!("{minutes:.1} min")
-    }
-}
-
 fn history_row() -> Div {
     div().w_full().h(px(22.)).flex().items_center()
 }
@@ -191,27 +103,12 @@ fn history_cell(width: f32, right: bool) -> Div {
     crate::column_widths::cell(width, right)
 }
 
-pub fn timestamp(seconds: u64, format: &str) -> String {
-    chrono::DateTime::from_timestamp(seconds as i64, 0)
-        .map(|t| t.with_timezone(&chrono::Local).format(format).to_string())
-        .unwrap_or_else(|| "Unavailable".into())
-}
 pub fn now() -> f64 {
     #[cfg(test)]
     if crate::draw_benchmark::fixed_clock() {
         return 1_800_000_000.;
     }
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs_f64()
-}
-pub fn tracked(text: impl AsRef<str>) -> String {
-    text.as_ref()
-        .chars()
-        .map(|c| c.to_string())
-        .collect::<Vec<_>>()
-        .join("\u{200a}")
+    gtop_model::format::now()
 }
 pub fn label(text: impl Into<SharedString>, t: &Tokens) -> Div {
     let text: SharedString = text.into();
@@ -220,7 +117,7 @@ pub fn label(text: impl Into<SharedString>, t: &Tokens) -> Div {
         .font_weight(FontWeight::BOLD)
         .text_size(px(10.))
         .text_color(rgb(t.silk_dim))
-        .child(tracked(text.as_ref()))
+        .child(gtop_model::format::tracked(text.as_ref()))
 }
 
 fn draw_readout_text(metrics: DrawMetrics) -> String {
@@ -429,10 +326,6 @@ pub fn lit_unit(value: String, unit: char, size: f32, hot: bool, t: &Tokens) -> 
         .flex_shrink_0()
         .child(digits.child(crate::glow::text(value, hot, t).whitespace_nowrap()))
         .child(unit_glyph(unit, size, hot, !t.light, t))
-}
-
-fn vfd_digit_width(size: f32, characters: usize) -> f32 {
-    size * 0.72 * characters.max(3) as f32
 }
 
 fn unit_with_peak(
@@ -919,30 +812,6 @@ pub fn segments(value: f32, n: usize, t: &Tokens) -> Div {
         }))
 }
 
-fn segment_fill(value: f32, n: usize) -> usize {
-    if !value.is_finite() || n == 0 {
-        return 0;
-    }
-    (value.clamp(0., 100.) / 100. * n as f32).round() as usize
-}
-
-const CPU_SEGMENT_GAP: f32 = 2.;
-const CPU_OVERFLOW_WIDTH: f32 = 11.;
-const CPU_OVERFLOW_GAP: f32 = 2.;
-const CPU_MIN_SEGMENT_WIDTH: f32 = 1.;
-
-fn cpu_segment_count(n: usize, width: f32, overflow: bool) -> usize {
-    let reserved = if overflow {
-        CPU_OVERFLOW_WIDTH + CPU_OVERFLOW_GAP
-    } else {
-        0.
-    };
-    let available = (width - reserved).max(0.);
-    let fit = ((available + CPU_SEGMENT_GAP) / (CPU_MIN_SEGMENT_WIDTH + CPU_SEGMENT_GAP)).floor()
-        as usize;
-    n.min(fit)
-}
-
 pub fn cpu_segments(value: f32, n: usize, width: f32, height: f32, t: &Tokens) -> Div {
     let overflow = if value.is_finite() && value > 100. {
         ((value / 100.).ceil() as usize).saturating_sub(1).min(4)
@@ -980,93 +849,6 @@ pub fn cpu_segments(value: f32, n: usize, width: f32, height: f32, t: &Tokens) -
                     })),
             )
         })
-}
-
-#[cfg(test)]
-mod cpu_segment_tests {
-    use super::{core_bank_share, segment_fill};
-
-    #[test]
-    fn hybrid_bank_label_uses_whole_mac_cpu_count() {
-        let p_cores = [(0, 100.), (1, 100.)];
-        assert_eq!(
-            core_bank_share(&p_cores, 4, crate::palette::CpuScale::Mac),
-            50.
-        );
-        assert_eq!(
-            core_bank_share(&p_cores, 4, crate::palette::CpuScale::Core),
-            100.
-        );
-        let e_cores = [(2, 0.), (3, 0.)];
-        assert_eq!(
-            core_bank_share(&e_cores, 4, crate::palette::CpuScale::Mac),
-            0.
-        );
-        assert_eq!(
-            core_bank_share(&e_cores, 4, crate::palette::CpuScale::Core),
-            0.
-        );
-        assert_eq!(core_bank_share(&[], 4, crate::palette::CpuScale::Mac), 0.);
-    }
-
-    #[test]
-    fn cpu_bar_fill_uses_one_core_as_full_scale() {
-        assert_eq!(segment_fill(0., 18), 0);
-        assert_eq!(segment_fill(54., 18), 10);
-        assert_eq!(segment_fill(100., 18), 18);
-        assert_eq!(segment_fill(104., 18), 18);
-        assert_eq!(segment_fill(400., 18), 18);
-        assert_eq!(segment_fill(f32::NAN, 18), 0);
-        assert_eq!(segment_fill(-4., 18), 0);
-    }
-}
-
-fn core_label(prefix: &str, number: usize) -> String {
-    format!("{prefix}{}", number + 1)
-}
-
-const CORE_BANK_ROW_WIDTH: f32 = 248.;
-const CORE_BANK_MIN_WIDTH: f32 = 96.;
-const CORE_BANK_FLEX_BASIS: f32 = 40.;
-const CORE_BANK_GAP: f32 = 8.;
-const CORE_CELL_GAP: f32 = 2.;
-const CORE_LABEL_GLYPH_WIDTH: f32 = 4.8;
-
-fn core_label_stride(prefix: &str, count: usize, bank_width: f32) -> usize {
-    if count == 0 {
-        return 1;
-    }
-
-    let label_width = core_label(prefix, count - 1).len() as f32 * CORE_LABEL_GLYPH_WIDTH;
-    let cell_width = (bank_width - CORE_CELL_GAP * (count - 1) as f32) / count as f32;
-    let label_center_spacing = cell_width + CORE_CELL_GAP;
-    (label_width / label_center_spacing).ceil().max(1.) as usize
-}
-
-fn core_bank_share(values: &[(usize, f32)], logical_cpus: usize, scale: palette::CpuScale) -> f32 {
-    let divisor = match scale {
-        palette::CpuScale::Mac => logical_cpus.max(1),
-        palette::CpuScale::Core => values.len().max(1),
-    };
-    values.iter().map(|(_, value)| value).sum::<f32>() / divisor as f32
-}
-
-fn hybrid_bank_widths(fast_count: usize, slow_count: usize) -> (f32, f32) {
-    let total_count = (fast_count + slow_count).max(1) as f32;
-    let available_width = CORE_BANK_ROW_WIDTH - CORE_BANK_GAP;
-    let free_space = available_width - 2. * CORE_BANK_FLEX_BASIS;
-    let mut fast_width = CORE_BANK_FLEX_BASIS + free_space * fast_count as f32 / total_count;
-    let mut slow_width = available_width - fast_width;
-
-    if fast_width < CORE_BANK_MIN_WIDTH {
-        fast_width = CORE_BANK_MIN_WIDTH;
-        slow_width = available_width - fast_width;
-    } else if slow_width < CORE_BANK_MIN_WIDTH {
-        slow_width = CORE_BANK_MIN_WIDTH;
-        fast_width = available_width - slow_width;
-    }
-
-    (fast_width, slow_width)
 }
 
 fn core_bank(
@@ -1179,14 +961,6 @@ fn core_banks(usage: &[f32], topology: &CpuTopology, scale: palette::CpuScale, t
     }
     banks
 }
-/// Fan speed text, and whether the fan runs above 90 % of its top speed
-fn fan_readout(fan: &gtop_core::monitoring::Fan) -> (String, bool) {
-    if fan.rpm < 1. {
-        return ("OFF".into(), false);
-    }
-    let hot = fan.max_rpm.is_some_and(|max| fan.rpm > max * 0.9);
-    (format!("{:.0}", fan.rpm), hot)
-}
 
 fn readout(name: &str, value: String, t: &Tokens) -> Div {
     let display = if let Some(number) = value.strip_suffix('%') {
@@ -1200,22 +974,6 @@ fn readout(name: &str, value: String, t: &Tokens) -> Div {
         .flex_1()
         .child(label(name.to_uppercase(), t))
         .child(display)
-}
-
-fn memory_items(memory: MemoryBreakdown) -> [(&'static str, u64); 7] {
-    [
-        ("Wired", memory.wired),
-        ("Active", memory.active),
-        ("Compressed", memory.compressed),
-        ("Inactive", memory.inactive),
-        ("Speculative", memory.speculative),
-        ("Free", memory.free),
-        ("Other", memory.other),
-    ]
-}
-
-fn memory_share(value: u64, total: u64) -> f32 {
-    value as f32 / total.max(1) as f32
 }
 
 fn memory_row(name: &str, value: u64, total: u64, color: u32, t: &Tokens) -> Stateful<Div> {
@@ -1515,9 +1273,13 @@ impl Monitor {
         let start = selection.start_minute * 60;
         let end = selection.start_minute.saturating_add(step as u64) * 60;
         let when = if step == 1 {
-            timestamp(start, "%H:%M")
+            gtop_model::format::timestamp(start, "%H:%M")
         } else {
-            format!("{}–{}", timestamp(start, "%H:%M"), timestamp(end, "%H:%M"))
+            format!(
+                "{}–{}",
+                gtop_model::format::timestamp(start, "%H:%M"),
+                gtop_model::format::timestamp(end, "%H:%M")
+            )
         };
         let detail = self
             .moment_detail
@@ -1543,7 +1305,7 @@ impl Monitor {
                     .child(label(
                         format!(
                             "{} · {} MIN · {} RECORDED · ← → STEP",
-                            timestamp(start, "%x"),
+                            gtop_model::format::timestamp(start, "%x"),
                             step,
                             recorded
                         ),
@@ -2172,7 +1934,7 @@ impl Monitor {
                         .map(|c| c.minute)
                         .unwrap_or(now() as u64 / 60);
                     let at = end - (h.columns.len().saturating_sub(1) as f64 * (1. - f)) as u64;
-                    label(timestamp(at * 60, "%H:%M"), &t)
+                    label(gtop_model::format::timestamp(at * 60, "%H:%M"), &t)
                 }));
             let step = [1, 5, 10][index];
             let coverage = format!("RECORDED {} OF {} MIN", h.covered, [60, 480, 1440][index]);
@@ -2188,7 +1950,8 @@ impl Monitor {
                     &t,
                 ))
                 .child(label(coverage, &t));
-            use crate::column_widths::{self, Column, Drag, HISTORY};
+            use crate::column_widths;
+            use gtop_model::column_widths::{Column, Drag, HISTORY};
             let widths = self
                 .settings
                 .history_widths
@@ -3550,121 +3313,15 @@ impl Monitor {
     }
 }
 
-fn purgeable_label(bytes: u64) -> Option<String> {
-    if bytes == 0 {
-        None
-    } else if bytes < 1_000_000_000 {
-        Some("+<1 GB PURGEABLE".into())
-    } else {
-        Some(format!("+{:.0} GB PURGEABLE", bytes as f64 / 1e9))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::{
-        battery_readouts, cpu_segments, div, draw_readout_text, gtop_self_cpu, history_cell,
-        lit_unit, memory_items, memory_share, purgeable_label, toggles_memory_breakdown,
-        vfd_digit_width, Bounds, DrawMetrics, Pixels, Tokens, DIGIT_GHOST_TEST_TEXTS, UNIT_GLYPHS,
-        UNIT_GLYPH_TEST_BOUNDS, WIN_DOT_CACHE_MAX_BYTES, WIN_DOT_CACHE_MAX_CURVES,
-        WIN_DOT_CACHE_MAX_ENTRY_CURVES, WIN_DOT_CACHE_SLOTS,
+        cpu_segments, div, draw_readout_text, gtop_self_cpu, history_cell, lit_unit, Bounds,
+        DrawMetrics, Pixels, Tokens, DIGIT_GHOST_TEST_TEXTS, UNIT_GLYPH_TEST_BOUNDS,
+        WIN_DOT_CACHE_MAX_BYTES, WIN_DOT_CACHE_MAX_CURVES, WIN_DOT_CACHE_MAX_ENTRY_CURVES,
+        WIN_DOT_CACHE_SLOTS,
     };
     use gpui::{prelude::*, px, TestAppContext, Window};
-    use gtop_core::monitoring::{BatteryState, Power};
-
-    #[test]
-    fn memory_rows_partition_total_without_adding_attributes() {
-        let memory = crate::test_data::snapshot().stats.memory_breakdown.unwrap();
-        let rows = memory_items(memory);
-        assert_eq!(
-            rows.map(|(name, _)| name),
-            [
-                "Wired",
-                "Active",
-                "Compressed",
-                "Inactive",
-                "Speculative",
-                "Free",
-                "Other"
-            ]
-        );
-        assert_eq!(
-            rows.map(|(_, value)| value).into_iter().sum::<u64>(),
-            32 << 30
-        );
-        assert_eq!(memory.total_bytes(), 32 << 30);
-        assert_eq!(memory_share(8, 32), 0.25);
-        assert!(toggles_memory_breakdown("b"));
-        assert!(!toggles_memory_breakdown("m"));
-    }
-
-    #[test]
-    fn fan_readout_shows_off_speed_and_hot_above_ninety_percent() {
-        let fan = |rpm, max_rpm| gtop_core::monitoring::Fan {
-            index: 0,
-            rpm,
-            max_rpm,
-        };
-        let read = |rpm, max| crate::rack::fan_readout(&fan(rpm, max));
-        assert_eq!(read(0., Some(6000.)), ("OFF".into(), false));
-        assert_eq!(read(0.5, Some(6000.)), ("OFF".into(), false));
-        assert_eq!(read(2400.4, Some(6000.)), ("2400".into(), false));
-        assert_eq!(read(5400., Some(6000.)), ("5400".into(), false));
-        assert_eq!(read(5401., Some(6000.)), ("5401".into(), true));
-        assert_eq!(read(7900., None), ("7900".into(), false));
-    }
-
-    #[test]
-    fn battery_window_readouts_show_charge_time_and_signed_watts() {
-        assert_eq!(
-            battery_readouts(&Power {
-                percent: 80,
-                state: BatteryState::Charging {
-                    minutes_to_full: Some(85),
-                },
-                system_watts: Some(70.411),
-                battery_watts: Some(12.3),
-                adapter_watts: Some(90),
-            }),
-            ["FULL IN 1:25", "70.4", "+12.3"]
-        );
-        assert_eq!(
-            battery_readouts(&Power {
-                percent: 80,
-                state: BatteryState::Discharging {
-                    minutes_to_empty: Some(240),
-                },
-                system_watts: Some(70.411),
-                battery_watts: Some(-9.6),
-                adapter_watts: None,
-            }),
-            ["EMPTY IN 4:00", "70.4", "-9.6"]
-        );
-        assert_eq!(
-            battery_readouts(&Power {
-                percent: 80,
-                state: BatteryState::Charging {
-                    minutes_to_full: None,
-                },
-                system_watts: Some(70.4),
-                battery_watts: Some(12.3),
-                adapter_watts: Some(90),
-            }),
-            ["CHARGING", "70.4", "+12.3"]
-        );
-        assert_eq!(
-            battery_readouts(&Power {
-                percent: 80,
-                state: BatteryState::Discharging {
-                    minutes_to_empty: None,
-                },
-                system_watts: Some(9.6),
-                battery_watts: Some(-9.6),
-                adapter_watts: None,
-            }),
-            ["ON BATTERY", "9.6", "-9.6"]
-        );
-    }
 
     #[test]
     fn gtop_self_cpu_shows_whole_mac_share() {
@@ -3679,17 +3336,6 @@ mod tests {
         assert_eq!(
             gtop_self_cpu(None, 14, crate::palette::CpuScale::Mac),
             "N/A"
-        );
-    }
-
-    #[test]
-    fn purgeable_label_hides_zero_and_shows_small_positive_values() {
-        assert_eq!(purgeable_label(0), None);
-        assert_eq!(purgeable_label(1), Some("+<1 GB PURGEABLE".into()));
-        assert_eq!(purgeable_label(27_926_528), Some("+<1 GB PURGEABLE".into()));
-        assert_eq!(
-            purgeable_label(1_000_000_000),
-            Some("+1 GB PURGEABLE".into())
         );
     }
 
@@ -3724,23 +3370,6 @@ mod tests {
                         .child(cpu_segments(104., 30, 55., 8., &self.tokens)),
                 )
         }
-    }
-
-    #[test]
-    fn core_labels_number_each_bank_from_one() {
-        assert_eq!(super::core_label("P", 0), "P1");
-        assert_eq!(super::core_label("P", 9), "P10");
-        assert_eq!(super::core_label("E", 0), "E1");
-        assert_eq!(super::core_label("E", 3), "E4");
-        assert_eq!(super::core_label("", 0), "1");
-    }
-
-    #[test]
-    fn core_label_stride_keeps_labels_inside_their_cells() {
-        assert_eq!(super::core_label_stride("P", 12, 144.), 2);
-        assert_eq!(super::core_label_stride("P", 24, 144.), 3);
-        assert_eq!(super::core_label_stride("E", 4, 96.), 1);
-        assert_eq!(super::core_label_stride("", 0, 248.), 1);
     }
 
     fn doto_nine_ink_span(size: f32) -> (f32, f32) {
@@ -4544,8 +4173,8 @@ mod tests {
             history_row()
                 .child(div().w(px(22.)).flex_shrink_0())
                 .children(
-                    crate::column_widths::Widths::default()
-                        .compute(&crate::column_widths::HISTORY, 1000.)
+                    gtop_model::column_widths::Widths::default()
+                        .compute(&gtop_model::column_widths::HISTORY, 1000.)
                         .into_iter()
                         .skip(1)
                         .enumerate()
@@ -4664,13 +4293,6 @@ mod tests {
     }
 
     #[test]
-    fn settings_escape_closes_from_button_focus_but_keeps_text_editing_behavior() {
-        assert!(super::settings_escape_closes("escape", true, false));
-        assert!(!super::settings_escape_closes("escape", true, true));
-        assert!(!super::settings_escape_closes("enter", true, false));
-    }
-
-    #[test]
     fn unit_geometry_retention_is_bounded_when_positions_change() {
         for x in 0..100 {
             super::unit_paths(
@@ -4683,23 +4305,6 @@ mod tests {
             );
         }
         assert!(super::UNIT_PATHS.get().unwrap().lock().unwrap().len() <= 32);
-    }
-
-    #[test]
-    fn vfd_unit_glyphs_match_the_5_by_7_design() {
-        assert_eq!(
-            UNIT_GLYPHS,
-            [
-                (
-                    '%',
-                    ["11000", "11001", "00010", "00100", "01000", "10011", "00011"]
-                ),
-                (
-                    '°',
-                    ["01100", "10010", "10010", "01100", "00000", "00000", "00000"]
-                ),
-            ]
-        );
     }
 
     #[test]
@@ -4760,12 +4365,6 @@ mod tests {
             );
             row_top += size;
         }
-    }
-
-    #[test]
-    fn vfd_digit_box_keeps_three_and_four_character_values_on_one_line() {
-        assert!((vfd_digit_width(42., 3) - 90.72).abs() < 0.001);
-        assert!((vfd_digit_width(22., 4) - 63.36).abs() < 0.001);
     }
 
     #[test]

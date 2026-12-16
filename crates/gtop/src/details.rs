@@ -14,106 +14,14 @@ use gpui_component::{
     Disableable, Sizable,
 };
 use gtop_core::ProcessInfo;
+pub(super) use gtop_model::details_model::*;
+use gtop_model::details_width::DetailWidth;
+#[cfg(test)]
+use gtop_model::details_width::{
+    PanelResize, DETAIL_WIDTH_DEFAULT, DETAIL_WIDTH_MAX, DETAIL_WIDTH_MIN,
+};
 use rust_gui_testing_gpui::ProbeExt;
-use serde::{Deserialize, Deserializer, Serialize};
 use std::{cell::RefCell, ops::Range, rc::Rc};
-
-pub(super) const DETAIL_WIDTH_MIN: f32 = 280.;
-pub(super) const DETAIL_WIDTH_MAX: f32 = 560.;
-pub(super) const DETAIL_WIDTH_DEFAULT: f32 = 380.;
-const DETAIL_WINDOW_RESERVED_WIDTH: f32 = 820.;
-
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
-#[serde(transparent)]
-pub(super) struct DetailWidth(f32);
-
-impl DetailWidth {
-    pub(super) fn new(width: f32) -> Self {
-        Self(if width.is_finite() {
-            width.clamp(DETAIL_WIDTH_MIN, DETAIL_WIDTH_MAX)
-        } else {
-            DETAIL_WIDTH_DEFAULT
-        })
-    }
-
-    pub(super) fn pixels(self) -> f32 {
-        self.0
-    }
-
-    pub(super) fn for_window(self, window_width: f32) -> Self {
-        let maximum =
-            (window_width - DETAIL_WINDOW_RESERVED_WIDTH).clamp(DETAIL_WIDTH_MIN, DETAIL_WIDTH_MAX);
-        Self(self.0.min(maximum))
-    }
-}
-
-impl Default for DetailWidth {
-    fn default() -> Self {
-        Self(DETAIL_WIDTH_DEFAULT)
-    }
-}
-
-impl<'de> Deserialize<'de> for DetailWidth {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        f32::deserialize(deserializer).map(Self::new)
-    }
-}
-
-#[derive(Clone, Copy, Debug)]
-pub(super) struct DetailResize {
-    start_x: f32,
-    start_width: DetailWidth,
-}
-
-impl DetailResize {
-    pub(super) fn new(start_x: f32, start_width: DetailWidth) -> Self {
-        Self {
-            start_x,
-            start_width,
-        }
-    }
-
-    pub(super) fn width_at(self, x: f32) -> DetailWidth {
-        DetailWidth::new(self.start_width.pixels() + self.start_x - x)
-    }
-}
-
-#[derive(Default)]
-pub(super) struct PanelResize {
-    drag: Option<DetailResize>,
-}
-
-impl PanelResize {
-    pub(super) fn is_dragging(&self) -> bool {
-        self.drag.is_some()
-    }
-
-    pub(super) fn begin(
-        &mut self,
-        reset: bool,
-        start_x: f32,
-        width: DetailWidth,
-    ) -> Option<DetailWidth> {
-        if reset {
-            self.drag = None;
-            Some(DetailWidth::default())
-        } else {
-            self.drag = Some(DetailResize::new(start_x, width));
-            None
-        }
-    }
-
-    pub(super) fn width_at(&self, x: f32) -> Option<DetailWidth> {
-        self.drag.map(|drag| drag.width_at(x))
-    }
-
-    pub(super) fn finish(&mut self) -> bool {
-        self.drag.take().is_some()
-    }
-}
 
 enum Environment {
     Unrequested,
@@ -136,21 +44,8 @@ pub(super) struct Details {
     pub(super) kill: KillState,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum KillState {
-    Ready,
-    Confirming,
-    Sending,
-}
-
 pub(super) fn close_details(details: &mut Option<Details>) {
     *details = None;
-}
-
-pub(super) fn kill_completed(key: ProcessKey, processes: &[ProcessInfo]) -> bool {
-    !processes
-        .iter()
-        .any(|process| ProcessKey::from(process) == key && process.status != "Zombie")
 }
 
 impl Details {
@@ -197,7 +92,7 @@ impl Details {
     fn exit_marker(&self) -> String {
         format!(
             "EXITED · last seen {}",
-            crate::rack::timestamp(self.last_seen, "%H:%M:%S")
+            gtop_model::format::timestamp(self.last_seen, "%H:%M:%S")
         )
     }
 
@@ -406,7 +301,7 @@ impl Monitor {
                         .map(|p| p.name.as_str())
                         .unwrap_or("exited process"),
                     key.pid,
-                    crate::rack::timestamp(key.start_time, "%Y-%m-%d %H:%M:%S")
+                    gtop_model::format::timestamp(key.start_time, "%Y-%m-%d %H:%M:%S")
                 ))
                 .child(
                     Button::new("confirm-kill")
@@ -596,7 +491,7 @@ impl Monitor {
                     )
                     .child(detail_line(
                         "Started",
-                        crate::rack::timestamp(p.start_time, "%x %X"),
+                        gtop_model::format::timestamp(p.start_time, "%x %X"),
                     ))
                     .child(detail_line("Running for", duration(p.run_time))),
             );
@@ -1086,7 +981,7 @@ fn analysis_panel(
                 format!(
                     "{} % at {}",
                     crate::model::format_cpu_share(history.peak_cpu, cores, scale),
-                    crate::rack::timestamp(history.peak_minute * 60, "%H:%M")
+                    gtop_model::format::timestamp(history.peak_minute * 60, "%H:%M")
                 ),
             ))
             .child(detail_line(
@@ -1147,25 +1042,6 @@ fn selectable_content(
         window,
         cx,
     ))
-}
-
-#[derive(Clone, Copy)]
-pub(super) enum DetailTextSection {
-    Executable,
-    Arguments,
-    Command,
-    Environment,
-}
-
-impl DetailTextSection {
-    fn index(self) -> usize {
-        match self {
-            Self::Executable => 0,
-            Self::Arguments => 1,
-            Self::Command => 2,
-            Self::Environment => 3,
-        }
-    }
 }
 
 struct DetailTextParticipant {
@@ -1287,16 +1163,6 @@ fn detail_section_header<T: 'static>(
                     cx.notify();
                 })),
         )
-}
-
-fn path_parts(path: &str) -> (&str, &str) {
-    let path_without_trailing_slashes = path.trim_end_matches('/');
-    let Some(separator) = path_without_trailing_slashes.rfind('/') else {
-        return ("", path);
-    };
-    let filename = &path[separator + 1..];
-    let directory = &path[..separator + 1];
-    (directory, filename)
 }
 
 fn selectable_styled_text(
@@ -1585,56 +1451,6 @@ fn arguments_value(
         ))
 }
 
-fn detail_arguments<'a>(argv: &'a [String], executable: &str) -> &'a [String] {
-    let executable_name = executable_name(executable);
-    if argv.first().is_some_and(|first| {
-        first == executable || (!executable_name.is_empty() && first == executable_name)
-    }) {
-        &argv[1..]
-    } else {
-        argv
-    }
-}
-
-fn executable_name(executable: &str) -> &str {
-    path_parts(executable).1.trim_end_matches('/')
-}
-
-fn is_flag_argument(argument: &str) -> bool {
-    argument.starts_with('-')
-}
-
-fn shell_arguments(arguments: &[String]) -> String {
-    arguments
-        .iter()
-        .map(|argument| {
-            if !argument.is_empty()
-                && argument
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || b"_./:=,+-%@".contains(&byte))
-            {
-                argument.clone()
-            } else {
-                format!("'{}'", argument.replace('\'', "'\\''"))
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-fn command_is_duplicate(executable: &str, argv: &[String], command: &str) -> bool {
-    let arguments = detail_arguments(argv, executable);
-    let argv_starts_with_executable = argv.first().is_some_and(|first| {
-        let executable_name = executable_name(executable);
-        first == executable || (!executable_name.is_empty() && first == executable_name)
-    });
-    let executable_and_arguments = std::iter::once(executable)
-        .chain(arguments.iter().map(String::as_str))
-        .collect::<Vec<_>>()
-        .join(" ");
-    command == executable_and_arguments
-        || (argv_starts_with_executable && command == argv.join(" "))
-}
 fn detail_readout(name: &'static str, value: String, t: &crate::palette::Tokens) -> Stateful<Div> {
     div()
         .id(name)
@@ -1698,9 +1514,8 @@ fn detail_line(label: &str, value: String) -> Div {
 #[cfg(test)]
 mod tests {
     use super::{
-        arguments_value, command_is_duplicate, detail_arguments, detail_section_header,
-        environment_content, environment_section, executable_value, is_flag_argument,
-        kill_completed, path_parts, selectable_styled_text, shell_arguments, DetailCopySelection,
+        arguments_value, detail_section_header, environment_content, environment_section,
+        executable_value, selectable_styled_text, shell_arguments, DetailCopySelection,
         DetailTextSection, Details, Environment, KillState, SelectableTextConfig,
     };
     use crate::model::ProcessKey;
@@ -1725,90 +1540,6 @@ mod tests {
             body_scroll: ScrollHandle::new(),
             copy_selection: std::rc::Rc::new(DetailCopySelection::default()),
             kill: KillState::Ready,
-        }
-    }
-
-    #[test]
-    fn argument_rows_skip_only_an_executable_argv_zero() {
-        let argv = vec![
-            "/usr/local/bin/worker".to_string(),
-            "--jobs".to_string(),
-            "4".to_string(),
-        ];
-        assert_eq!(
-            detail_arguments(&argv, "/usr/local/bin/worker"),
-            &["--jobs", "4"]
-        );
-        assert!(is_flag_argument(&argv[1]));
-        assert!(!is_flag_argument(&argv[2]));
-
-        let argv = vec!["worker".to_string(), "--quiet".to_string()];
-        assert_eq!(
-            detail_arguments(&argv, "/usr/local/bin/worker"),
-            &["--quiet"]
-        );
-
-        let argv = vec!["bin".to_string(), "--quiet".to_string()];
-        assert_eq!(detail_arguments(&argv, "/usr/local/bin/"), &["--quiet"]);
-
-        let argv = vec!["launch-wrapper".to_string(), "--quiet".to_string()];
-        assert_eq!(
-            detail_arguments(&argv, "/usr/local/bin/worker"),
-            &["launch-wrapper", "--quiet"]
-        );
-        assert!(detail_arguments(&[], "/usr/local/bin/worker").is_empty());
-    }
-
-    #[test]
-    fn arguments_copy_as_shell_safe_words() {
-        let arguments = vec![
-            "--color=always".to_string(),
-            "two words".to_string(),
-            "it's safe".to_string(),
-            String::new(),
-        ];
-        assert_eq!(
-            shell_arguments(&arguments),
-            "--color=always 'two words' 'it'\\''s safe' ''"
-        );
-        assert_eq!(shell_arguments(&[]), "");
-    }
-
-    #[test]
-    fn command_visibility_collapses_duplicate_process_strings() {
-        let argv = vec!["worker".to_string(), "--jobs".to_string(), "4".to_string()];
-        assert!(command_is_duplicate(
-            "/usr/bin/worker",
-            &argv,
-            "worker --jobs 4"
-        ));
-        assert!(command_is_duplicate(
-            "/usr/bin/worker",
-            &argv,
-            "/usr/bin/worker --jobs 4"
-        ));
-        assert!(!command_is_duplicate(
-            "/usr/bin/worker",
-            &argv,
-            "renamed-process --jobs 4"
-        ));
-        let renamed_argv = vec![
-            "renamed-process".to_string(),
-            "--jobs".to_string(),
-            "4".to_string(),
-        ];
-        assert!(!command_is_duplicate(
-            "/usr/bin/worker",
-            &renamed_argv,
-            "renamed-process --jobs 4"
-        ));
-    }
-
-    #[test]
-    fn path_parts_preserve_all_source_text() {
-        for path in ["/opt/a very long directory/bin/worker", "/usr/local/", "/"] {
-            let (directory, filename) = path_parts(path);
-            assert_eq!(format!("{directory}{filename}"), path);
         }
     }
 
@@ -2498,7 +2229,7 @@ mod tests {
         assert_eq!(details.last_seen, 6003);
         assert!(details
             .exit_marker()
-            .ends_with(&crate::rack::timestamp(6003, "%H:%M:%S")));
+            .ends_with(&gtop_model::format::timestamp(6003, "%H:%M:%S")));
     }
 
     #[test]
@@ -2922,20 +2653,6 @@ mod tests {
     }
 
     #[test]
-    fn kill_completion_accepts_exit_zombie_and_reused_pid() {
-        let mut snapshot = crate::test_data::snapshot();
-        let key = ProcessKey::from(&snapshot.processes[0]);
-        assert!(!kill_completed(key, &snapshot.processes));
-        std::sync::Arc::make_mut(&mut snapshot.processes)[0].status = "Zombie".into();
-        assert!(kill_completed(key, &snapshot.processes));
-        std::sync::Arc::make_mut(&mut snapshot.processes)[0].status = "Running".into();
-        std::sync::Arc::make_mut(&mut snapshot.processes)[0].start_time += 1;
-        assert!(kill_completed(key, &snapshot.processes));
-        std::sync::Arc::make_mut(&mut snapshot.processes).clear();
-        assert!(kill_completed(key, &snapshot.processes));
-    }
-
-    #[test]
     fn detail_keeps_its_last_sample_after_exit_and_pid_reuse() {
         let mut process = crate::test_data::process(42, "builder", 42.);
         process.start_time = 100;
@@ -3004,36 +2721,6 @@ mod tests {
     }
 
     #[test]
-    fn pending_kill_confirmation_clears_on_exit_or_pid_reuse() {
-        let key = ProcessKey {
-            pid: 42,
-            start_time: 100,
-        };
-        let mut details = selected(key);
-        details.request_kill(key, true);
-        details.cancel_kill_if_exited(&[details.last_known.clone()]);
-        assert!(details.kill == KillState::Confirming);
-        details.cancel_kill_if_exited(&[]);
-        assert!(details.kill == KillState::Ready);
-        details.request_kill(key, true);
-        let mut replacement = details.last_known.clone();
-        replacement.start_time += 1;
-        details.cancel_kill_if_exited(&[replacement]);
-        assert!(details.kill == KillState::Ready);
-        assert!(details.take_kill_confirmation(key).is_none());
-    }
-
-    #[test]
-    fn exited_process_cannot_request_kill() {
-        let mut details = selected(ProcessKey {
-            pid: 42,
-            start_time: 100,
-        });
-        details.request_kill(details.key, false);
-        assert!(matches!(details.kill, KillState::Ready));
-    }
-
-    #[test]
     fn confirmation_must_match_the_drawn_process() {
         let drawn = ProcessKey {
             pid: 42,
@@ -3087,5 +2774,34 @@ mod tests {
         details.request_kill(key, true);
         details.cancel_kill(stale);
         assert_eq!(details.take_kill_confirmation(key), Some(key));
+    }
+
+    #[test]
+    fn pending_kill_confirmation_clears_on_exit_or_pid_reuse() {
+        let key = ProcessKey {
+            pid: 42,
+            start_time: 100,
+        };
+        let mut details = selected(key);
+        details.request_kill(key, true);
+        details.cancel_kill_if_exited(&[details.last_known.clone()]);
+        assert!(details.kill == KillState::Confirming);
+        details.cancel_kill_if_exited(&[]);
+        assert!(details.kill == KillState::Ready);
+        details.request_kill(key, true);
+        let mut replacement = details.last_known.clone();
+        replacement.start_time += 1;
+        details.cancel_kill_if_exited(&[replacement]);
+        assert!(details.kill == KillState::Ready);
+        assert!(details.take_kill_confirmation(key).is_none());
+    }
+    #[test]
+    fn exited_process_cannot_request_kill() {
+        let mut details = selected(ProcessKey {
+            pid: 42,
+            start_time: 100,
+        });
+        details.request_kill(details.key, false);
+        assert!(matches!(details.kill, KillState::Ready));
     }
 }

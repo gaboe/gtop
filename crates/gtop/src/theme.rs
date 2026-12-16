@@ -1,7 +1,6 @@
 use crate::palette::{presets, Base};
 use gpui::{px, rgb, App};
 use gpui_component::{Theme, ThemeMode};
-pub const MANTLE: u32 = 0x141618;
 pub const RED: u32 = 0xff3b1f;
 pub fn init(cx: &mut App) {
     apply(presets()[0].base, cx);

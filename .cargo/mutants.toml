@@ -10,7 +10,7 @@ exclude_globs = [
   "**/tests/**", # Nested test fixtures and modules are not product behavior.
   "**/tests.rs", # Out-of-line test modules are not product behavior.
   "**/*_tests.rs", # Dedicated test helpers are not product behavior.
-  "crates/gtop/src/test_data.rs", # Process and display fixtures are test helpers.
+  "crates/gtop-model/src/test_data.rs", # Process and display fixtures are test helpers.
   "crates/gtop/src/draw_benchmark.rs", # Drawing benchmark helpers are not product behavior.
   "crates/gtop/src/screenshots.rs", # Snapshot helpers are not product behavior.
   "tools/history-bench/**", # Benchmark helper binary is not product behavior.
@@ -29,17 +29,21 @@ examine_globs = [
   "crates/gtop-core/src/monitoring/smc.rs",
   "crates/gtop-core/src/monitoring/iokit.rs",
   "crates/gtop-core/src/monitoring/temperature_monitor.rs",
-  "crates/gtop/src/analysis.rs",
-  "crates/gtop/src/column_widths.rs",
-  "crates/gtop/src/model.rs",
-  "crates/gtop/src/now_json.rs",
-  "crates/gtop/src/history.rs",
-  "crates/gtop/src/history/store.rs",
-  "crates/gtop/src/disk_scan.rs",
+  "crates/gtop-model/src/analysis.rs",
+  "crates/gtop-model/src/column_widths.rs",
+  "crates/gtop-model/src/model.rs",
+  "crates/gtop-model/src/now_json.rs",
+  "crates/gtop-model/src/history.rs",
+  "crates/gtop-model/src/history/store.rs",
+  "crates/gtop-model/src/disk_scan.rs",
+  "crates/gtop-model/src/disk_session.rs",
+  "crates/gtop-model/src/disk_map.rs",
+  "crates/gtop-model/src/disk_controls.rs",
   "crates/gtop/src/disk.rs",
   "crates/gtop/src/disk/*.rs",
-  "crates/gtop/src/disk_scan/queue.rs",
-  "crates/gtop/src/perf.rs",
+  "crates/gtop-model/src/inspector_model.rs",
+  "crates/gtop-model/src/disk_scan/queue.rs",
+  "crates/gtop-model/src/perf.rs",
 ]
 
 exclude_re = [
