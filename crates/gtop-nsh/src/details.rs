@@ -126,6 +126,22 @@ impl ProcessControl {
         }
     }
 
+    /// Blocks until the process with `key` is gone after a kill, or a moment has
+    /// passed (the GPUI app's `process_stopped` poll). The fixture has nothing to wait for.
+    fn wait_stopped(&self, core: &OnceLock<AppState>, key: ProcessKey) {
+        let Self::System = self else { return };
+        let Some(core) = core.get() else { return };
+        for _ in 0..30 {
+            if core
+                .process_stopped(key.pid, key.start_time)
+                .unwrap_or(true)
+            {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    }
+
     /// The environment of the process with `key`. Blocks.
     fn environment(
         &self,
@@ -493,6 +509,11 @@ impl Details {
         self.kill.set(KillState::Confirming);
     }
 
+    /// [`Self::confirming_kill`], subscribing the running computation.
+    pub fn confirming_kill_tracked(&self) -> bool {
+        self.kill.get() == KillState::Confirming
+    }
+
     /// Whether a kill waits for its answer (the key map then owns Y, N, Enter
     /// and Escape).
     pub fn confirming_kill(&self) -> bool {
@@ -562,8 +583,10 @@ impl Details {
         Owner::detached().run(|| {
             spawn(async move {
                 let (control, core) = (details.control.clone(), details.model.core.clone());
+                let (waiter, waiter_core) = (control.clone(), core.clone());
                 let result = blocking(move || control.kill(&core, key)).await;
                 let result = result.map_err(|error| error.to_string()).and_then(|r| r);
+                let sent = matches!(result, Ok(true));
                 details.model.status.set(match result {
                     Ok(true) => {
                         details.pending_kill.set(Some(key));
@@ -578,7 +601,15 @@ impl Details {
                 if details.key.get_untracked() == Some(key) {
                     details.kill.set(KillState::Ready);
                 }
-                details.model.wake();
+                if sent && details.model.paused.get_untracked() {
+                    // A paused sampler takes no sample of its own: the strip would
+                    // wait for a refresh for good. As GPUI polls the process, wait
+                    // for it to go, then take one sample.
+                    let _ = blocking(move || waiter.wait_stopped(&waiter_core, key)).await;
+                    details.model.refresh_now();
+                } else {
+                    details.model.wake();
+                }
             })
         });
     }

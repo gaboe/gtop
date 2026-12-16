@@ -597,6 +597,16 @@ pub fn dot_mesh_painter(width: f32, height: f32, color: u32) -> Painter {
 /// Labels. Its colors read `tokens`, so a palette edit repaints it in place.
 /// The caller adds `on_press` and its size when it needs one.
 pub fn rack_button(label: impl Into<SharedString>, tokens: Signal<Tokens>) -> View {
+    face_button(label.into(), tokens, false)
+}
+
+/// The rack button of a destructive answer: filled with the danger color, its
+/// label in the on-led color, as the GPUI app's `danger()` button.
+pub fn danger_button(label: impl Into<SharedString>, tokens: Signal<Tokens>) -> View {
+    face_button(label.into(), tokens, true)
+}
+
+fn face_button(label: SharedString, tokens: Signal<Tokens>, danger: bool) -> View {
     view()
         .flex_row()
         .items_center()
@@ -606,13 +616,22 @@ pub fn rack_button(label: impl Into<SharedString>, tokens: Signal<Tokens>) -> Vi
         .border_1()
         .border_color(move || rgb(tokens.get().rule_hi))
         .cursor(Cursor::Pointer)
-        .hover(move |style| style.bg(move || rgb(tokens.get().plate2)))
+        .map(|button| {
+            if danger {
+                button.bg(move || rgb(tokens.get().base.hot))
+            } else {
+                button.hover(move |style| style.bg(move || rgb(tokens.get().plate2)))
+            }
+        })
         .child(
-            text(label.into())
+            text(label)
                 .font_family(ARCHIVO_LABELS)
                 .font_weight(FontWeight::BOLD)
                 .text_size(px(10.))
-                .text_color(move || rgb(tokens.get().base.silk))
+                .text_color(move || {
+                    let t = tokens.get();
+                    rgb(if danger { t.on_led } else { t.base.silk })
+                })
                 .whitespace_nowrap(),
         )
 }

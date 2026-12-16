@@ -174,6 +174,19 @@ impl Explorer {
         self.0.open.get()
     }
 
+    /// Whether the filter takes the typed keys (reading it subscribes).
+    pub fn filtering(&self) -> bool {
+        self.0.rev.get();
+        self.read(|disk| disk.map_filtering()).unwrap_or(false)
+    }
+
+    /// Whether a move to Trash waits for its answer (reading it subscribes).
+    pub fn confirming(&self) -> bool {
+        self.0.rev.get();
+        self.read(|disk| disk.confirmation.is_some())
+            .unwrap_or(false)
+    }
+
     /// Opens the explorer: the first time over a fresh scan of the home folder,
     /// later by reopening the retained session (`SESSION_RETENTION`).
     pub fn open(&self) {
