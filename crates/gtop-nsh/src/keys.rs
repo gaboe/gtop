@@ -16,7 +16,7 @@ use gtop_model::{
     rack_model::{settings_escape_closes, toggles_memory_breakdown},
 };
 use nsh_core::{
-    element::{KeyOptions, on_key_with},
+    element::{KeyOptions, on_key_char, on_key_with},
     keymap::When,
 };
 
@@ -75,8 +75,41 @@ pub const BINDINGS: [(&str, &str); 42] = [
     ("n", "n"),
 ];
 
-/// The keys a held key repeats: the ones that walk.
-const REPEATING: [&str; 8] = ["left", "right", "up", "down", "h", "j", "k", "l"];
+/// The keys a held key repeats: the ones that walk, and Backspace in the filter.
+const REPEATING: [&str; 9] = [
+    "left",
+    "right",
+    "up",
+    "down",
+    "h",
+    "j",
+    "k",
+    "l",
+    "backspace",
+];
+
+/// The bindings that stand while the app runs.
+fn always_bound() -> impl Iterator<Item = (&'static str, &'static str)> {
+    BINDINGS
+        .into_iter()
+        .filter(|(_, name)| !EXPLORER_ONLY.contains(name))
+}
+
+/// The bindings that stand while the explorer is open.
+fn explorer_bound() -> impl Iterator<Item = (&'static str, &'static str)> {
+    BINDINGS
+        .into_iter()
+        .filter(|(_, name)| EXPLORER_ONLY.contains(name))
+}
+
+/// Whether a held `name` key repeats.
+pub fn repeats(name: &str) -> bool {
+    REPEATING.contains(&name)
+}
+
+/// The keys only the disk explorer uses. They are bound while it is open: elsewhere
+/// NSH scrolls its lists and views with them.
+const EXPLORER_ONLY: [&str; 3] = ["backspace", "pageup", "pagedown"];
 
 /// What the key map reads and writes: handles to the views' state.
 #[derive(Clone)]
@@ -91,26 +124,80 @@ pub struct Keys {
 /// Binds every key of [`BINDINGS`] to `keys`. Call it where a component is built:
 /// the bindings live as long as its owner.
 pub fn install(keys: &Keys) {
-    for (stroke, name) in BINDINGS {
-        let letter = stroke.len() == 1 && stroke.as_bytes()[0].is_ascii_lowercase();
-        let strokes = if letter {
-            vec![stroke.to_owned(), format!("shift+{stroke}")]
-        } else {
-            vec![stroke.to_owned()]
-        };
-        for stroke in strokes {
-            let keys = keys.clone();
-            let options = KeyOptions {
-                when: When::NotEditing,
-                repeat: REPEATING.contains(&name),
-                ..KeyOptions::default()
-            };
-            on_key_with(&stroke, options, move |_| keys.handle(name));
+    for (stroke, name) in always_bound() {
+        bind(keys, stroke, name, false);
+    }
+    // The explorer's own keys are bound while it is open, so NSH scrolls with them
+    // everywhere else. The effect makes the bindings again when it opens or closes.
+    let explorer_keys = keys.clone();
+    effect(move || {
+        if disk::explorer().is_open() {
+            for (stroke, name) in explorer_bound() {
+                bind(&explorer_keys, stroke, name, false);
+            }
         }
+    });
+    // While a confirmation waits, Return answers it also when the keyboard focus is
+    // on another button: that button would press itself on Return otherwise. A
+    // binding `for_focus` takes Return before the focused control.
+    let confirm_keys = keys.clone();
+    effect(move || {
+        if confirm_keys.details.confirming_kill_tracked() || disk::explorer().confirming() {
+            bind(&confirm_keys, "enter", "enter", true);
+        }
+    });
+    // The filter takes every character the keyboard types, not only the keys of
+    // BINDINGS: the characters no binding names come here.
+    let typing = keys.clone();
+    on_key_char(
+        KeyOptions {
+            repeat: true,
+            ..KeyOptions::default()
+        },
+        move |typed| typing.typed(typed),
+    );
+}
+
+/// Binds `stroke` (and Shift with it, for a letter) to the key `name` of the handler.
+fn bind(keys: &Keys, stroke: &str, name: &'static str, for_focus: bool) {
+    let letter = stroke.len() == 1 && stroke.as_bytes()[0].is_ascii_lowercase();
+    let strokes = if letter {
+        vec![stroke.to_owned(), format!("shift+{stroke}")]
+    } else {
+        vec![stroke.to_owned()]
+    };
+    for stroke in strokes {
+        let keys = keys.clone();
+        let options = KeyOptions {
+            when: When::NotEditing,
+            repeat: REPEATING.contains(&name),
+            for_focus,
+            ..KeyOptions::default()
+        };
+        on_key_with(&stroke, options, move |_| keys.handle(name));
     }
 }
 
 impl Keys {
+    /// A character typed that no binding names: the disk filter takes it, as GPUI
+    /// reads the key (without Shift's case).
+    fn typed(&self, typed: &str) {
+        if self.palette.picker_open() {
+            return;
+        }
+        let explorer = disk::explorer();
+        let settings_open = self.model.palette_open.get_untracked();
+        let moment_shown = self.model.moment.get_untracked().is_some()
+            && self.history.span.get_untracked().is_some();
+        if explorer.is_open()
+            && !settings_open
+            && !moment_shown
+            && untracked(|| explorer.filtering())
+        {
+            explorer.key(&typed.to_lowercase());
+        }
+    }
+
     /// Does what the GPUI handler does for `key` (its name for the key). A key
     /// that does nothing there does nothing here.
     pub fn handle(&self, key: &str) {
@@ -340,4 +427,23 @@ pub fn hint_strip(model: &AppModel, compact: Signal<bool>, details: &Details) ->
         }
         strip
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_explorer_keys_are_bound_only_while_it_is_open() {
+        let always: Vec<&str> = always_bound().map(|(_, name)| name).collect();
+        let explorer: Vec<&str> = explorer_bound().map(|(_, name)| name).collect();
+        assert_eq!(explorer, EXPLORER_ONLY);
+        for name in EXPLORER_ONLY {
+            assert!(!always.contains(&name), "{name} is bound with no explorer");
+        }
+        // The keys the other views use stay bound.
+        for name in ["tab", "enter", "escape", "j", "k", "left", "right"] {
+            assert!(always.contains(&name), "{name}");
+        }
+    }
 }

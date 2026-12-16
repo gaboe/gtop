@@ -768,3 +768,88 @@ fn the_explorer_keys_of_the_help_panel_are_bound() {
         );
     }
 }
+
+#[test]
+fn enter_answers_a_kill_confirmation_while_another_button_has_the_focus() {
+    let (mut run, _home) = plain();
+    run.until_row("cargo");
+    gtop_nsh::details::fixture_kills().lock().unwrap().clear();
+    // Type in the search, then Tab to its clear button: the keyboard focus is on a
+    // button, which takes Return from the key map.
+    run.key("/");
+    run.app.press_key("r").unwrap();
+    run.app.wait(Duration::from_millis(150)).unwrap();
+    run.until("the clear button", |run| run.count("id:search-clear") == 1);
+    run.key("tab");
+    run.key("x");
+    assert!(run.kill_question().is_some(), "x asks");
+    run.key("enter");
+    run.until("the kill", |_| !kills().is_empty());
+    assert_eq!(
+        run.count("id:search-clear"),
+        1,
+        "Return answered the question and did not press the clear button"
+    );
+}
+
+#[test]
+fn the_disk_filter_takes_every_character_and_a_held_backspace_repeats() {
+    let (mut run, _home) = plain();
+    run.until_row("cargo");
+    run.key("d");
+    run.until("the explorer", |run| run.count("id:disk") == 1);
+    run.key("/");
+    for typed in "cache.v2".chars() {
+        run.app.press_char(&typed.to_string()).unwrap();
+    }
+    run.app.wait(Duration::from_millis(150)).unwrap();
+    run.until("the typed filter", |run| run.shows("Filter · cache.v2"));
+    assert!(gtop_nsh::keys::repeats("backspace"));
+}
+
+#[test]
+fn a_kill_confirmed_while_paused_takes_one_sample() {
+    let (mut run, _home) = plain();
+    run.until_row("cargo");
+    gtop_nsh::details::fixture_kills().lock().unwrap().clear();
+    run.key("space");
+    run.until("the pause", |run| run.probe("paused=") == "true");
+    let before: u64 = run.probe("ticks=").parse().unwrap();
+    run.key("x");
+    run.key("y");
+    run.until("the kill", |_| !kills().is_empty());
+    run.until("the sample after the kill", |run| {
+        run.probe("ticks=").parse::<u64>().unwrap() > before
+    });
+}
+
+#[test]
+fn the_kill_answer_is_filled_with_the_danger_color() {
+    let (mut run, _home) = plain();
+    run.until_row("cargo");
+    run.key("x");
+    assert!(run.kill_question().is_some());
+    let style = run.app.screen().view_style("id:confirm-kill").unwrap();
+    let ground = style.expect("the Kill button").background_color;
+    let palette = gtop_model::palette::presets()
+        .into_iter()
+        .map(|p| p.base.tokens())
+        .find(|t| ground == Some((t.base.hot << 8) | 0xff))
+        .expect("the fill is the danger color of a palette");
+    let label = run
+        .app
+        .screen()
+        .span_style("text:Kill · Y >> nth=0")
+        .unwrap();
+    assert_eq!(
+        label.color.0 >> 8,
+        palette.on_led,
+        "the label is on the fill"
+    );
+    let keep = run.app.screen().view_style("id:cancel-kill").unwrap();
+    assert_eq!(
+        keep.expect("Keep").background_color,
+        None,
+        "Keep is not filled"
+    );
+}

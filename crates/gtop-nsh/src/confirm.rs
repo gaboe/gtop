@@ -39,14 +39,11 @@ pub fn answer(
     tokens: Signal<Tokens>,
     press: impl Fn() + 'static,
 ) -> View {
-    let button = vfd::rack_button(label, tokens)
-        .test_id(id)
-        .h(px(24.0))
-        .flex_none()
-        .on_press(press);
-    if danger {
-        button.border_color(rgb(RED))
+    // The answer that destroys is filled with the danger color, as GPUI's `danger()`.
+    let button = if danger {
+        vfd::danger_button(label, tokens).border_color(rgb(RED))
     } else {
-        button
-    }
+        vfd::rack_button(label, tokens)
+    };
+    button.test_id(id).h(px(24.0)).flex_none().on_press(press)
 }
