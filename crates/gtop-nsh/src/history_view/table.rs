@@ -119,18 +119,30 @@ pub(super) fn history_table(model: &AppModel, state: HistoryState, t: &Tokens) -
                             .into_element();
                     }
                     let lit = row_lit(state, cell.row);
+                    let end = spec_for(&cell.key).is_some_and(|spec| spec.end);
                     let shown = if lit {
                         glow::text(cell.text.clone(), Face::Mono, false, &t)
                             .text_color(rgb(t.base.led))
                     } else {
                         text(cell.text.clone()).text_color(rgb(t.ink_row))
                     };
-                    shown
+                    let shown = shown
                         .font_family(theme::JETBRAINS_MONO)
                         .text_size(px(12.0))
                         .whitespace_nowrap()
                         .truncate()
-                        .into_element()
+                        .min_w(px(0.0));
+                    // The numbers sit at the right, under titles that sit there too.
+                    if end {
+                        view()
+                            .test_id(&format!("history-cell-{}", cell.key))
+                            .flex_row()
+                            .justify_end()
+                            .child(shown)
+                            .into_element()
+                    } else {
+                        shown.into_element()
+                    }
                 })
                 .accessibility_label(Some("Process history".into())),
         )
@@ -152,6 +164,21 @@ pub(super) fn table_styles(t: &Tokens) -> DataTableStyles {
     styles.row_selected = Some(PartStyle(
         StyleRefinement::default().bg(rgb(t.plate2)).into(),
     ));
+    // The titles are the LIVE table's: Archivo Labels 10 bold, tracked (the title
+    // text carries the tracking), dim, and the sorted column lit.
+    styles.header_cell = Some(PartStyle(
+        StyleRefinement::default()
+            .font_family(theme::ARCHIVO_LABELS)
+            .font_weight(FontWeight::BOLD)
+            .text_size(px(10.0))
+            .text_color(rgb(t.silk_dim))
+            .into(),
+    ));
+    styles.header_cell_sorted = Some(PartStyle(
+        StyleRefinement::default()
+            .text_color(rgb(t.base.led))
+            .into(),
+    ));
     styles
 }
 
@@ -166,6 +193,13 @@ pub(super) fn select_row(model: &AppModel, state: HistoryState, row: u32) {
         return;
     };
     if let HistoryRowAction::OpenDetail(key) = history_row_action(&name, &snapshot.processes) {
+        // As a LIVE row (GPUI's `select`): the details show alone, so the settings,
+        // the moment and the disk explorer close first.
+        batch(|| {
+            model.palette_open.set(false);
+            model.moment.set(None);
+        });
+        untracked(|| crate::disk::explorer().close());
         model.selected.set(Some(key));
     }
 }

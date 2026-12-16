@@ -22,8 +22,12 @@ pub(super) fn moment_panel(model: &AppModel, state: HistoryState, tokens: Signal
     };
     let detail = state.detail.get().filter(|d| d.selection == selection);
     let recorded = detail.as_ref().map(|d| d.recorded_minutes).unwrap_or(0);
+    // As GPUI's `h_full`: the panel fills its slot to the bottom, and its buttons
+    // sit at the foot.
     let mut panel = view()
+        .test_id("moment-panel")
         .w(px(380.0))
+        .h_full()
         .flex_none()
         .flex_col()
         .bg(rgb(t.base.plate))
@@ -107,7 +111,7 @@ pub(super) fn moment_panel(model: &AppModel, state: HistoryState, tokens: Signal
                     view()
                         .w(px(170.0))
                         .p(px(8.0))
-                        .child(vfd::label(metric.label(), tokens))
+                        .child(vfd::label(&metric.label().to_uppercase(), tokens))
                         .child(vfd::lit(
                             value.unwrap_or_else(|| "·".into()),
                             18.0,
@@ -146,7 +150,7 @@ pub(super) fn moment_panel(model: &AppModel, state: HistoryState, tokens: Signal
             .test_id("moment-full-hour"),
         );
     }
-    panel.child(actions)
+    panel.child(view().flex_1()).child(actions)
 }
 
 /// The processes of the moment ranked by the metric on show: a press on a running
@@ -248,7 +252,7 @@ pub(super) fn ranking_list(
                 .child(vfd::label(&format!("TOP PROCESSES · {ranking}"), tokens)),
         )
         .child(list)
-        .child(view().px(px(12.0)).py(px(8.0)).child(vfd::label(
+        .child(view().px(px(12.0)).py(px(8.0)).child(vfd::label_wrapping(
             "CLICK A RUNNING PROCESS TO OPEN IT. EXITED PROCESSES KEEP ONLY THEIR HISTORY.",
             tokens,
         )))

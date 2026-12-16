@@ -90,7 +90,9 @@ pub(super) fn time_axis(state: HistoryState, tokens: Signal<Tokens>) -> View {
 pub(super) fn live_body(model: &AppModel, state: HistoryState, table: impl IntoElement) -> View {
     let tokens = model.tokens;
     let model_for_panel = model.clone();
-    let strip = live_strip(model, state, tokens);
+    // The strip follows the palette: it is made again when the tokens change.
+    let model_for_strip = model.clone();
+    let strip = dynamic(move || live_strip(&model_for_strip, state, tokens));
     view()
         .flex_row()
         .flex_1()
@@ -123,6 +125,7 @@ pub(super) fn live_body(model: &AppModel, state: HistoryState, table: impl IntoE
 pub(super) fn live_strip(model: &AppModel, state: HistoryState, tokens: Signal<Tokens>) -> View {
     let t = tokens.get();
     vfd::well(&t)
+        .test_id("live-strip")
         .child(
             view()
                 .flex_row()

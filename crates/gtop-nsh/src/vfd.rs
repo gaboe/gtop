@@ -623,6 +623,18 @@ pub fn label(content: &str, tokens: Signal<Tokens>) -> Text {
     label_style(text(tracked(content)), tokens)
 }
 
+/// A tracked label that wraps at its spaces only. Tracking puts a hair space
+/// between letters, and a line may break after one: a word joiner after each hair
+/// space forbids that, so a line breaks at a real space or not at all.
+pub fn label_wrapping(content: &str, tokens: Signal<Tokens>) -> Text {
+    label_style(text(unbreakable(&tracked(content))), tokens)
+}
+
+/// `tracked` text with a word joiner after every hair space.
+pub fn unbreakable(tracked: &str) -> String {
+    tracked.replace('\u{200a}', "\u{200a}\u{2060}")
+}
+
 /// A label whose text follows what `content` reads.
 pub fn label_of(content: impl Fn() -> String + 'static, tokens: Signal<Tokens>) -> Text {
     label_style(text(move || tracked(content())), tokens)
@@ -639,6 +651,18 @@ fn label_style(label: Text, tokens: Signal<Tokens>) -> Text {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_wrapping_label_has_no_break_inside_a_word() {
+        let shown = unbreakable(&tracked("OPEN IT"));
+        let chars: Vec<char> = shown.chars().collect();
+        for (at, c) in chars.iter().enumerate() {
+            if *c == '\u{200a}' {
+                assert_eq!(chars.get(at + 1), Some(&'\u{2060}'), "{shown:?} at {at}");
+            }
+        }
+        assert!(shown.contains(' '), "the real space stays a break point");
+    }
 
     #[test]
     fn segment_fill_uses_a_hundred_percent_as_full_scale() {

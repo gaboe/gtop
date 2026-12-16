@@ -166,11 +166,19 @@ impl HistoryState {
             let _ = moment.get();
             row.set(0);
         });
-        // A new span shows nothing of the old one until its own read lands.
+        // A new span shows nothing of the old one until its own read lands: not its
+        // tape, not its rows, and not a moment picked on another step.
         let (span, loaded) = (state.span, state.loaded);
         effect(move || {
-            let _ = span.get();
+            let hours = span.get().unwrap_or(1);
             loaded.set(None);
+            let step = step_for(hours * 60);
+            if moment
+                .get_untracked()
+                .is_some_and(|picked| picked.step != step)
+            {
+                moment.set(None);
+            }
         });
         state
     }

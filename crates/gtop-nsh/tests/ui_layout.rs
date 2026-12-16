@@ -259,3 +259,85 @@ fn the_find_label_is_the_gpui_label_face_on_the_centre_line_of_the_search_input(
         center_y(input_box)
     );
 }
+
+/// Waits until `selector` names a view on screen.
+fn wait_for_view(app: &mut Headless, selector: &str) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    while app.screen().layout(selector).ok().flatten().is_none() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{selector} never showed"
+        );
+        app.wait(Duration::from_millis(50)).unwrap();
+    }
+}
+
+fn seed_history(dir: &Path) {
+    let support = dir.join("gtop-nsh");
+    std::fs::create_dir_all(&support).unwrap();
+    let now = gtop_model::format::now() as u64;
+    let snapshot = gtop_model::test_data::snapshot();
+    let mut history = gtop_model::history::History::open(
+        &support.join("history.sqlite"),
+        &support.join("history.json"),
+        now,
+    )
+    .unwrap();
+    for sample in 0..200 {
+        history
+            .record(&snapshot, now as f64 - 600.0 + sample as f64 * 3.0, 3.0)
+            .unwrap();
+    }
+    history.persist(now).unwrap();
+}
+
+/// GPUI's moment panel is `h_full`: its frame reaches the bottom of its slot, as
+/// the table beside it does, and its buttons sit at its foot.
+#[test]
+fn the_moment_panel_frame_reaches_the_bottom_of_its_slot() {
+    let home = tempfile::tempdir().unwrap();
+    seed_history(home.path());
+    let (mut app, _guard) = launch(home.path(), 1600.0, 1000.0);
+    app.press(&format!("text:{}", tracked("1 H"))).unwrap();
+    wait_for_view(&mut app, "id:moment-panel");
+    app.wait(Duration::from_millis(500)).unwrap();
+    let (panel, table) = (
+        bounds(&app, "id:moment-panel"),
+        bounds(&app, "id:history-table"),
+    );
+    let (panel_bottom, table_bottom) = (
+        panel.origin.y.0 + panel.size.height.0,
+        table.origin.y.0 + table.size.height.0,
+    );
+    assert!(
+        (panel_bottom - table_bottom).abs() <= 1.0,
+        "the panel ends at {panel_bottom}, the table beside it at {table_bottom}"
+    );
+    let close = bounds(&app, "id:close-moment");
+    assert!(
+        panel_bottom - (close.origin.y.0 + close.size.height.0) <= 10.0,
+        "the buttons are not at the foot of the panel"
+    );
+}
+
+#[test]
+fn the_live_moment_panel_frame_reaches_the_bottom_too() {
+    let home = tempfile::tempdir().unwrap();
+    seed_history(home.path());
+    let (mut app, _guard) = launch(home.path(), 1600.0, 1000.0);
+    wait_for_view(&mut app, "id:live-tape");
+    app.press_at("id:live-tape", nsh_core::Point::new(px(20.0), px(20.0)))
+        .unwrap();
+    wait_for_view(&mut app, "id:moment-panel");
+    app.wait(Duration::from_millis(500)).unwrap();
+    let (panel, strip) = (
+        bounds(&app, "id:moment-panel"),
+        bounds(&app, "id:process-table"),
+    );
+    let panel_bottom = panel.origin.y.0 + panel.size.height.0;
+    let table_bottom = strip.origin.y.0 + strip.size.height.0;
+    assert!(
+        (panel_bottom - table_bottom).abs() <= 1.0,
+        "the panel ends at {panel_bottom}, the process table beside it at {table_bottom}"
+    );
+}
