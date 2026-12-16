@@ -156,6 +156,36 @@ fn command_sort_orders_by_the_program_name_the_cell_shows() {
 }
 
 #[test]
+fn command_sort_breaks_a_tie_by_the_text_the_cell_shows_not_the_hidden_path() {
+    let with_argv = |pid: u32, argv: &[&str]| {
+        let mut process = process(pid, "p", 0., vec![]);
+        process.argv = argv.iter().map(|word| (*word).to_owned()).collect();
+        process.command = process.argv.join(" ");
+        process
+    };
+    // Both cells read `tool -a` and `tool -z`: the folders they run from are not shown.
+    // The raw command lines would put `-z` (in /bin) first.
+    let processes = vec![
+        with_argv(1, &["/usr/bin/tool", "-a"]),
+        with_argv(2, &["/bin/tool", "-z"]),
+    ];
+    let order = process_order(
+        &processes,
+        &Search::default(),
+        ProcessColumn::Command,
+        false,
+        MemoryMetric::Resident,
+    );
+    assert_eq!(
+        order
+            .iter()
+            .map(|&index| processes[index].pid)
+            .collect::<Vec<_>>(),
+        [1, 2]
+    );
+}
+
+#[test]
 fn gpu_sort_orders_nan_zero_and_positive_values_in_both_directions() {
     let mut processes = vec![
         process(4, "nan-later", 0., vec![]),

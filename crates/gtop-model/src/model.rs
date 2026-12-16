@@ -1,7 +1,11 @@
+use crate::command_display::CommandDisplay;
 use crate::palette::MemoryMetric;
 use gtop_core::ProcessInfo;
 use regex::{Regex, RegexBuilder};
-use std::{cmp::Ordering, sync::OnceLock};
+use std::{
+    cmp::Ordering,
+    sync::{Arc, OnceLock},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ProcessKey {
@@ -224,19 +228,8 @@ impl ProcessColumn {
                 (Some(a), Some(b)) => a.total_cmp(&b),
             },
             Self::Ports => a.ports.cmp(&b.ports),
-            // The program name the cell shows comes first, ignoring case as the
-            // NAME column does; the whole line orders the programs that tie.
-            Self::Command => {
-                fn program(p: &ProcessInfo) -> std::borrow::Cow<'_, str> {
-                    crate::command_display::CommandDisplay::program_of(&p.argv, &p.command, &p.name)
-                }
-                let (a_program, b_program) = (program(a), program(b));
-                a_program
-                    .chars()
-                    .flat_map(char::to_lowercase)
-                    .cmp(b_program.chars().flat_map(char::to_lowercase))
-                    .then_with(|| a.command.cmp(&b.command))
-            }
+            // Ordered by the cell displays: see [`process_order_by`].
+            Self::Command => Ordering::Equal,
         }
     }
     pub fn text(
@@ -276,6 +269,8 @@ impl ProcessColumn {
     }
 }
 
+/// [`process_order_by`] with cell displays made on the spot, from the process's
+/// own fields and `$HOME`.
 pub fn process_order(
     processes: &[ProcessInfo],
     search: &Search,
@@ -283,11 +278,47 @@ pub fn process_order(
     descending: bool,
     memory: MemoryMetric,
 ) -> Vec<usize> {
+    let home = std::env::var("HOME").unwrap_or_default();
+    process_order_by(processes, search, column, descending, memory, &mut |p| {
+        Arc::new(CommandDisplay::new(&p.argv, &p.command, &p.name, &home))
+    })
+}
+
+/// The rows of `processes` that match `search`, in the order of `column`. The
+/// COMMAND column orders by each process's cell display, which `display` gives
+/// (once for each matching process, and only for that column).
+pub fn process_order_by(
+    processes: &[ProcessInfo],
+    search: &Search,
+    column: ProcessColumn,
+    descending: bool,
+    memory: MemoryMetric,
+    display: &mut dyn FnMut(&ProcessInfo) -> Arc<CommandDisplay>,
+) -> Vec<usize> {
     let mut order: Vec<_> = processes
         .iter()
         .enumerate()
         .filter_map(|(index, process)| search.matches(process).then_some(index))
         .collect();
+    if column == ProcessColumn::Command {
+        let mut displays: Vec<Option<Arc<CommandDisplay>>> = vec![None; processes.len()];
+        for &index in &order {
+            displays[index] = Some(display(&processes[index]));
+        }
+        order.sort_unstable_by(|a, b| {
+            let comparison = match (&displays[*a], &displays[*b]) {
+                (Some(a), Some(b)) => a.sort_order(b),
+                _ => Ordering::Equal,
+            };
+            let comparison = if descending {
+                comparison.reverse()
+            } else {
+                comparison
+            };
+            comparison.then_with(|| processes[*a].pid.cmp(&processes[*b].pid))
+        });
+        return order;
+    }
     order.sort_unstable_by(|a, b| {
         let a = &processes[*a];
         let b = &processes[*b];

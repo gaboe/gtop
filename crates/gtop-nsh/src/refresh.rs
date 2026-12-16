@@ -493,7 +493,16 @@ fn observe_sample(model: &AppModel, snapshot: &Snapshot, interval: Duration) -> 
         snapshot.processes.iter().map(ProcessKey::from).collect();
     let mut traces = model.traces.borrow_mut();
     let selected = model.selected.get_untracked();
-    traces.retain(|key, _| keys.contains(key) || Some(*key) == selected);
+    // A process that left the list takes its trace and its COMMAND display with it.
+    let mut commands = model.commands.borrow_mut();
+    traces.retain(|key, _| {
+        let keep = keys.contains(key) || Some(*key) == selected;
+        if !keep {
+            commands.forget(key);
+        }
+        keep
+    });
+    drop(commands);
     for process in snapshot.processes.iter() {
         let trace = traces.entry(ProcessKey::from(process)).or_default();
         trace.push_back((now, process.cpu_usage));

@@ -1,42 +1,76 @@
 //! The COMMAND cell's text, made once per process.
 
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::HashMap,
+    hash::{BuildHasherDefault, Hash, Hasher},
+    sync::Arc,
+};
 
 use gtop_core::ProcessInfo;
 use gtop_model::{command_display::CommandDisplay, model::ProcessKey};
 
-/// One process's display, with the input it was made from: the display is made
-/// again only when that input changes (the sampler fills argv in after it first
-/// lists a process).
+/// One process's display, with the hash of the input it was made from: the
+/// display is made again only when that hash changes (the sampler fills argv in
+/// after it first lists a process).
 struct Entry {
-    argv: Vec<String>,
-    command: String,
-    name: String,
+    input: u64,
     display: Arc<CommandDisplay>,
 }
 
-/// The displays of the COMMAND column, by process. A row asks every sample; a
-/// process whose argv, command and name did not change gets the display it had.
+/// The displays of the COMMAND column, by process. A row or the sort asks every
+/// sample; a process whose argv, command and name did not change gets the
+/// display it had. The sampler drops the entry of a process with its trace
+/// ([`CommandCache::forget`]), in the pass over the traces it makes anyway.
 pub struct CommandCache {
     home: String,
-    entries: HashMap<ProcessKey, Entry>,
+    entries: HashMap<ProcessKey, Entry, BuildHasherDefault<KeyHasher>>,
+}
+
+/// A fast hasher for what the cache hashes: a [`ProcessKey`] (two integers) and a
+/// command line, none of it from an attacker, so no cryptographic mixing. The
+/// table is asked once for every process of a sample when the rows are sorted
+/// by COMMAND, and each row in view asks for its input hash.
+#[derive(Default)]
+struct KeyHasher(u64);
+
+impl Hasher for KeyHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        let (words, rest) = bytes.as_chunks::<8>();
+        for word in words {
+            self.write_u64(u64::from_le_bytes(*word));
+        }
+        let mut last = [0_u8; 8];
+        last[..rest.len()].copy_from_slice(rest);
+        self.write_u64(u64::from_le_bytes(last) ^ ((rest.len() as u64) << 56));
+    }
+
+    fn write_u32(&mut self, value: u32) {
+        self.write_u64(u64::from(value));
+    }
+
+    fn write_u64(&mut self, value: u64) {
+        self.0 = (self.0.rotate_left(5) ^ value).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
 }
 
 impl CommandCache {
     pub fn new(home: String) -> Self {
         Self {
             home,
-            entries: HashMap::new(),
+            entries: HashMap::default(),
         }
     }
 
     /// The display of `process`: the stored one while its input is the same.
     pub fn display(&mut self, process: &ProcessInfo) -> Arc<CommandDisplay> {
+        let input = input_hash(process);
         let key = ProcessKey::from(process);
         if let Some(entry) = self.entries.get(&key)
-            && entry.argv == process.argv
-            && entry.command == process.command
-            && entry.name == process.name
+            && entry.input == input
         {
             return entry.display.clone();
         }
@@ -49,23 +83,16 @@ impl CommandCache {
         self.entries.insert(
             key,
             Entry {
-                argv: process.argv.clone(),
-                command: process.command.clone(),
-                name: process.name.clone(),
+                input,
                 display: display.clone(),
             },
         );
         display
     }
 
-    /// Drops the displays of processes that left `processes`.
-    pub fn retain(&mut self, processes: &[ProcessInfo]) {
-        // The cache holds the rows in view, a few dozen: a scan beats a set.
-        self.entries.retain(|key, _| {
-            processes
-                .iter()
-                .any(|process| process.pid == key.pid && process.start_time == key.start_time)
-        });
+    /// Drops the display of the process `key`, which left the list.
+    pub fn forget(&mut self, key: &ProcessKey) {
+        self.entries.remove(key);
     }
 
     /// How many displays are stored.
@@ -76,6 +103,18 @@ impl CommandCache {
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
+}
+
+/// What the display is made from, as one number: the command line and the sizes of
+/// argv and the name. The sampler makes `command` from argv, so a change of argv
+/// shows in it; the strings of argv and the name stay unread, which keeps a tick
+/// from touching more memory than the row's own text does.
+fn input_hash(process: &ProcessInfo) -> u64 {
+    let mut hasher = KeyHasher::default();
+    process.argv.len().hash(&mut hasher);
+    process.name.len().hash(&mut hasher);
+    process.command.hash(&mut hasher);
+    hasher.finish()
 }
 
 #[cfg(test)]
@@ -114,7 +153,9 @@ mod tests {
         cache.display(&kept);
         cache.display(&process(10, "gone", 1.));
         assert_eq!(cache.len(), 2);
-        cache.retain(std::slice::from_ref(&kept));
+        cache.forget(&ProcessKey::from(&process(10, "gone", 1.)));
         assert_eq!(cache.len(), 1);
+        cache.forget(&ProcessKey::from(&kept));
+        assert!(cache.is_empty());
     }
 }

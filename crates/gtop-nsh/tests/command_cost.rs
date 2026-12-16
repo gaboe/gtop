@@ -1,0 +1,165 @@
+//! What the COMMAND column costs a sample: the table update for 600 processes over
+//! 200 ticks, on the path of 42a36e2 (rows ordered by the raw command line, no
+//! display) and on the path of now (displays kept by process, the sort reading
+//! them, the sampler dropping the entries of processes that left).
+//!
+//! `cargo test -p gtop-nsh --test command_cost -- --ignored --nocapture`
+//! prints the microseconds a tick costs (the fastest of 80 rounds), for each path and sort column. It
+//! measures only the work the two paths do differently and the work they share
+//! (the order, the texts of the 40 rows in view); the 42a36e2 order is copied
+//! here as it was.
+
+use std::{
+    cmp::Ordering,
+    time::{Duration, Instant},
+};
+
+use gtop_core::ProcessInfo;
+use gtop_model::{
+    model::{ProcessColumn, Search, process_order_by},
+    palette::{CpuScale, MemoryMetric},
+    test_data::process,
+};
+use gtop_nsh::processes::{CommandCache, RowData};
+
+const PROCESSES: u32 = 600;
+const TICKS: u32 = 200;
+const VISIBLE: usize = 40;
+
+/// 600 processes with the command lines of a real machine: deep paths, bundles,
+/// arguments. A tenth of them move their CPU on every tick.
+fn sample(tick: u32) -> Vec<ProcessInfo> {
+    (1..=PROCESSES)
+        .map(|pid| {
+            let cpu = ((pid * 37 + tick * 11) % 97) as f32;
+            let mut p = process(pid, &format!("proc{}", pid % 120), cpu);
+            p.argv = match pid % 3 {
+                0 => vec![format!(
+                    "/Users/u/.local/share/baku/versions/0.7.2/bin/tool{}",
+                    pid % 50
+                )],
+                1 => vec![
+                    format!("/Applications/App{}.app/Contents/MacOS/Helper", pid % 40),
+                    "--type=renderer".into(),
+                    format!("--user-data-dir=/Users/u/Library/Application Support/App{pid}"),
+                ],
+                _ => vec![format!("/usr/libexec/daemon{}", pid % 30), "-v".into()],
+            };
+            p.command = p.argv.join(" ");
+            p
+        })
+        .collect()
+}
+
+/// The order of 42a36e2, as it was: the COMMAND column compares the raw command
+/// lines (`ProcessColumn::compare` then did it; here the arm is spelled out).
+fn order_of_42a36e2(processes: &[ProcessInfo], column: ProcessColumn) -> Vec<usize> {
+    let (search, descending, memory) = (Search::default(), true, MemoryMetric::Resident);
+    let mut order: Vec<_> = processes
+        .iter()
+        .enumerate()
+        .filter_map(|(index, process)| search.matches(process).then_some(index))
+        .collect();
+    order.sort_unstable_by(|a, b| {
+        let a = &processes[*a];
+        let b = &processes[*b];
+        let comparison = match (column, a.start_time == 0, b.start_time == 0) {
+            (ProcessColumn::Age, true, false) => Ordering::Greater,
+            (ProcessColumn::Age, false, true) => Ordering::Less,
+            _ => {
+                let comparison = match column {
+                    ProcessColumn::Command => a.command.cmp(&b.command),
+                    _ => column.compare(a, b, memory),
+                };
+                if descending {
+                    comparison.reverse()
+                } else {
+                    comparison
+                }
+            }
+        };
+        comparison.then_with(|| a.pid.cmp(&b.pid))
+    });
+    order
+}
+
+fn rows_of(
+    processes: &[ProcessInfo],
+    order: &[usize],
+    mut command: impl FnMut(
+        &ProcessInfo,
+    ) -> Option<std::sync::Arc<gtop_model::command_display::CommandDisplay>>,
+) -> usize {
+    order
+        .iter()
+        .take(VISIBLE)
+        .enumerate()
+        .map(|(row, &index)| {
+            let process = &processes[index];
+            RowData::new(
+                row,
+                process,
+                8,
+                CpuScale::Core,
+                MemoryMetric::Resident,
+                command(process),
+            )
+            .texts
+            .len()
+        })
+        .sum()
+}
+
+fn per_tick(spent: Duration) -> f64 {
+    spent.as_secs_f64() * 1e6 / TICKS as f64
+}
+
+/// The fastest round: the machine is shared, and a round that other work slowed
+/// says nothing about the code.
+fn best(values: Vec<f64>) -> f64 {
+    values.into_iter().fold(f64::INFINITY, f64::min)
+}
+
+/// Rounds of the 200 ticks on each path, taken in turn.
+const ROUNDS: usize = 80;
+
+#[test]
+#[ignore = "a measure: prints the microseconds a tick costs, on both paths"]
+fn the_command_column_costs_a_tick_no_more_than_it_did_at_42a36e2() {
+    let samples: Vec<Vec<ProcessInfo>> = (0..TICKS).map(sample).collect();
+    for column in [ProcessColumn::Cpu, ProcessColumn::Command] {
+        let mut checksum = 0;
+        let (mut before, mut after) = (Vec::new(), Vec::new());
+        // A cache that lives across the rounds: it has seen the rows, as the app's
+        // has after its first tick.
+        let mut cache = CommandCache::new("/Users/u".into());
+        for _ in 0..ROUNDS {
+            let start = Instant::now();
+            for processes in &samples {
+                let order = order_of_42a36e2(processes, column);
+                checksum += rows_of(processes, &order, |_| None);
+            }
+            before.push(per_tick(start.elapsed()));
+
+            let start = Instant::now();
+            for processes in &samples {
+                let order = process_order_by(
+                    processes,
+                    &Search::default(),
+                    column,
+                    true,
+                    MemoryMetric::Resident,
+                    &mut |process| cache.display(process),
+                );
+                checksum += rows_of(processes, &order, |process| Some(cache.display(process)));
+            }
+            after.push(per_tick(start.elapsed()));
+        }
+        assert!(checksum > 0 && cache.len() <= PROCESSES as usize);
+        let (before, after) = (best(before), best(after));
+        println!(
+            "sorted by {column:?}: 42a36e2 {before:.1} us a tick, now {after:.1} us a tick ({:+.1}%)",
+            (after / before - 1.0) * 100.0
+        );
+    }
+}
