@@ -53,25 +53,6 @@ impl CommandDisplay {
             args,
         }
     }
-
-    /// The text after the program: the origin, then the arguments.
-    pub fn rest(&self) -> String {
-        let mut rest = String::new();
-        if let Some(origin) = &self.origin {
-            rest.push_str(" · ");
-            rest.push_str(origin);
-        }
-        if !self.args.is_empty() {
-            rest.push_str("  ");
-            rest.push_str(&self.args);
-        }
-        rest
-    }
-
-    /// The whole cell text on one line.
-    pub fn plain(&self) -> String {
-        format!("{}{}", self.program, self.rest())
-    }
 }
 
 fn is_bundle(part: &str) -> bool {

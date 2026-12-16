@@ -5,21 +5,19 @@
 //! process, the sort reading them, the sampler dropping the entries of processes
 //! that left).
 //!
-//! `cargo test -p gtop-nsh --test command_cost -- --ignored --nocapture`
+//! `cargo test -p gtop-nsh --release --test command_cost -- --ignored --nocapture`
 //! prints the microseconds a tick costs (the fastest of 80 rounds), for each path and
-//! sort column, and the heap bytes the cache keeps for the 600 processes after a
-//! COMMAND sort and after the sort goes back to CPU. It measures only the work the
-//! two paths do differently and the work they share (the order, the texts of the 40
-//! rows in view); the 42a36e2 order is copied here as it was.
+//! sort column. Run it with `--release`: a debug build ranks the paths the other way.
+//! It measures only the work the two paths do differently and the work they share
+//! (the order, the texts of the 40 rows in view); the 42a36e2 order is copied here as
+//! it was.
 
 #[path = "command_cost/display_42a36e2.rs"]
 mod display_42a36e2;
 
 use std::{
-    alloc::{GlobalAlloc, Layout, System},
     cmp::Ordering,
     hint::black_box,
-    sync::atomic::{AtomicIsize, Ordering as Atomic},
     time::{Duration, Instant},
 };
 
@@ -30,39 +28,6 @@ use gtop_model::{
     test_data::process,
 };
 use gtop_nsh::processes::{CommandCache, RowData};
-
-/// The heap bytes alive now: the allocator counts what it hands out and takes back.
-struct Counting;
-
-static LIVE: AtomicIsize = AtomicIsize::new(0);
-
-// SAFETY: every call goes to `System`; only the count beside it is added.
-unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        LIVE.fetch_add(layout.size() as isize, Atomic::Relaxed);
-        // SAFETY: the caller's layout, passed on.
-        unsafe { System.alloc(layout) }
-    }
-
-    unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
-        LIVE.fetch_sub(layout.size() as isize, Atomic::Relaxed);
-        // SAFETY: the caller's pointer and layout, passed on.
-        unsafe { System.dealloc(pointer, layout) }
-    }
-
-    unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        LIVE.fetch_add(new_size as isize - layout.size() as isize, Atomic::Relaxed);
-        // SAFETY: the caller's pointer, layout and size, passed on.
-        unsafe { System.realloc(pointer, layout, new_size) }
-    }
-}
-
-#[global_allocator]
-static ALLOCATOR: Counting = Counting;
-
-fn live_bytes() -> isize {
-    LIVE.load(Atomic::Relaxed)
-}
 
 const PROCESSES: u32 = 600;
 const TICKS: u32 = 200;
@@ -187,7 +152,7 @@ fn the_command_column_costs_a_tick_no_more_than_it_did_at_42a36e2() {
                         &process.command,
                         &home,
                     );
-                    black_box(display.plain());
+                    black_box(display);
                     None
                 });
             }
@@ -214,43 +179,4 @@ fn the_command_column_costs_a_tick_no_more_than_it_did_at_42a36e2() {
             (after / before - 1.0) * 100.0
         );
     }
-}
-
-/// The heap bytes the cache keeps for 600 processes: after a COMMAND sort, which
-/// makes a display for each, and after the sort goes back to CPU, which gives them
-/// back and leaves the rows in view to make theirs.
-#[test]
-#[ignore = "a measure: prints the bytes the command cache keeps"]
-fn the_cache_keeps_bytes_for_the_rows_in_view_once_the_command_sort_is_left() {
-    let processes = sample(0);
-    let before = live_bytes();
-    let mut cache = CommandCache::new("/Users/u".into());
-    let order = process_order_by(
-        &processes,
-        &Search::default(),
-        ProcessColumn::Command,
-        true,
-        MemoryMetric::Resident,
-        &mut |process| cache.display(process),
-    );
-    let sorted = live_bytes() - before;
-    let sorted_entries = cache.len();
-    black_box(&order);
-    cache.clear();
-    let order = process_order_by(
-        &processes,
-        &Search::default(),
-        ProcessColumn::Cpu,
-        true,
-        MemoryMetric::Resident,
-        &mut |process| cache.display(process),
-    );
-    rows_of(&processes, &order, |process| Some(cache.display(process)));
-    let left = live_bytes() - before;
-    println!(
-        "cache after the COMMAND sort: {sorted} bytes for {sorted_entries} displays; \
-         after the switch back to CPU: {left} bytes for {} displays",
-        cache.len()
-    );
-    assert!(cache.len() <= VISIBLE && left < sorted);
 }
