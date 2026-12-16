@@ -15,6 +15,16 @@ impl DiskSession {
     pub fn map_filtering(&self) -> bool {
         self.map.filtering
     }
+    /// The filter field changed: its text is the filter's. The field owns the typing, so
+    /// no key reaches `map_controls_key` for it.
+    pub fn set_map_filter(&mut self, text: &str) {
+        self.map.finding_cursor = None;
+        self.map.filter = text.to_owned();
+    }
+    /// The filter field lost the keyboard: its text stays, the keys go back to the map.
+    pub fn leave_map_filter(&mut self) {
+        self.map.filtering = false;
+    }
     pub fn set_map_mode(&mut self, mode: Mode) {
         self.invalidate_proposal();
         self.map.mode = mode;

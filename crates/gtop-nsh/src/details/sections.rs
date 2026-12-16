@@ -318,6 +318,6 @@ pub(super) fn footer(d: &Details) -> View {
                 .flex_1()
                 .opacity(move || if exited.get() { 0.4_f32 } else { 1.0 })
                 .disabled(move || exited.get())
-                .on_press(move || kill.request_kill()),
+                .on_press(move || kill.request_kill_by_press()),
         )
 }

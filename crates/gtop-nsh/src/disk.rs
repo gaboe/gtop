@@ -87,12 +87,15 @@ struct Lists {
     findings: Cell<Option<ElementRef>>,
     siblings: Cell<Option<ElementRef>>,
     rows: Cell<Option<ElementRef>>,
+    /// The filter's text field: it owns the typed text while it has the keyboard.
+    filter: Cell<Option<ElementRef>>,
 }
 
 /// What the model asked for during one change, collected under the borrow and
 /// done after it.
 #[derive(Default)]
 struct Work {
+    filtering: bool,
     open: bool,
     choose: bool,
     scrolls: Vec<(Which, ScrollIntent)>,
@@ -112,6 +115,8 @@ struct Shared {
     rev: Signal<u64>,
     hover: Signal<u64>,
     open: Signal<bool>,
+    /// Whether the model had the filter on the keyboard after the last change.
+    was_filtering: Cell<bool>,
     lists: Lists,
     probe: Arc<PaintProbe>,
 }
@@ -159,6 +164,7 @@ impl Explorer {
             rev: signal(0),
             hover: signal(0),
             open: signal(false),
+            was_filtering: Cell::new(false),
             lists: Lists::default(),
             probe,
         }))
@@ -172,12 +178,6 @@ impl Explorer {
     /// Whether the explorer is open (reading it subscribes).
     pub fn is_open(&self) -> bool {
         self.0.open.get()
-    }
-
-    /// Whether the filter takes the typed keys (reading it subscribes).
-    pub fn filtering(&self) -> bool {
-        self.0.rev.get();
-        self.read(|disk| disk.map_filtering()).unwrap_or(false)
     }
 
     /// Whether a move to Trash waits for its answer (reading it subscribes).
@@ -231,6 +231,38 @@ impl Explorer {
         self.act(|disk| disk.key(key)).unwrap_or(false)
     }
 
+    /// The filter field's text changed.
+    fn set_filter(&self, text: &str) {
+        self.act(|disk| disk.set_map_filter(text));
+    }
+
+    /// The filter field has the keyboard: the model sends its keys there (a press on
+    /// the field did it, the slash key already has).
+    fn start_filtering(&self) {
+        let filtering = self
+            .0
+            .session
+            .borrow()
+            .as_ref()
+            .is_some_and(DiskSession::map_filtering);
+        if !filtering {
+            self.command(Command::Key("/"));
+        }
+    }
+
+    /// The filter field lost the keyboard.
+    fn stop_filtering(&self) {
+        let filtering = self
+            .0
+            .session
+            .borrow()
+            .as_ref()
+            .is_some_and(DiskSession::map_filtering);
+        if filtering {
+            self.act(DiskSession::leave_map_filter);
+        }
+    }
+
     /// Runs one change of the session, then does what the model asked for.
     /// Everything that changes the session goes through here.
     fn act<R>(&self, change: impl FnOnce(&mut DiskSession) -> R) -> Option<R> {
@@ -239,6 +271,7 @@ impl Explorer {
             let disk = slot.as_mut()?;
             let result = change(disk);
             let mut work = Work {
+                filtering: disk.map_filtering(),
                 open: disk.open,
                 choose: disk.take_choose_folder(),
                 ..Work::default()
@@ -264,6 +297,17 @@ impl Explorer {
     fn after(&self, work: Work) {
         self.0.open.set(work.open);
         self.0.rev.update(|rev| *rev += 1);
+        // The slash key puts the keyboard in the filter field; the end of the
+        // filtering (Enter, Escape, another mode) takes it back out.
+        if let Some(field) = self.0.lists.filter.get()
+            && self.0.was_filtering.replace(work.filtering) != work.filtering
+        {
+            if work.filtering {
+                field.focus();
+            } else {
+                field.blur();
+            }
+        }
         for (which, intent) in work.scrolls {
             let list = match which {
                 Which::Rows => &self.0.lists.rows,

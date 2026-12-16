@@ -645,15 +645,20 @@ fn the_filter_keeps_matching_tiles_and_escape_clears_it() {
     let mut run = launch(&root, &support.path().join("gtop-nsh"));
     run.open_and_wait_for_the_scan();
     run.key("/");
-    run.until("the filter", |run| run.shows("Filter"));
-    for letter in ["p", "h", "o"] {
-        run.key(letter);
-    }
-    run.until("the typed filter", |run| run.shows("Filter · pho"));
+    run.until("the filter field", |run| {
+        run.app.screen().count("id:map-filter-input") == Ok(1)
+    });
+    // The field owns the typed text: no key of the map takes a letter of it.
+    run.app.type_text("id:map-filter-input", "pho").unwrap();
+    run.until("the typed filter", |run| {
+        run.app.screen().input_text("id:map-filter-input") == Ok(Some("pho"))
+    });
     run.key("enter");
     run.until("matched bytes", |run| run.shows("matched bytes"));
     run.key("escape");
-    run.until("the filter to clear", |run| !run.shows("Filter · pho"));
+    run.until("the filter to clear", |run| {
+        run.app.screen().input_text("id:map-filter-input") == Ok(Some(""))
+    });
 }
 
 #[test]
