@@ -134,7 +134,7 @@ pub(super) fn follow_store(model: &AppModel, state: HistoryState) {
             return;
         };
         let _ = model.ticks.get();
-        let history = model.history.clone();
+        let (model, history) = (model.clone(), model.history.clone());
         spawn(async move {
             let answer = blocking(move || {
                 let now = format::now() as u64;
@@ -150,19 +150,53 @@ pub(super) fn follow_store(model: &AppModel, state: HistoryState) {
             match answer {
                 Ok(Ok(view)) => {
                     let end = view.start_minute + view.columns.len() as u64;
-                    let kept = state.moment.get_untracked().is_some_and(|selection| {
+                    let picked = state.moment.get_untracked();
+                    let kept = picked.is_some_and(|selection| {
                         history::selection_in_window(selection, view.start_minute, end)
                     });
-                    if !kept {
+                    // The first read of a span picks its newest moment; a moment the
+                    // user closed since stays closed on the reads that follow.
+                    let first = state.loaded.get_untracked().is_none();
+                    if !kept && (first || picked.is_some()) {
                         state.moment.set(history::newest_moment(&view));
                     }
                     state.loaded.set(Some(Arc::new(view)));
+                    clear_read_error(&model);
                 }
-                Ok(Err(error)) => eprintln!("History could not be read: {error}"),
-                Err(error) => eprintln!("History read did not finish: {error}"),
+                Ok(Err(error)) => {
+                    read_failed(&model, state, format!("History could not be read: {error}"))
+                }
+                Err(error) => read_failed(
+                    &model,
+                    state,
+                    format!("History read did not finish: {error}"),
+                ),
             }
         });
     });
+}
+
+/// The status line of a failed span read starts with this.
+const READ_ERROR: &str = "History could not be read";
+
+/// A span read failed: the table and the tape show no rows of an older read, and
+/// the status line says why.
+fn read_failed(model: &AppModel, state: HistoryState, message: String) {
+    eprintln!("{message}");
+    batch(|| {
+        state.loaded.set(None);
+        model.status.set(message);
+    });
+}
+
+/// A span read worked: the error of an earlier read leaves the status line.
+fn clear_read_error(model: &AppModel) {
+    if model
+        .status
+        .with_untracked(|status| status.starts_with(READ_ERROR))
+    {
+        model.status.set(crate::refresh::IDLE_STATUS.to_owned());
+    }
 }
 
 /// Reads the last hour for the LAST HOUR strip on a blocking thread whenever a sample
@@ -230,6 +264,8 @@ pub(super) fn build_table(model: &AppModel, state: HistoryState) {
     let model = model.clone();
     effect(move || {
         let Some(view) = state.loaded.get() else {
+            // Nothing is loaded for this span: no rows of another read stay.
+            state.table.set(Arc::new(Table::default()));
             return;
         };
         let sort = state.sort.get();
@@ -299,7 +335,7 @@ pub(super) fn columns(widths: &[f32]) -> Vec<DataTableColumn> {
         .chain(SPECS.iter().zip(widths).map(|(spec, width)| {
             let mut column = DataTableColumn::default();
             column.key = spec.key.into();
-            column.title = Some(spec.sort.label().into());
+            column.title = Some(format::tracked(spec.sort.label().to_uppercase()).into());
             column.width = Some(Points(*width));
             column.min_width = Some(Points(spec.column.minimum()));
             column.sortable = true;

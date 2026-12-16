@@ -14,7 +14,7 @@ use std::{
 };
 
 use gtop_model::{format, history::History, test_data};
-use gtop_nsh::{AppConfig, Probe, Source, refresh::DEFAULT_INTERVAL};
+use gtop_nsh::{AppConfig, Probe, Source, refresh::DEFAULT_INTERVAL, theme::ARCHIVO_LABELS};
 use nsh_core::{Bounds, Point, Points, Size, prelude::*};
 use nsh_engine::EngineConfig;
 use nsh_testing::{Headless, windowed_root};
@@ -27,6 +27,19 @@ static ONE_APP: Mutex<()> = Mutex::new(());
 fn Shell() -> impl IntoElement {
     let config = CONFIG.lock().unwrap().clone().expect("a config to mount");
     gtop_nsh::screen(config)
+}
+
+/// The store the next `HeldShell` mounted, so a test can hold its lock and stall the reads.
+static HELD: Mutex<Option<Arc<Mutex<History>>>> = Mutex::new(None);
+
+#[component]
+fn HeldShell() -> impl IntoElement {
+    let config = CONFIG.lock().unwrap().clone().expect("a config to mount");
+    let (model, events, settings_events) = gtop_nsh::AppModel::new(&config);
+    gtop_nsh::refresh::start(&config, &model, events);
+    gtop_nsh::refresh::start_settings_writer(config.support_dir.clone(), settings_events, &model);
+    *HELD.lock().unwrap() = Some(model.history.clone());
+    gtop_nsh::screen_with(&model, config)
 }
 
 fn launch(support_dir: &Path) -> (Headless, Arc<Probe>, MutexGuard<'static, ()>) {
@@ -44,6 +57,27 @@ fn launch(support_dir: &Path) -> (Headless, Arc<Probe>, MutexGuard<'static, ()>)
     let engine = EngineConfig {
         viewport: Size::new(px(1480.0), px(930.0)),
         ..EngineConfig::new(windowed_root::<Shell>())
+    };
+    let mut app = Headless::start(engine).unwrap();
+    app.first_render().unwrap();
+    (app, probe, guard)
+}
+
+fn launch_held(support_dir: &Path) -> (Headless, Arc<Probe>, MutexGuard<'static, ()>) {
+    let config = AppConfig {
+        source: Source::Fixture {
+            snapshot: test_data::snapshot,
+        },
+        support_dir: support_dir.to_path_buf(),
+        interval: DEFAULT_INTERVAL,
+        probe: Default::default(),
+    };
+    let probe = config.probe.clone();
+    let guard = ONE_APP.lock().unwrap_or_else(|e| e.into_inner());
+    *CONFIG.lock().unwrap() = Some(config);
+    let engine = EngineConfig {
+        viewport: Size::new(px(1480.0), px(930.0)),
+        ..EngineConfig::new(windowed_root::<HeldShell>())
     };
     let mut app = Headless::start(engine).unwrap();
     app.first_render().unwrap();
@@ -174,7 +208,7 @@ fn a_sort_by_the_process_title_orders_the_rows_by_name() {
         by_core[0] < by_core[1] && by_core[1] < by_core[2],
         "{by_core:?}"
     );
-    app.press("text:PROCESS").unwrap();
+    app.press(&format!("text:{}", tracked("PROCESS"))).unwrap();
     app.press_key("enter").unwrap();
     run_until(&mut app, "the name sort", |app| {
         let order = order_of(app, &["cargo", "quiet", "rustc"]);
@@ -368,7 +402,8 @@ fn a_third_press_on_the_sorted_column_turns_its_order_as_gpui_does() {
         ("the descending core time order", descending),
         ("the third press turns the order again", ascending),
     ] {
-        app.press("text:CORE TIME").unwrap();
+        app.press(&format!("text:{}", tracked("CORE TIME")))
+            .unwrap();
         app.press_key("enter").unwrap();
         run_until(&mut app, what, done);
     }
@@ -413,7 +448,8 @@ fn a_header_sort_keeps_the_row_that_was_first_before_it_selected() {
     assert!(selected_rows(&app)[0].starts_with("rustc"));
     // Enter sorts by core time, which turns the order to quiet, cargo, rustc. As GPUI's
     // header click, the row that was first before the sort stays selected.
-    app.press("text:CORE TIME").unwrap();
+    app.press(&format!("text:{}", tracked("CORE TIME")))
+        .unwrap();
     app.press_key("enter").unwrap();
     run_until(&mut app, "the ascending core time order", |app| {
         let order = order_of(app, &["quiet", "cargo", "rustc"]);
@@ -478,5 +514,205 @@ fn history_cells_are_readable_on_the_table_ground_and_stay_on_one_line() {
         cell.size.height.0 <= 16.0,
         "the cell is {} points high",
         cell.size.height.0
+    );
+}
+
+/// What the moment panel's heading says of its step, `None` while no panel shows.
+fn moment_step(app: &Headless) -> Option<String> {
+    plain(app).into_iter().find_map(|shown| {
+        let (_, rest) = shown.split_once(" · ")?;
+        let (step, _) = rest.split_once(" MIN · ")?;
+        shown.ends_with("← → STEP").then(|| step.to_owned())
+    })
+}
+
+fn rows_shown(app: &Headless) -> bool {
+    app.screen()
+        .count("id:history-table >> text:rustc")
+        .unwrap_or(0)
+        > 0
+}
+
+#[test]
+fn a_new_span_shows_no_rows_of_the_old_one_until_its_own_read_lands() {
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path());
+    let (mut app, _probe, _one) = launch_held(dir.path());
+    let store = HELD.lock().unwrap().clone().expect("the mounted store");
+    app.press(&format!("text:{}", tracked("1 H"))).unwrap();
+    run_until(&mut app, "the 1 H rows", rows_shown);
+    // The store is busy: the 24 H read cannot land yet.
+    let busy = store.lock().unwrap();
+    app.press(&format!("text:{}", tracked("24 H"))).unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    assert!(
+        !rows_shown(&app),
+        "the rows of the 1 H read stay under the 24 H span"
+    );
+    drop(busy);
+    run_until(&mut app, "the 24 H rows", rows_shown);
+}
+
+#[test]
+fn a_moment_picked_on_one_step_does_not_outlive_a_span_with_another_step() {
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path());
+    let (mut app, _probe, _one) = launch(dir.path());
+    app.press(&format!("text:{}", tracked("1 H"))).unwrap();
+    run_until(&mut app, "the 1 minute moment", |app| {
+        moment_step(app).as_deref() == Some("1")
+    });
+    app.press(&format!("text:{}", tracked("8 H"))).unwrap();
+    run_until(&mut app, "the 5 minute moment", |app| {
+        moment_step(app).as_deref() == Some("5")
+    });
+}
+
+#[test]
+fn a_press_on_a_history_row_closes_the_moment_panel_and_it_stays_closed() {
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path());
+    let (mut app, _probe, _one) = launch(dir.path());
+    app.press(&format!("text:{}", tracked("1 H"))).unwrap();
+    run_until(&mut app, "the moment panel", |app| {
+        app.screen().count("id:moment-panel").unwrap_or(0) == 1
+    });
+    app.press("id:history-table >> text:rustc >> nth=0")
+        .unwrap();
+    run_until(&mut app, "the details", |app| {
+        app.screen().count("id:details").unwrap_or(0) == 1
+    });
+    assert_eq!(
+        app.screen().count("id:moment-panel").unwrap(),
+        0,
+        "the moment panel stays beside the details"
+    );
+    // A sample later the span reads again: it does not bring the panel back.
+    app.wait(DEFAULT_INTERVAL + Duration::from_secs(2)).unwrap();
+    assert_eq!(app.screen().count("id:moment-panel").unwrap(), 0);
+}
+
+#[test]
+fn the_history_titles_are_the_live_header_face() {
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path());
+    let (mut app, _probe, _one) = launch(dir.path());
+    app.press(&format!("text:{}", tracked("1 H"))).unwrap();
+    app.wait_for("text:rustc").unwrap();
+    for title in ["PROCESS", "CORE TIME", "PEAK CPU", "PEAK MEMORY"] {
+        let style = app
+            .screen()
+            .span_style(&format!("text:{} >> nth=0", tracked(title)))
+            .unwrap_or_else(|error| panic!("{title}: {error}"));
+        assert_eq!(
+            style.font_family.map(|f| f.name().to_string()).as_deref(),
+            Some(ARCHIVO_LABELS),
+            "{title}"
+        );
+        assert_eq!(style.font_size.0, 10.0, "{title}");
+        assert_eq!(style.font_weight, 700, "{title}");
+    }
+    // The sorted column (core time, largest first) is lit; the others are dim.
+    let color = |title: &str| {
+        app.screen()
+            .span_style(&format!("text:{} >> nth=0", tracked(title)))
+            .unwrap()
+            .color
+    };
+    assert_ne!(color("CORE TIME"), color("PROCESS"));
+    assert_eq!(color("PROCESS"), color("PEAK CPU"));
+}
+
+#[test]
+fn the_numbers_of_the_history_table_sit_at_the_right_of_their_cells() {
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path());
+    let (mut app, _probe, _one) = launch(dir.path());
+    app.press(&format!("text:{}", tracked("1 H"))).unwrap();
+    app.wait_for("text:rustc").unwrap();
+    run_until(&mut app, "the core time cells", |app| {
+        app.screen()
+            .layout("id:history-cell-core_time >> nth=0")
+            .ok()
+            .flatten()
+            .is_some()
+    });
+    let cell = app
+        .screen()
+        .layout("id:history-cell-core_time >> nth=0")
+        .unwrap()
+        .unwrap()
+        .bounds;
+    let number = app
+        .screen()
+        .layout("id:history-cell-core_time >> text:/./ >> nth=0")
+        .unwrap()
+        .expect("the number in the cell")
+        .bounds;
+    assert!(
+        number.size.width.0 < cell.size.width.0 - 20.0,
+        "the number fills its cell"
+    );
+    let gap = (cell.origin.x.0 + cell.size.width.0) - (number.origin.x.0 + number.size.width.0);
+    assert!(
+        gap.abs() <= 1.0,
+        "the number ends {gap} points from the cell's right edge"
+    );
+}
+
+#[test]
+fn the_moment_panel_names_its_io_readings_in_capitals_and_wraps_its_hint_at_spaces() {
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path());
+    let (mut app, _probe, _one) = launch(dir.path());
+    app.press(&format!("text:{}", tracked("1 H"))).unwrap();
+    run_until(&mut app, "the SSD readings", |app| {
+        has_text(app, &tracked("SSD READ")) && has_text(app, &tracked("SSD WRITE"))
+    });
+    assert!(!has_text(&app, &tracked("SSD read")));
+    // The hint is tracked with a word joiner after each hair space, so a line
+    // breaks only at its real spaces.
+    let hint = gtop_nsh::vfd::unbreakable(&tracked(
+        "CLICK A RUNNING PROCESS TO OPEN IT. EXITED PROCESSES KEEP ONLY THEIR HISTORY.",
+    ));
+    run_until(&mut app, "the hint", |app| has_text(app, &hint));
+    let shown = hint.chars().collect::<Vec<_>>();
+    for (at, c) in shown.iter().enumerate() {
+        if *c == '\u{200a}' {
+            assert_eq!(
+                shown.get(at + 1),
+                Some(&'\u{2060}'),
+                "a break opens at {at}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_live_strip_follows_a_palette_switch() {
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path());
+    let (mut app, _probe, _one) = launch(dir.path());
+    run_until(&mut app, "the LAST HOUR strip", |app| {
+        app.screen()
+            .layout("id:live-strip")
+            .ok()
+            .flatten()
+            .is_some()
+    });
+    let ground = |app: &Headless| {
+        app.screen()
+            .view_style("id:live-strip")
+            .unwrap()
+            .expect("the strip")
+            .background_color
+    };
+    let before = ground(&app);
+    app.press_key("t").unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    assert_ne!(
+        ground(&app),
+        before,
+        "the strip kept the old palette's ground"
     );
 }
