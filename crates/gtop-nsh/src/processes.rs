@@ -13,7 +13,7 @@
 //! drag runs and go through `AppModel::edit_settings` when it ends.
 
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     rc::Rc,
     sync::Arc,
     time::{Duration, Instant},
@@ -270,13 +270,22 @@ impl ProcessTable {
         let settings = model.settings;
         let commands = model.commands.clone();
         let sorted = commands.clone();
+        let sorted_by_command = Cell::new(false);
         let order = computed(move || {
+            let column = sort.get().column;
+            // The displays of the rows out of view were made for the COMMAND sort
+            // only: leaving it gives them back.
+            if sorted_by_command.replace(column == ProcessColumn::Command)
+                && column != ProcessColumn::Command
+            {
+                sorted.borrow_mut().clear();
+            }
             snapshot.with(|snapshot| {
                 snapshot.as_ref().map_or_else(Vec::new, |snapshot| {
                     process_order_by(
                         &snapshot.processes,
                         &search.get(),
-                        sort.get().column,
+                        column,
                         sort.get().descending,
                         settings.with(|s| s.memory),
                         &mut |process| sorted.borrow_mut().display(process),
