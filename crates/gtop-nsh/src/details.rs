@@ -18,9 +18,13 @@
 
 use std::{
     cell::{Cell, RefCell},
-    collections::VecDeque,
+    collections::{HashMap, VecDeque},
     rc::Rc,
-    sync::{Arc, Mutex, OnceLock, PoisonError},
+    sync::{
+        Arc, Mutex, OnceLock, PoisonError,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::{Duration, Instant},
 };
 
 use gtop_core::AppState;
@@ -83,6 +87,10 @@ pub const FIXTURE_ENVIRONMENT: [&str; 3] =
 /// What the system source answers before the refresh loop has made its state.
 const NOT_READY: &str = "The system source is not ready yet";
 
+/// How many times a confirmed kill polls its process every 50 ms while the sampler
+/// is paused; after that, once a second.
+const FAST_POLLS: u32 = 30;
+
 /// Where the panel's kill and environment requests go.
 #[derive(Clone)]
 pub enum ProcessControl {
@@ -93,17 +101,49 @@ pub enum ProcessControl {
     Fixture(Arc<Mutex<Vec<ProcessKey>>>),
 }
 
-/// How long a process the fixture source killed stays in the list: none by
-/// default; a test sets it to follow a slow exit.
-pub fn fixture_exit_delay() -> &'static Mutex<std::time::Duration> {
-    static DELAY: OnceLock<Mutex<std::time::Duration>> = OnceLock::new();
+/// How long a process the fixture source kills next stays in the list: none by
+/// default; a test sets it to follow a slow exit. A kill takes the value it finds.
+pub fn fixture_exit_delay() -> &'static Mutex<Duration> {
+    static DELAY: OnceLock<Mutex<Duration>> = OnceLock::new();
     DELAY.get_or_init(Mutex::default)
 }
 
-/// When the fixture source last recorded a kill.
-fn fixture_killed_at() -> &'static Mutex<Option<std::time::Instant>> {
-    static KILLED: OnceLock<Mutex<Option<std::time::Instant>>> = OnceLock::new();
+/// The fixture's kills: when each was recorded, and how long its process stays.
+fn fixture_killed() -> &'static Mutex<HashMap<ProcessKey, (Instant, Duration)>> {
+    static KILLED: OnceLock<Mutex<HashMap<ProcessKey, (Instant, Duration)>>> = OnceLock::new();
     KILLED.get_or_init(Mutex::default)
+}
+
+/// How many times the fixture was asked whether a killed process is gone.
+pub fn fixture_stop_polls() -> &'static AtomicUsize {
+    static POLLS: AtomicUsize = AtomicUsize::new(0);
+    &POLLS
+}
+
+/// Whether the fixture's process `key` was killed and has left by now: a test
+/// source leaves it out of its snapshots then.
+pub fn fixture_exited(key: ProcessKey) -> bool {
+    fixture_killed()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(&key)
+        .is_some_and(|(at, delay)| at.elapsed() >= *delay)
+}
+
+/// Forgets every kill the fixture recorded, its delay and its poll count.
+pub fn fixture_reset() {
+    fixture_kills()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clear();
+    fixture_killed()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clear();
+    *fixture_exit_delay()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner) = Duration::ZERO;
+    fixture_stop_polls().store(0, Ordering::SeqCst);
 }
 
 /// The kills the fixture source recorded in this process.
@@ -134,17 +174,21 @@ impl ProcessControl {
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
                     .push(key);
-                *fixture_killed_at()
+                let delay = *fixture_exit_delay()
                     .lock()
-                    .unwrap_or_else(PoisonError::into_inner) = Some(std::time::Instant::now());
+                    .unwrap_or_else(PoisonError::into_inner);
+                fixture_killed()
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .insert(key, (Instant::now(), delay));
                 Ok(true)
             }
         }
     }
 
     /// Whether the process with `key` is gone after a kill (the GPUI app's
-    /// `process_stopped` poll). The fixture's process goes `fixture_exit_delay` after
-    /// the kill.
+    /// `process_stopped` poll). The fixture's process goes the `fixture_exit_delay` of
+    /// its kill after it.
     fn stopped(&self, core: &OnceLock<AppState>, key: ProcessKey) -> bool {
         match self {
             Self::System => core.get().is_none_or(|core| {
@@ -152,13 +196,12 @@ impl ProcessControl {
                     .unwrap_or(true)
             }),
             Self::Fixture(_) => {
-                let killed = *fixture_killed_at()
+                fixture_stop_polls().fetch_add(1, Ordering::SeqCst);
+                fixture_killed()
                     .lock()
-                    .unwrap_or_else(PoisonError::into_inner);
-                let delay = *fixture_exit_delay()
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner);
-                killed.is_none_or(|at| at.elapsed() >= delay)
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .get(&key)
+                    .is_none_or(|(at, delay)| at.elapsed() >= *delay)
             }
         }
     }
@@ -641,21 +684,34 @@ impl Details {
                 if sent && details.model.paused.get_untracked() {
                     // A paused sampler takes no sample of its own: the strip would
                     // wait for a refresh for good. As GPUI polls the process, follow
-                    // its exit for as long as it takes, then take one sample.
+                    // its exit for as long as it takes, then take one sample. The task
+                    // follows only its own `key`: a later kill, which holds
+                    // `pending_kill` after it, has a task of its own.
+                    let mut tries = 0_u32;
                     loop {
                         let (waiter, waiter_core) = (waiter.clone(), waiter_core.clone());
-                        let gone = blocking(move || waiter.stopped(&waiter_core, key))
-                            .await
-                            .unwrap_or(true);
+                        // A failed task says nothing about the process: stop.
+                        let Ok(gone) = blocking(move || waiter.stopped(&waiter_core, key)).await
+                        else {
+                            break;
+                        };
                         if gone {
-                            details.model.refresh_now();
+                            let shown = details.model.snapshot.with_untracked(|snapshot| {
+                                snapshot.as_ref().is_none_or(|snapshot| {
+                                    !kill_completed(key, &snapshot.processes)
+                                })
+                            });
+                            if shown {
+                                details.model.refresh_now();
+                            } else if details.pending_kill.get_untracked() == Some(key) {
+                                // A sample already showed it leave.
+                                details.pending_kill.set(None);
+                            }
                             break;
                         }
-                        // A sample that came some other way settled the kill.
-                        if details.pending_kill.get_untracked() != Some(key) {
-                            break;
-                        }
-                        timer(std::time::Duration::from_millis(50)).await;
+                        tries += 1;
+                        let wait = if tries < FAST_POLLS { 50 } else { 1000 };
+                        timer(Duration::from_millis(wait)).await;
                     }
                 } else {
                     details.model.wake();

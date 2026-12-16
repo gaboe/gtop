@@ -95,6 +95,12 @@ impl CommandCache {
         self.entries.remove(key);
     }
 
+    /// Drops every display and gives their memory back: the rows in view make the
+    /// ones they need again.
+    pub fn clear(&mut self) {
+        self.entries = HashMap::default();
+    }
+
     /// How many displays are stored.
     pub fn len(&self) -> usize {
         self.entries.len()
@@ -144,6 +150,18 @@ mod tests {
         let second = cache.display(&daemon("--quiet"));
         assert!(!Arc::ptr_eq(&first, &second));
         assert_eq!(second.args, "--quiet");
+    }
+
+    #[test]
+    fn clearing_drops_the_displays_and_their_capacity() {
+        let mut cache = CommandCache::new(String::new());
+        for pid in 1..=50 {
+            cache.display(&process(pid, "tool", 1.));
+        }
+        assert_eq!(cache.len(), 50);
+        cache.clear();
+        assert!(cache.is_empty());
+        assert_eq!(cache.entries.capacity(), 0);
     }
 
     #[test]
