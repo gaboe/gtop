@@ -60,5 +60,5 @@ Prove a UI change with the `rust-gui-testing` skill. Run a script headless with 
   1. Back up `~/Library/Application Support/gtop` when the change touches stored data.
   2. Run `cargo xtask package-macos`.
   3. Quit gtop with `osascript -e 'quit app "gtop"'`. Never kill it.
-  4. Replace the bundle: `ditto target/gtop-native/gtop.app /Applications/gtop.app`.
+  4. Replace the bundle: `rm -rf /Applications/gtop.app && ditto target/gtop-native/gtop.app /Applications/gtop.app`. `ditto` onto an existing bundle merges and leaves old files, which breaks the code signature.
   5. Open it again: `open -a /Applications/gtop.app`.

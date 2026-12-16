@@ -350,6 +350,7 @@ pub(super) fn process_row(
         cpu_sample_seconds: None,
         gpu_usage,
         memory_usage: process.memory(),
+        memory_footprint: None,
         status: ProcessMonitor::format_status(process.status()),
         user: process
             .user_id()

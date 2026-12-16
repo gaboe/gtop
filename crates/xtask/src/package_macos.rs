@@ -1,4 +1,6 @@
-//! Build gtop.app for macOS, sign it ad hoc, and print its path.
+//! Build gtop.app for macOS from the NSH app (`gtop-nsh`), sign it ad hoc, and
+//! print its path. The bundle keeps the name, the bundle id and the executable
+//! name `gtop`, so it replaces an installed GPUI build.
 
 use std::env;
 use std::fs;
@@ -7,13 +9,15 @@ use std::process::{Command, ExitCode, Stdio};
 
 use anyhow::{Context, Result, bail};
 use serde_json::Value;
-use walkdir::WalkDir;
 use xshell::{Shell, cmd};
 
 use crate::proc;
 
-/// Return the first executable path of the gtop binary in cargo's JSON stream.
-pub fn gtop_executable(cargo_json: &str) -> Result<String> {
+/// The Cargo package and binary of the app inside the bundle.
+const APP_BIN: &str = "gtop-nsh";
+
+/// Return the first executable path of the app binary in cargo's JSON stream.
+pub fn app_executable(cargo_json: &str) -> Result<String> {
     for line in cargo_json.lines() {
         let message: Value =
             serde_json::from_str(line).context("cargo printed a line that is not JSON")?;
@@ -21,32 +25,42 @@ pub fn gtop_executable(cargo_json: &str) -> Result<String> {
         let kinds = target
             .and_then(|target| target.get("kind"))
             .and_then(Value::as_array);
-        let is_gtop_bin = target
+        let is_app_bin = target
             .and_then(|target| target.get("name"))
             .and_then(Value::as_str)
-            == Some("gtop")
+            == Some(APP_BIN)
             && kinds.is_some_and(|kinds| kinds.iter().any(|kind| kind == "bin"));
         let executable = message
             .get("executable")
             .and_then(Value::as_str)
             .filter(|path| !path.is_empty());
         if message.get("reason").and_then(Value::as_str) == Some("compiler-artifact")
-            && is_gtop_bin
+            && is_app_bin
             && let Some(executable) = executable
         {
             return Ok(executable.to_owned());
         }
     }
-    bail!("Cargo did not report the gtop executable")
+    bail!("Cargo did not report the {APP_BIN} executable")
 }
 
-/// The first directory with this exact name under the registry source tree.
-fn find_registry_dir(source_root: &Path, name: &str) -> Option<PathBuf> {
-    WalkDir::new(source_root)
-        .into_iter()
+/// The commit of the NSH git dependency that Cargo.lock pins.
+pub fn nsh_revision(lock: &str) -> Option<&str> {
+    lock.lines().find_map(|line| {
+        let source = line.strip_prefix("source = \"git+https://github.com/longbridge/nsh")?;
+        source.split_once('#')?.1.strip_suffix('"')
+    })
+}
+
+/// The license of the NSH checkout that Cargo built from: Cargo names the
+/// checkout folder by the first seven characters of the commit.
+fn nsh_license(lock: &str, checkouts: &Path) -> Option<PathBuf> {
+    let short = nsh_revision(lock)?.get(..7)?;
+    fs::read_dir(checkouts)
+        .ok()?
         .filter_map(Result::ok)
-        .find(|entry| entry.file_type().is_dir() && entry.file_name() == name)
-        .map(|entry| entry.into_path())
+        .map(|entry| entry.path().join(short).join("LICENSE-APACHE"))
+        .find(|license| license.is_file())
 }
 
 /// A non-empty environment variable, as the shell reads ${VAR:-default}.
@@ -80,11 +94,11 @@ pub fn run(root: &Path) -> Result<ExitCode> {
                 "build",
                 "--release",
                 "-p",
-                "gtop",
+                APP_BIN,
                 "--message-format=json-render-diagnostics",
             ]),
     )?;
-    let executable = gtop_executable(&cargo_json)?;
+    let executable = app_executable(&cargo_json)?;
 
     let target = env_or("CARGO_TARGET_DIR")
         .map(PathBuf::from)
@@ -97,7 +111,7 @@ pub fn run(root: &Path) -> Result<ExitCode> {
     let licenses = bundle.join("Contents/Resources/licenses");
     fs::create_dir_all(&macos)?;
     fs::create_dir_all(&licenses)?;
-    fs::copy(&executable, macos.join("gtop.new")).context("copying the gtop executable")?;
+    fs::copy(&executable, macos.join("gtop.new")).context("copying the app executable")?;
     fs::rename(macos.join("gtop.new"), macos.join("gtop"))?;
     fs::copy(
         root.join("crates/gtop/Info.plist"),
@@ -117,21 +131,12 @@ pub fn run(root: &Path) -> Result<ExitCode> {
                 .map(|home| PathBuf::from(home).join(".cargo"))
         })
         .context("neither CARGO_HOME nor HOME is set")?;
-    let registry_src = cargo_home.join("registry/src");
-    let gpui = find_registry_dir(&registry_src, "gpui-0.3.0");
-    let assets = find_registry_dir(&registry_src, "gpui-kit-assets-1.0.0");
-    let (Some(gpui), Some(assets)) = (gpui, assets) else {
-        eprintln!("Could not find the pinned GPUI license files in the Cargo registry.");
+    let lock = fs::read_to_string(root.join("Cargo.lock")).context("reading Cargo.lock")?;
+    let Some(nsh_license) = nsh_license(&lock, &cargo_home.join("git/checkouts")) else {
+        eprintln!("Could not find the license of the pinned NSH checkout in the Cargo git folder.");
         return Ok(ExitCode::from(1));
     };
-    fs::copy(
-        gpui.join("LICENSE-APACHE"),
-        licenses.join("GPUI-LICENSE-APACHE"),
-    )?;
-    fs::copy(
-        assets.join("LICENSE-LUCIDE"),
-        licenses.join("Lucide-Feather-NOTICE"),
-    )?;
+    fs::copy(&nsh_license, licenses.join("NSH-LICENSE-APACHE"))?;
 
     for entry in fs::read_dir(root.join("crates/gtop/assets/fonts"))? {
         let entry = entry?;
@@ -157,22 +162,58 @@ pub fn run(root: &Path) -> Result<ExitCode> {
 
 #[cfg(test)]
 mod tests {
-    use super::gtop_executable;
+    use super::{app_executable, nsh_license, nsh_revision};
 
     #[test]
-    fn picks_the_gtop_binary_artifact() {
+    fn picks_the_app_binary_artifact() {
         let stream = concat!(
             r#"{"reason":"compiler-artifact","target":{"name":"gtop-core","kind":["lib"]},"executable":null}"#,
             "\n",
             r#"{"reason":"compiler-artifact","target":{"name":"gtop","kind":["bin"]},"executable":"/x/target/release/gtop"}"#,
             "\n",
+            r#"{"reason":"compiler-artifact","target":{"name":"gtop-nsh","kind":["bin"]},"executable":"/x/target/release/gtop-nsh"}"#,
+            "\n",
         );
-        assert_eq!(gtop_executable(stream).unwrap(), "/x/target/release/gtop");
+        assert_eq!(
+            app_executable(stream).unwrap(),
+            "/x/target/release/gtop-nsh"
+        );
     }
 
     #[test]
-    fn fails_without_a_gtop_binary() {
+    fn fails_without_an_app_binary() {
         let stream = r#"{"reason":"build-finished","success":true}"#;
-        assert!(gtop_executable(stream).is_err());
+        assert!(app_executable(stream).is_err());
+    }
+
+    const LOCK: &str = concat!(
+        "[[package]]\nname = \"serde\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\n\n",
+        "[[package]]\nname = \"nsh-core\"\n",
+        "source = \"git+https://github.com/longbridge/nsh?branch=main#cff512590d01304a0baeae7940e8561369bb8885\"\n",
+    );
+
+    #[test]
+    fn reads_the_pinned_nsh_commit() {
+        assert_eq!(
+            nsh_revision(LOCK),
+            Some("cff512590d01304a0baeae7940e8561369bb8885")
+        );
+        assert_eq!(nsh_revision("name = \"serde\"\n"), None);
+    }
+
+    #[test]
+    fn finds_the_license_in_the_checkout_of_the_pinned_commit() {
+        let checkouts = tempfile::tempdir().unwrap();
+        let other = checkouts.path().join("nsh-aaaa/0123456");
+        let pinned = checkouts.path().join("nsh-bbbb/cff5125");
+        for dir in [&other, &pinned] {
+            std::fs::create_dir_all(dir).unwrap();
+            std::fs::write(dir.join("LICENSE-APACHE"), dir.to_string_lossy().as_bytes()).unwrap();
+        }
+        assert_eq!(
+            nsh_license(LOCK, checkouts.path()),
+            Some(pinned.join("LICENSE-APACHE"))
+        );
+        assert_eq!(nsh_license("", checkouts.path()), None);
     }
 }

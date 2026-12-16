@@ -3,76 +3,16 @@
     allow(large_file, reason = "split pending; tracked by the 800-line cap")
 )]
 use super::*;
-use gtop_disk::exploration::{age_label, draw_depth, escape, Escape, History, Mode, Viewport};
-use gtop_disk::{
-    tree::{Metric, Node},
-    treemap::{self, LayoutOptions, Rect, Tile, TileKind},
-};
-use std::rc::Rc;
+use gtop_disk::exploration::{age_label, Mode};
+use gtop_disk::treemap::{self, LayoutOptions, Rect, TileKind};
+#[cfg(test)]
+use gtop_model::inspector_model;
 #[path = "controls.rs"]
 mod controls;
 
 #[derive(Default)]
-pub(super) struct MapState {
-    controls: controls::Controls,
-    mode: Mode,
-    depth: u32,
-    filter: String,
-    committed_filter: String,
-    filtering: bool,
-    applied: bool,
-    viewport: Viewport,
-    history: History,
-    siblings: Option<PathBuf>,
-    sibling_index: usize,
-    sibling_scroll: UniformListScrollHandle,
-    scan_root: Option<(PathBuf, Arc<Node>)>,
-    selected: Option<TileKind>,
-    hovered: Option<TileKind>,
-    frame: Rc<RefCell<MapFrame>>,
-    list_scroll: UniformListScrollHandle,
-    listing: RefCell<Option<Listing>>,
-    matches: RefCell<Option<FilterCache>>,
-    committed_matches: RefCell<Option<FilterCache>>,
-    insights: RefCell<Option<InsightCache>>,
-    finding_cursor: Option<usize>,
-    finding_scroll: UniformListScrollHandle,
-    pub(super) previous_result: bool,
-    pub(super) pending_selection: Option<disk_scan::Row>,
-    #[cfg(test)]
-    clock: Option<i64>,
-    #[cfg(test)]
-    filter_searches: std::cell::Cell<usize>,
-}
-
-struct InsightCache {
-    root: Arc<Node>,
-    now: i64,
-    findings: Rc<Vec<gtop_disk::insights::Candidate>>,
-}
-
-struct FilterCache {
-    root: Arc<Node>,
-    query: String,
-    mode: Mode,
-    matches: Option<Rc<gtop_disk::filter::Matches>>,
-}
-
-struct Listing {
-    root: Arc<Node>,
-    mode: Mode,
-    depth: u32,
-    filter: String,
-    entries: Rc<Vec<Entry>>,
-    applied: bool,
-}
-
-#[derive(Default)]
-struct MapFrame {
+pub(super) struct MapFrame {
     origin: Point<Pixels>,
-    size: Size<Pixels>,
-    root: Option<Arc<Node>>,
-    tiles: Vec<Tile>,
     #[cfg(test)]
     painted: Vec<(TileKind, Rect, String, u32)>,
     #[cfg(test)]
@@ -81,835 +21,6 @@ struct MapFrame {
     hatched: Vec<(TileKind, Bounds<Pixels>)>,
     #[cfg(test)]
     coverage_labels: Vec<(TileKind, String, Bounds<Pixels>)>,
-    mode: Mode,
-    depth: u32,
-    filter: String,
-}
-
-impl MapState {
-    pub(super) fn leave_findings_navigation(&mut self) {
-        self.finding_cursor = None;
-    }
-
-    fn findings(
-        &self,
-        root: &Arc<Node>,
-        observed: std::time::SystemTime,
-    ) -> Rc<Vec<gtop_disk::insights::Candidate>> {
-        let now = observed
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs() as i64;
-        #[cfg(test)]
-        let now = self.clock.unwrap_or(now);
-        let mut cache = self.insights.borrow_mut();
-        if let Some(cached) = cache.as_ref() {
-            if Arc::ptr_eq(&cached.root, root) && cached.now == now {
-                return cached.findings.clone();
-            }
-        }
-        let findings = Rc::new(gtop_disk::insights::worth_a_look(root, now, 24));
-        *cache = Some(InsightCache {
-            root: root.clone(),
-            now,
-            findings: findings.clone(),
-        });
-        findings
-    }
-    fn draw_depth(&self) -> u32 {
-        if self.depth == 0 {
-            4
-        } else {
-            self.depth
-        }
-    }
-    pub(super) fn reset_navigation(&mut self) {
-        self.finding_cursor = None;
-        self.selected = None;
-        self.pending_selection = None;
-        self.hovered = None;
-        self.viewport = Viewport::default();
-        self.siblings = None;
-        *self.frame.borrow_mut() = MapFrame::default();
-        *self.listing.borrow_mut() = None;
-    }
-    fn matches(&self, root: &Arc<Node>) -> Option<Rc<gtop_disk::filter::Matches>> {
-        self.cached_matches(root, &self.filter, &self.matches)
-    }
-    fn layout_matches(&self, root: &Arc<Node>) -> Option<Rc<gtop_disk::filter::Matches>> {
-        if !self.applied {
-            return None;
-        }
-        if self.committed_filter == self.filter {
-            return self.matches(root);
-        }
-        self.cached_matches(root, &self.committed_filter, &self.committed_matches)
-    }
-    fn cached_matches(
-        &self,
-        root: &Arc<Node>,
-        query: &str,
-        cache: &RefCell<Option<FilterCache>>,
-    ) -> Option<Rc<gtop_disk::filter::Matches>> {
-        let mut cache = cache.borrow_mut();
-        if let Some(cached) = cache.as_ref() {
-            if Arc::ptr_eq(&cached.root, root) && cached.query == query && cached.mode == self.mode
-            {
-                return cached.matches.clone();
-            }
-        }
-        #[cfg(test)]
-        self.filter_searches.set(self.filter_searches.get() + 1);
-        let matches = gtop_disk::filter::filter(root, &[], query).map(Rc::new);
-        *cache = Some(FilterCache {
-            root: root.clone(),
-            query: query.to_owned(),
-            mode: self.mode,
-            matches: matches.clone(),
-        });
-        matches
-    }
-    fn entries(&self, root: &Arc<Node>) -> Rc<Vec<Entry>> {
-        let mut listing = self.listing.borrow_mut();
-        if let Some(cached) = &*listing {
-            if Arc::ptr_eq(&cached.root, root)
-                && cached.mode == self.mode
-                && cached.depth == self.draw_depth()
-                && cached.filter == self.committed_filter
-                && cached.applied == self.applied
-            {
-                return cached.entries.clone();
-            }
-        }
-        let matches = self.layout_matches(root);
-        let rows = entries_filtered(
-            root,
-            self.mode.metric(),
-            self.draw_depth(),
-            if self.applied {
-                matches.as_deref()
-            } else {
-                None
-            },
-        );
-        let entries = Rc::new(rows);
-        *listing = Some(Listing {
-            root: root.clone(),
-            mode: self.mode,
-            depth: self.draw_depth(),
-            filter: self.committed_filter.clone(),
-            entries: entries.clone(),
-            applied: self.applied,
-        });
-        entries
-    }
-}
-
-struct Entry {
-    kind: TileKind,
-    label: String,
-    visible_label: Option<String>,
-    depth: usize,
-}
-
-fn finding_locations(
-    findings: &[gtop_disk::insights::Candidate],
-) -> Vec<(usize, Vec<usize>, bool)> {
-    let mut rows = Vec::new();
-    for (index, finding) in findings.iter().enumerate() {
-        let locations = finding.locations();
-        rows.push((index, locations[0].clone(), false));
-        if !finding.children.is_empty() {
-            rows.extend(locations.into_iter().map(|crumbs| (index, crumbs, true)));
-        }
-    }
-    rows
-}
-
-#[cfg(test)]
-fn entries(root: &Node) -> Vec<Entry> {
-    entries_with(root, Metric::Bytes, 4)
-}
-#[cfg(test)]
-fn entries_with(root: &Node, metric: Metric, depth: u32) -> Vec<Entry> {
-    entries_filtered(root, metric, depth, None)
-}
-
-fn entries_filtered(
-    root: &Node,
-    metric: Metric,
-    depth: u32,
-    matches: Option<&gtop_disk::filter::Matches>,
-) -> Vec<Entry> {
-    fn visit(
-        node: &Node,
-        crumbs: &mut Vec<usize>,
-        out: &mut Vec<Entry>,
-        metric: Metric,
-        depth: u32,
-        matches: Option<&gtop_disk::filter::Matches>,
-    ) {
-        let mut children: Vec<_> = node
-            .children
-            .iter()
-            .enumerate()
-            .filter(|(index, child)| {
-                let mut path = crumbs.clone();
-                path.push(*index);
-                matches.map_or(child.value(metric) > 0, |found| found.keep(&path).is_some())
-            })
-            .collect();
-        children.sort_by_key(|(index, child)| {
-            let mut path = crumbs.clone();
-            path.push(*index);
-            std::cmp::Reverse(matches.map_or(child.value(metric), |found| {
-                found.keep(&path).map_or(0, |keep| {
-                    gtop_disk::filter::Matches::value(keep, child, metric)
-                })
-            }))
-        });
-        let positive_count = children
-            .iter()
-            .filter(|(index, child)| {
-                let mut path = crumbs.clone();
-                path.push(*index);
-                matches.map_or(child.value(metric), |found| {
-                    found.keep(&path).map_or(0, |keep| {
-                        gtop_disk::filter::Matches::value(keep, child, metric)
-                    })
-                }) > 0
-            })
-            .count();
-        let kept = positive_count.min(LayoutOptions::default().max_children);
-        let mut positive_rank = 0;
-        for (index, child) in &children {
-            let mut path = crumbs.clone();
-            path.push(*index);
-            let weight = matches.map_or(child.value(metric), |found| {
-                found.keep(&path).map_or(0, |keep| {
-                    gtop_disk::filter::Matches::value(keep, child, metric)
-                })
-            });
-            if weight > 0 && positive_rank == kept && positive_count > kept {
-                out.push(Entry {
-                    kind: TileKind::Others {
-                        crumbs: crumbs.clone(),
-                        count: positive_count - kept,
-                    },
-                    label: format!(
-                        "Other · {} items · {}",
-                        positive_count - kept,
-                        bytes(
-                            children
-                                .iter()
-                                .map(|(index, node)| {
-                                    let mut path = crumbs.clone();
-                                    path.push(*index);
-                                    let keep = matches.and_then(|found| found.keep(&path));
-                                    let weight = matches.map_or(node.value(metric), |_| {
-                                        keep.map_or(0, |keep| {
-                                            gtop_disk::filter::Matches::value(keep, node, metric)
-                                        })
-                                    });
-                                    let bytes = matches.map_or(node.bytes, |_| {
-                                        keep.map_or(0, |keep| {
-                                            gtop_disk::filter::Matches::value(
-                                                keep,
-                                                node,
-                                                Metric::Bytes,
-                                            )
-                                        })
-                                    });
-                                    (weight, bytes)
-                                })
-                                .filter(|(weight, _)| *weight > 0)
-                                .skip(kept)
-                                .map(|(_, bytes)| bytes)
-                                .sum()
-                        )
-                    ),
-                    visible_label: None,
-                    depth: crumbs.len(),
-                });
-            }
-
-            crumbs.push(*index);
-            out.push(Entry {
-                kind: TileKind::Node {
-                    crumbs: crumbs.clone(),
-                },
-                label: format!(
-                    "{} · {}{} · {}",
-                    child.name,
-                    bytes(child.bytes),
-                    coverage(child),
-                    gtop_disk::classify::description(child)
-                ),
-                visible_label: Some(format!(
-                    "{} · {} · {}{}",
-                    child.category.label(),
-                    child.name,
-                    bytes(child.bytes),
-                    coverage(child)
-                )),
-                depth: crumbs.len() - 1,
-            });
-            if (weight == 0 || positive_rank < kept) && crumbs.len() < depth as usize {
-                visit(child, crumbs, out, metric, depth, matches);
-            }
-            crumbs.pop();
-            if weight > 0 {
-                positive_rank += 1;
-            }
-        }
-        for (index, child) in node.children.iter().enumerate().filter(|(index, child)| {
-            let mut path = crumbs.clone();
-            path.push(*index);
-            matches.is_none() && child.value(metric) == 0
-        }) {
-            let mut path = crumbs.clone();
-            path.push(index);
-            out.push(Entry {
-                kind: TileKind::Node { crumbs: path },
-                label: format!(
-                    "{} · {}{} · {}",
-                    child.name,
-                    bytes(child.bytes),
-                    coverage(child),
-                    gtop_disk::classify::description(child)
-                ),
-                visible_label: Some(format!(
-                    "{} · {} · {}{}",
-                    child.category.label(),
-                    child.name,
-                    bytes(child.bytes),
-                    coverage(child)
-                )),
-                depth: crumbs.len(),
-            });
-        }
-    }
-    let mut out = Vec::new();
-    visit(root, &mut Vec::new(), &mut out, metric, depth, matches);
-    out
-}
-
-fn coverage_tag(node: &Node) -> Option<&'static str> {
-    if node.in_cloud {
-        Some("CLOUD")
-    } else if node.skipped_volume {
-        Some("VOL")
-    } else if !node.complete || node.read_error || node.unreadable > 0 {
-        Some("PART")
-    } else if node.shared {
-        Some("SHARED")
-    } else {
-        None
-    }
-}
-
-fn coverage(node: &Node) -> &'static str {
-    if node.in_cloud {
-        " · in cloud"
-    } else if node.skipped_volume {
-        " · other volume"
-    } else if !node.complete || node.read_error || node.unreadable > 0 {
-        " · incomplete"
-    } else if node.shared {
-        " · counted elsewhere"
-    } else {
-        ""
-    }
-}
-
-fn node_path(root: &Node, base: &Path, crumbs: &[usize]) -> Option<PathBuf> {
-    let mut path = base.to_path_buf();
-    let mut node = root;
-    for &index in crumbs {
-        node = node.children.get(index)?;
-        path.push(node.filesystem_name());
-    }
-    Some(path)
-}
-
-impl Disk {
-    fn inspect_finding(&mut self, crumbs: Vec<usize>) {
-        self.map.filter.clear();
-        self.map.committed_filter.clear();
-        self.map.applied = false;
-        self.map.filtering = false;
-        self.map.viewport = Viewport::default();
-        self.map.depth = self.map.draw_depth().max(crumbs.len() as u32 + 1);
-        self.map_select(TileKind::Node { crumbs });
-    }
-    pub(super) fn map_filtering(&self) -> bool {
-        self.map.filtering
-    }
-    fn set_map_mode(&mut self, mode: Mode) {
-        self.invalidate_proposal();
-        self.map.mode = mode;
-    }
-    pub(super) fn remember_map_root(&mut self, folder: &Folder) {
-        if folder.path == folder.root {
-            if let Some(root) = &folder.hierarchy {
-                self.map.scan_root = Some((folder.root.clone(), root.clone()));
-            }
-        }
-    }
-    fn map_siblings(&self, path: &Path) -> Vec<PathBuf> {
-        let Some((base, root)) = &self.map.scan_root else {
-            return Vec::new();
-        };
-        let Some(parent) = path.parent().filter(|parent| parent.starts_with(base)) else {
-            return Vec::new();
-        };
-        let Ok(relative) = parent.strip_prefix(base) else {
-            return Vec::new();
-        };
-        let mut node = root.as_ref();
-        for part in relative.components() {
-            let Some(child) = node
-                .children
-                .iter()
-                .find(|child| child.filesystem_name() == part.as_os_str())
-            else {
-                return Vec::new();
-            };
-            node = child;
-        }
-        node.children
-            .iter()
-            .filter(|child| child.is_dir() && !child.in_cloud && !child.skipped_volume)
-            .map(|child| parent.join(child.filesystem_name()))
-            .collect()
-    }
-    pub(super) fn map_visit(&mut self, path: PathBuf) {
-        self.map.history.visit(path);
-    }
-    pub(super) fn release_map_keyboard(&mut self) {
-        self.map.controls.disclosure = None;
-        self.map.siblings = None;
-        self.map.filtering = false;
-        self.map.leave_findings_navigation();
-    }
-
-    // Filter text and Enter survive a pointer-opened disclosure. Esc dismisses
-    // that disclosure first. All other contexts have exactly one key owner.
-    pub(super) fn keyboard_owner(&self, key: &str) -> KeyboardOwner {
-        if self.confirmation.is_some() {
-            KeyboardOwner::Confirmation
-        } else if self.map.filtering && key != "escape" {
-            KeyboardOwner::Filter
-        } else if self.map.controls.disclosure.is_some() {
-            KeyboardOwner::Disclosure
-        } else if self.map.siblings.is_some() {
-            KeyboardOwner::Siblings
-        } else if self.map.filtering {
-            KeyboardOwner::Filter
-        } else if self.map.finding_cursor.is_some() {
-            KeyboardOwner::Findings
-        } else {
-            KeyboardOwner::Map
-        }
-    }
-
-    pub(super) fn toggle_siblings(&mut self, path: &Path) {
-        self.invalidate_proposal();
-        self.map.controls.disclosure = None;
-        self.map.filtering = false;
-        self.map.leave_findings_navigation();
-        self.map.sibling_index = 0;
-        self.map.siblings = if self.map.siblings.as_deref() == Some(path) {
-            None
-        } else {
-            Some(path.to_path_buf())
-        };
-    }
-
-    pub(super) fn map_controls_key(&mut self, owner: KeyboardOwner, key: &str) -> bool {
-        match owner {
-            KeyboardOwner::Confirmation => unreachable!("Disk::key owns cleanup confirmation"),
-            KeyboardOwner::Disclosure => self.controls_key(key),
-            KeyboardOwner::Filter => {
-                self.map.finding_cursor = None;
-                match key {
-                    "escape" => {
-                        self.map.filter.clear();
-                        self.map.committed_filter.clear();
-                        self.map.filtering = false;
-                        self.map.applied = false;
-                    }
-                    "enter" => {
-                        self.map.controls.disclosure = None;
-                        self.map.filtering = false;
-                        self.map.applied = true;
-                        self.map.committed_filter = self.map.filter.clone();
-                        *self.map.listing.borrow_mut() = None;
-                    }
-                    "backspace" => {
-                        self.map.filter.pop();
-                    }
-                    "space" => self.map.filter.push(' '),
-                    key if key.chars().count() == 1 => self.map.filter.push_str(key),
-                    _ => {}
-                }
-                true
-            }
-            KeyboardOwner::Siblings => {
-                if matches!(key, "s" | "v" | "?") {
-                    return self.controls_key(key);
-                }
-                if key == "/" {
-                    return self.map_command(key);
-                }
-                let path = self.map.siblings.clone().unwrap();
-                let siblings = self.map_siblings(&path);
-                match key {
-                    "escape" => self.map.siblings = None,
-                    "down" | "j" | "tab" | "up" | "k" | "shift-tab" => {
-                        self.map.sibling_index = if matches!(key, "down" | "j" | "tab") {
-                            (self.map.sibling_index + 1).min(siblings.len().saturating_sub(1))
-                        } else {
-                            self.map.sibling_index.saturating_sub(1)
-                        };
-                        self.map
-                            .sibling_scroll
-                            .scroll_to_item(self.map.sibling_index, ScrollStrategy::Nearest);
-                    }
-                    "enter" => {
-                        if let Some(path) = siblings.get(self.map.sibling_index) {
-                            self.enter(path.clone());
-                        }
-                    }
-                    _ => {}
-                }
-                true
-            }
-            KeyboardOwner::Findings
-                if matches!(
-                    key,
-                    "up" | "k" | "down" | "j" | "tab" | "shift-tab" | "enter" | "escape"
-                ) =>
-            {
-                self.map_key(key)
-            }
-            KeyboardOwner::Findings | KeyboardOwner::Map => {
-                self.map.finding_cursor = None;
-                self.controls_key(key) || self.map_command(key)
-            }
-        }
-    }
-
-    fn map_command(&mut self, key: &str) -> bool {
-        match key {
-            "/" => {
-                self.invalidate_proposal();
-                self.map.siblings = None;
-                self.map.filtering = true;
-            }
-            "m" => self.set_map_mode(self.map.mode.next()),
-            "[" | "]" => self.map.depth = draw_depth(self.map.draw_depth(), key == "]"),
-            "0" => self.map.viewport = Viewport::default(),
-            "+" | "=" | "-" => {
-                let size = self.map.frame.borrow().size;
-                self.map.viewport.zoom(
-                    if key == "-" { 0.8 } else { 1.25 },
-                    size.width.as_f32() / 2.,
-                    size.height.as_f32() / 2.,
-                );
-            }
-            "escape" => match escape(
-                !self.map.filter.is_empty(),
-                self.map.viewport,
-                self.map.selected.is_some(),
-            ) {
-                Escape::Filter => {
-                    self.map.filter.clear();
-                    self.map.committed_filter.clear();
-                    self.map.applied = false;
-                }
-                Escape::Viewport => self.map.viewport = Viewport::default(),
-                Escape::Selection => {
-                    self.map.selected = None;
-                    self.map.pending_selection = None;
-                    self.invalidate_proposal();
-                }
-                Escape::Close => return false,
-            },
-            "h" | "left" | "l" | "right" | "up" | "k" | "down" | "j"
-                if !self.map.frame.borrow().tiles.is_empty() =>
-            {
-                use gtop_disk::exploration::{spatial_neighbor, Direction};
-                let direction = match key {
-                    "h" | "left" => Direction::Left,
-                    "l" | "right" => Direction::Right,
-                    "up" | "k" => Direction::Up,
-                    _ => Direction::Down,
-                };
-                let target = spatial_neighbor(
-                    &self.map.frame.borrow().tiles,
-                    self.map.selected.as_ref(),
-                    direction,
-                );
-                if let Some(kind) = target {
-                    self.map_select(kind);
-                }
-            }
-            "b" | "f" => self.map_travel(key == "f"),
-            _ => return false,
-        }
-        true
-    }
-
-    fn map_travel(&mut self, forward: bool) {
-        let previous = self.map.history.clone();
-        let generation = self.generation();
-        let navigation = self.navigation;
-        if let Some(path) = self.map.history.travel(forward) {
-            if self
-                .session
-                .as_ref()
-                .is_some_and(|session| path.starts_with(&session.root))
-            {
-                self.browse(path, 0);
-            } else {
-                self.start(path, false);
-            }
-            if self.generation() == generation && self.navigation == navigation {
-                self.map.history = previous;
-            }
-        }
-    }
-
-    fn change_scan_option(&mut self, hidden: bool) {
-        let folder = self.folder.clone();
-        let previous = self.options.clone();
-        if hidden {
-            self.options.include_hidden = !self.options.include_hidden;
-        } else {
-            self.options.apparent_size = !self.options.apparent_size;
-        }
-        let generation = self.generation();
-        self.start_over();
-        if self.generation() == generation {
-            self.options = previous;
-        } else {
-            self.folder = folder.map(|mut folder| {
-                folder.state = ScanState::Scanning;
-                folder
-            });
-            self.map.previous_result = self
-                .folder
-                .as_ref()
-                .is_some_and(|folder| folder.hierarchy.is_some());
-            self.set_scan_status(
-                self.generation(),
-                if self.map.previous_result {
-                    "Previous result is stale. Scanning with new options…"
-                } else {
-                    "Scanning with new options…"
-                },
-            );
-        }
-    }
-
-    pub(super) fn restore_map_selection(&mut self, folder: &Folder) {
-        let previous = self.map.pending_selection.take().or_else(|| self.map_row());
-        self.map.reset_navigation();
-        if folder.state == ScanState::Scanning
-            || self
-                .session
-                .as_ref()
-                .is_some_and(|session| session.activity == super::ScanActivity::Interrupted)
-        {
-            self.map.pending_selection = previous.clone();
-        }
-        if let (Some(row), Some(root)) = (previous, folder.hierarchy.as_ref()) {
-            let Ok(relative) = row.path.strip_prefix(&folder.path) else {
-                return;
-            };
-            let mut node = root.as_ref();
-            let mut crumbs = Vec::new();
-            for component in relative.components() {
-                let Some(index) = node
-                    .children
-                    .iter()
-                    .position(|child| child.filesystem_name() == component.as_os_str())
-                else {
-                    return;
-                };
-                crumbs.push(index);
-                node = &node.children[index];
-            }
-            if node.identity() == Some((row.identity.device, row.identity.inode)) {
-                self.map.selected = Some(TileKind::Node { crumbs });
-            }
-        }
-    }
-    #[cfg(test)]
-    pub(super) fn select_map_entry_for_test(&mut self, index: usize) {
-        let root = self.folder.as_ref().unwrap().hierarchy.as_ref().unwrap();
-        let kind = self.map.entries(root)[index].kind.clone();
-        self.map_select(kind);
-    }
-
-    #[cfg(test)]
-    pub(super) fn selected_map_entry_for_test(&self) -> usize {
-        let root = self.folder.as_ref().unwrap().hierarchy.as_ref().unwrap();
-        self.map
-            .entries(root)
-            .iter()
-            .position(|entry| Some(&entry.kind) == self.map.selected.as_ref())
-            .unwrap()
-    }
-
-    fn map_select(&mut self, kind: TileKind) {
-        self.release_map_keyboard();
-        self.invalidate_proposal();
-        self.map.selected = Some(kind);
-        self.map.pending_selection = None;
-    }
-
-    pub(super) fn map_row(&self) -> Option<disk_scan::Row> {
-        let folder = self.folder.as_ref()?;
-        let root = folder.hierarchy.as_ref()?;
-        let TileKind::Node { crumbs } = self.map.selected.as_ref()? else {
-            return None;
-        };
-        let node = root.resolve(crumbs)?;
-        let path = node_path(root, &folder.path, crumbs)?;
-        let (device, inode) = node.identity().unwrap_or_default();
-        Some(disk_scan::Row {
-            path,
-            identity: disk_scan::FileId { device, inode },
-            directory: node.is_dir(),
-            allocated: node.bytes,
-            descendants: node
-                .files
-                .saturating_add(u64::from(node.dirs))
-                .saturating_sub(u64::from(node.is_dir())),
-            unreadable: node.unreadable,
-            shared: node.shared,
-            skipped_volume: node.skipped_volume,
-            in_cloud: node.in_cloud,
-            cleanable: None,
-        })
-    }
-
-    pub(super) fn map_key(&mut self, key: &str) -> bool {
-        let Some(root) = self
-            .folder
-            .as_ref()
-            .and_then(|folder| folder.hierarchy.clone())
-        else {
-            return false;
-        };
-        let findings = self
-            .map
-            .findings(&root, self.folder.as_ref().unwrap().observed);
-        let locations = finding_locations(&findings);
-        if key == "w" && !locations.is_empty() {
-            self.invalidate_proposal();
-            self.map.finding_cursor = Some(0);
-            self.map
-                .finding_scroll
-                .scroll_to_item(0, ScrollStrategy::Top);
-            return true;
-        }
-        if let Some(index) = self.map.finding_cursor {
-            match key {
-                "up" | "k" | "shift-tab" | "down" | "j" | "tab" => {
-                    let next = if matches!(key, "down" | "j" | "tab") {
-                        (index + 1).min(locations.len().saturating_sub(1))
-                    } else {
-                        index.saturating_sub(1)
-                    };
-                    self.map.finding_cursor = Some(next);
-                    self.map
-                        .finding_scroll
-                        .scroll_to_item(next, ScrollStrategy::Nearest);
-                    return true;
-                }
-                "enter" => {
-                    if let Some((_, crumbs, _)) = locations.get(index) {
-                        self.inspect_finding(crumbs.clone());
-                    }
-                    return true;
-                }
-                "escape" => {
-                    self.map.finding_cursor = None;
-                    return true;
-                }
-                _ => self.map.finding_cursor = None,
-            }
-        }
-        match key {
-            "down" | "j" | "up" | "k" | "tab" | "shift-tab" => {
-                let entries = self.map.entries(&root);
-                let selected =
-                    self.map.selected.as_ref().and_then(|selected| {
-                        entries.iter().position(|entry| &entry.kind == selected)
-                    });
-                let forward = matches!(key, "down" | "j" | "tab");
-                if matches!(key, "tab" | "shift-tab")
-                    && (entries.is_empty()
-                        || selected.is_some_and(|index| {
-                            if forward {
-                                index + 1 == entries.len()
-                            } else {
-                                index == 0
-                            }
-                        }))
-                {
-                    return false;
-                }
-                let next = match (selected, matches!(key, "down" | "j" | "tab")) {
-                    (Some(index), true) => (index + 1).min(entries.len().saturating_sub(1)),
-                    (Some(index), false) => index.saturating_sub(1),
-                    (None, _) => 0,
-                };
-                if let Some(entry) = entries.get(next) {
-                    self.map_select(entry.kind.clone());
-                    self.map
-                        .list_scroll
-                        .scroll_to_item(next, ScrollStrategy::Nearest);
-                }
-            }
-            "enter" | "right" | "l" => {
-                if let Some(selected @ TileKind::Others { .. }) = &self.map.selected {
-                    let entries = self.map.entries(&root);
-                    if let Some(next) = entries
-                        .iter()
-                        .position(|entry| &entry.kind == selected)
-                        .and_then(|index| {
-                            entries
-                                .get(index + 1)
-                                .map(|entry| (index + 1, entry.kind.clone()))
-                        })
-                    {
-                        self.map_select(next.1);
-                        self.map
-                            .list_scroll
-                            .scroll_to_item(next.0, ScrollStrategy::Nearest);
-                    }
-                    return true;
-                }
-                if let Some(row) = self
-                    .map_row()
-                    .filter(|row| row.directory && !row.in_cloud && !row.skipped_volume)
-                {
-                    self.enter(row.path);
-                }
-            }
-            "x" => {
-                if let Some(row) = self.map_row() {
-                    self.request_trash(&row);
-                }
-            }
-            _ => return false,
-        }
-        true
-    }
 }
 
 impl Monitor {
@@ -923,7 +34,10 @@ impl Monitor {
         let selected = disk.map.selected.clone();
         let hovered = disk.map.hovered.clone();
         let measured = disk.map.frame.clone();
-        let paint_frame = measured.clone();
+        let paint_frame = disk.paint.clone();
+        let paint_layout = measured.clone();
+        #[cfg(test)]
+        let paint_record = paint_frame.clone();
         let mode = disk.map.mode;
         let depth = disk.map.draw_depth();
         let viewport = disk.map.viewport;
@@ -957,8 +71,8 @@ impl Monitor {
                     let hit = {
                         let frame = disk.map.frame.borrow();
                         let (x, y) = disk.map.viewport.inverse(
-                            (event.position.x - frame.origin.x).as_f32(),
-                            (event.position.y - frame.origin.y).as_f32(),
+                            (event.position.x - disk.paint.borrow().origin.x).as_f32(),
+                            (event.position.y - disk.paint.borrow().origin.y).as_f32(),
                         );
                         treemap::hit(&frame.tiles, x, y).map(|tile| tile.kind.clone())
                     };
@@ -975,7 +89,7 @@ impl Monitor {
             .on_scroll(cx.listener(|this, event: &ScrollEvent, window, cx| {
                 let disk = this.disk.as_mut().unwrap();
                 let delta = event.delta.pixel_delta(px(20.));
-                let origin = disk.map.frame.borrow().origin;
+                let origin = disk.paint.borrow().origin;
                 if event.modifiers.shift {
                     disk.map.viewport.pan(delta.x.as_f32(), delta.y.as_f32());
                 } else {
@@ -994,8 +108,8 @@ impl Monitor {
                 let hit = {
                     let frame = disk.map.frame.borrow();
                     let (x, y) = disk.map.viewport.inverse(
-                        (event.position.x - frame.origin.x).as_f32(),
-                        (event.position.y - frame.origin.y).as_f32(),
+                        (event.position.x - disk.paint.borrow().origin.x).as_f32(),
+                        (event.position.y - disk.paint.borrow().origin.y).as_f32(),
                     );
                     treemap::hit(&frame.tiles, x, y).map(|tile| tile.kind.clone())
                 };
@@ -1020,7 +134,8 @@ impl Monitor {
                             _ => false,
                         };
                         if !same_root
-                            || frame.size != bounds.size
+                            || frame.size
+                                != (bounds.size.width.as_f32(), bounds.size.height.as_f32())
                             || frame.mode != mode
                             || frame.depth != depth
                             || frame.filter != format!("{applied}:{filter}")
@@ -1043,13 +158,13 @@ impl Monitor {
                                     if applied { matches.as_deref() } else { None },
                                 )
                             });
-                            frame.size = bounds.size;
+                            frame.size = (bounds.size.width.as_f32(), bounds.size.height.as_f32());
                             frame.root = hierarchy.clone();
                             frame.mode = mode;
                             frame.depth = depth;
                             frame.filter = format!("{applied}:{filter}");
                         }
-                        frame.origin = bounds.origin;
+                        paint_frame.borrow_mut().origin = bounds.origin;
                         let mut tiles = frame.tiles.clone();
                         for tile in &mut tiles {
                             tile.rect = viewport.rect(tile.rect);
@@ -1062,7 +177,7 @@ impl Monitor {
                         let matches = &paint_matches;
                         #[cfg(test)]
                         {
-                            let mut frame = paint_frame.borrow_mut();
+                            let mut frame = paint_record.borrow_mut();
                             frame.painted.clear();
                             frame.hatched.clear();
                             frame.coverage_labels.clear();
@@ -1136,7 +251,7 @@ impl Monitor {
                                     Some(ContentMask { bounds: clip }),
                                     |window| {
                                         #[cfg(test)]
-                                        paint_frame.borrow_mut().hatched.push((
+                                        paint_record.borrow_mut().hatched.push((
                                             tile.kind.clone(),
                                             window.content_mask().bounds,
                                         ));
@@ -1208,7 +323,7 @@ impl Monitor {
                                 }
                             };
                             #[cfg(test)]
-                            paint_frame.borrow_mut().painted.push((
+                            paint_record.borrow_mut().painted.push((
                                 tile.kind.clone(),
                                 tile.rect,
                                 size_text.clone(),
@@ -1295,7 +410,7 @@ impl Monitor {
                                 if let Some(tag) = node.and_then(coverage_tag) {
                                     assert!(line.width <= mask.size.width - px(8.));
                                     assert!(line.text.starts_with(tag));
-                                    paint_frame.borrow_mut().coverage_labels.push((
+                                    paint_record.borrow_mut().coverage_labels.push((
                                         tile.kind.clone(),
                                         line.text.to_string(),
                                         mask,
@@ -1320,7 +435,7 @@ impl Monitor {
                             }
                         }
                         // The selection edge stays visible over descendants.
-                        if let Some(tile) = paint_frame
+                        if let Some(tile) = paint_layout
                             .borrow()
                             .tiles
                             .iter()
@@ -1438,7 +553,7 @@ impl Monitor {
                                 .collect()
                         }),
                     )
-                    .track_scroll(&disk.map.sibling_scroll)
+                    .track_scroll(&disk.siblings_scroll)
                     .size_full(),
                 )
         });
@@ -1556,7 +671,10 @@ impl Monitor {
             .h_full()
             .flex_shrink_0()
             .w(px(width.pixels()))
-            .children(self.disk_panel(crate::details::DetailWidth::new(width.pixels()), cx))
+            .children(self.disk_panel(
+                gtop_model::details_width::DetailWidth::new(width.pixels()),
+                cx,
+            ))
             .child(handle)
             .child(events)
     }
@@ -1741,7 +859,7 @@ impl Monitor {
                     .collect::<Vec<_>>()
             }),
         )
-        .track_scroll(&disk.map.finding_scroll)
+        .track_scroll(&disk.findings_scroll)
         .flex_1()
         .min_h_0();
         let selected = disk.map.selected.clone();
@@ -1788,7 +906,7 @@ impl Monitor {
                     .collect::<Vec<_>>()
             }),
         )
-        .track_scroll(&disk.map.list_scroll)
+        .track_scroll(&disk.entries_scroll)
         .flex_1()
         .min_h_0();
         div()
@@ -1900,79 +1018,6 @@ impl Monitor {
                         |v| format!("{} used · {} total", bytes(v.used()), bytes(v.total)),
                     )),
             )
-    }
-}
-
-impl Disk {
-    fn selection_details(&self) -> Vec<String> {
-        let Some(folder) = &self.folder else {
-            return vec![];
-        };
-        let Some(root) = &folder.hierarchy else {
-            return vec![];
-        };
-        let Some(TileKind::Node { crumbs }) = &self.map.selected else {
-            return vec![];
-        };
-        let Some(node) = root.resolve(crumbs) else {
-            return vec![];
-        };
-        let parent = crumbs
-            .split_last()
-            .and_then(|(_, parent)| root.resolve(parent));
-        let parent_bytes = parent.map(|node| node.bytes);
-        let scan = self
-            .scan_bytes
-            .or_else(|| (folder.path == folder.root).then_some(root.bytes));
-        let scan_share = scan.map_or_else(
-            || "Unknown".into(),
-            |denom| inspector_model::share(node.bytes, denom),
-        );
-        let mut coverage = vec![];
-        if node.in_cloud {
-            coverage.push("Cloud content was not read".to_string());
-        }
-        if node.skipped_volume {
-            coverage.push("Other volume was not scanned".to_string());
-        }
-        if !node.complete || node.read_error {
-            coverage.push("Incomplete; size can contain more".to_string());
-        }
-        if node.unreadable > 0 {
-            coverage.push(format!("{} unreadable entries", node.unreadable));
-        }
-        if node.shared {
-            coverage.push("Counted elsewhere".to_string());
-        }
-        if coverage.is_empty() {
-            coverage.push("Complete observed coverage".to_string());
-        }
-        let last_write = if node.modified <= 0 {
-            "Unknown".into()
-        } else {
-            chrono::DateTime::from_timestamp(node.modified, 0).map_or_else(
-                || "Unknown".into(),
-                |date| date.format("%Y-%m-%d %H:%M UTC").to_string(),
-            )
-        };
-        vec![
-            format!(
-                "{} of parent · {} bytes",
-                parent_bytes.map_or_else(
-                    || "Unknown".into(),
-                    |v| inspector_model::share(node.bytes, v)
-                ),
-                parent_bytes.map_or_else(|| "Unknown".into(), |v| v.to_string())
-            ),
-            format!(
-                "{scan_share} of scan root · {}",
-                scan.map_or_else(|| "Unknown bytes".into(), |v| format!("{v} bytes"))
-            ),
-            format!("{} files · {} directories", node.files, node.dirs),
-            format!("Newest subtree write · {last_write}"),
-            format!("Kind · {}", gtop_disk::classify::description(node)),
-            coverage.join(" · "),
-        ]
     }
 }
 
@@ -2104,6 +1149,7 @@ mod tests {
             monitor.read_with(visual, |monitor, _| {
                 let disk = monitor.disk.as_ref().unwrap();
                 let frame = disk.map.frame.borrow();
+                let paint = disk.paint.borrow();
                 let root = frame.root.as_ref().unwrap();
                 let cloud = frame
                     .tiles
@@ -2113,7 +1159,7 @@ mod tests {
                             .is_some_and(|node| &*node.name == "CloudStorage")
                     })
                     .unwrap();
-                let (_, tag, mask) = frame
+                let (_, tag, mask) = paint
                     .coverage_labels
                     .iter()
                     .find(|(kind, _, _)| *kind == cloud.kind)
@@ -2142,6 +1188,7 @@ mod tests {
         monitor.read_with(visual, |monitor, _| {
             let disk = monitor.disk.as_ref().unwrap();
             let frame = disk.map.frame.borrow();
+            let paint = disk.paint.borrow();
             let root = frame.root.as_ref().unwrap();
             let (index, shared) = root
                 .children
@@ -2154,7 +1201,7 @@ mod tests {
             let kind = TileKind::Node {
                 crumbs: vec![index],
             };
-            let (_, label, _) = frame
+            let (_, label, _) = paint
                 .coverage_labels
                 .iter()
                 .find(|(tile, _, _)| *tile == kind)
@@ -2195,6 +1242,7 @@ mod tests {
         let click = monitor.read_with(visual, |monitor, _| {
             let disk = monitor.disk.as_ref().unwrap();
             let frame = disk.map.frame.borrow();
+            let paint = disk.paint.borrow();
             let tile = frame
                 .tiles
                 .iter()
@@ -2207,7 +1255,7 @@ mod tests {
                 })
                 .unwrap();
             let band = tile.header.unwrap_or(tile.rect);
-            frame.origin + point(px(band.x + band.w / 2.), px(band.y + band.h / 2.))
+            paint.origin + point(px(band.x + band.w / 2.), px(band.y + band.h / 2.))
         });
         visual.simulate_click(click, Modifiers::default());
         visual.update(|window, cx| {
@@ -2216,8 +1264,7 @@ mod tests {
         visual.update(|window, cx| window.draw(cx).clear(cx));
         let stable = monitor.read_with(visual, |monitor, _| {
             let disk = monitor.disk.as_ref().unwrap();
-            disk.map
-                .frame
+            disk.paint
                 .borrow()
                 .painted
                 .iter()
@@ -2247,7 +1294,8 @@ mod tests {
             ));
             assert_eq!(original.1, disk.generation());
             let frame = disk.map.frame.borrow();
-            let witness = frame
+            let paint = disk.paint.borrow();
+            let witness = paint
                 .painted
                 .iter()
                 .find(|tile| tile.0 == stable.0)
@@ -2271,12 +1319,13 @@ mod tests {
             assert_ne!(stable.3, witness.3);
             assert!(disk.selection_details()[4].contains("build output"));
             let frame = disk.map.frame.borrow();
-            assert!(!frame.hatched.is_empty());
-            for (kind, clip) in &frame.hatched {
-                let tile = frame.painted.iter().find(|tile| &tile.0 == kind).unwrap();
+            let paint = disk.paint.borrow();
+            assert!(!paint.hatched.is_empty());
+            for (kind, clip) in &paint.hatched {
+                let tile = paint.painted.iter().find(|tile| &tile.0 == kind).unwrap();
                 let inset = tile.1.inset(1.);
                 let expected = Bounds::new(
-                    frame.origin + point(px(inset.x), px(inset.y)),
+                    paint.origin + point(px(inset.x), px(inset.y)),
                     size(px(inset.w), px(inset.h)),
                 );
                 for (actual, expected) in [
@@ -2302,7 +1351,7 @@ mod tests {
                     .iter()
                     .position(|node| &*node.name == name)
                     .unwrap();
-                assert!(!frame.hatched.iter().any(|(kind, _)| *kind
+                assert!(!paint.hatched.iter().any(|(kind, _)| *kind
                     == TileKind::Node {
                         crumbs: vec![index]
                     }));
@@ -2330,14 +1379,7 @@ mod tests {
             visual.run_until_parked();
         }
         let before = monitor.read_with(visual, |monitor, _| {
-            monitor
-                .disk
-                .as_ref()
-                .unwrap()
-                .map
-                .frame
-                .borrow()
-                .paint_count
+            monitor.disk.as_ref().unwrap().paint.borrow().paint_count
         });
         for _ in 0..120 {
             visual.update(|window, cx| assert_eq!(window.simulate_next_frame(cx), 0));
@@ -2354,8 +1396,7 @@ mod tests {
                 .disk
                 .as_ref()
                 .unwrap()
-                .map
-                .frame
+                .paint
                 .borrow()
                 .paint_count)
         );
@@ -2378,7 +1419,7 @@ mod tests {
         monitor.read_with(visual, |monitor, _| {
             let t = monitor.settings.base().tokens();
             let disk = monitor.disk.as_ref().unwrap();
-            let frame = disk.map.frame.borrow();
+            let paint = disk.paint.borrow();
             let root = disk.folder.as_ref().unwrap().hierarchy.as_ref().unwrap();
             for (index, label, fill) in [
                 (0, "Today", t.selection),
@@ -2397,7 +1438,7 @@ mod tests {
                 let kind = TileKind::Node {
                     crumbs: vec![index],
                 };
-                let painted = frame.painted.iter().find(|tile| tile.0 == kind).unwrap();
+                let painted = paint.painted.iter().find(|tile| tile.0 == kind).unwrap();
                 assert!(
                     painted.2.contains(label),
                     "{}: {}",
@@ -2456,9 +1497,10 @@ mod tests {
         visual.update(|window, cx| window.draw(cx).clear(cx));
         let (origin, extent) = monitor.read_with(visual, |monitor, _| {
             let frame = monitor.disk.as_ref().unwrap().map.frame.borrow();
-            (frame.origin, frame.size)
+            let paint = monitor.disk.as_ref().unwrap().paint.borrow();
+            (paint.origin, frame.size)
         });
-        let pointer = origin + point(extent.width * 0.23, extent.height * 0.31);
+        let pointer = origin + point(px(extent.0 * 0.23), px(extent.1 * 0.31));
         for (shift, delta) in [
             (false, point(px(0.), px(220.))),
             (true, point(px(37.), px(-11.))),
@@ -2485,13 +1527,14 @@ mod tests {
         let points = monitor.read_with(visual, |monitor, _| {
             let disk = monitor.disk.as_ref().unwrap();
             let frame = disk.map.frame.borrow();
+            let paint = disk.paint.borrow();
             let scale = (220f32 * 0.002).exp();
             assert!((disk.map.viewport.scale - scale).abs() < 0.0001);
-            let anchor_x = extent.width.as_f32() * 0.23;
-            let anchor_y = extent.height.as_f32() * 0.31;
+            let anchor_x = extent.0 * 0.23;
+            let anchor_y = extent.1 * 0.31;
             assert!((disk.map.viewport.x - (anchor_x * (1. - scale) + 37.)).abs() < 0.001);
             assert!((disk.map.viewport.y - (anchor_y * (1. - scale) - 11.)).abs() < 0.001);
-            for (kind, rect, _, _) in &frame.painted {
+            for (kind, rect, _, _) in &paint.painted {
                 let old = frame
                     .tiles
                     .iter()
@@ -2504,9 +1547,9 @@ mod tests {
                 assert!((rect.h - old.h * scale).abs() < 0.001);
             }
             let mut points = Vec::new();
-            for y in (5..extent.height.as_f32() as usize).step_by(13) {
-                for x in (5..extent.width.as_f32() as usize).step_by(13) {
-                    let expected = frame
+            for y in (5..extent.1 as usize).step_by(13) {
+                for x in (5..extent.0 as usize).step_by(13) {
+                    let expected = paint
                         .painted
                         .iter()
                         .rev()
@@ -2649,8 +1692,7 @@ mod tests {
             let disk = monitor.disk.as_mut().unwrap();
             disk.map.siblings = Some("/Users/demo/sibling-000-long-directory-name".into());
             disk.map.sibling_index = 0;
-            disk.map
-                .sibling_scroll
+            disk.siblings_scroll
                 .scroll_to_item(0, ScrollStrategy::Nearest);
             cx.notify();
         });
@@ -3477,7 +2519,10 @@ mod tests {
         let mut disk = snapshot_disk();
         let (sender, pending) = mpsc::sync_channel(32);
         disk.sender = sender;
-        disk.remember_map_root(&disk.folder.clone().unwrap());
+        {
+            let folder = disk.folder.clone().unwrap();
+            disk.remember_map_root(&folder);
+        }
         let (monitor, visual) = cx.add_window_view(|window, cx| {
             let mut monitor = crate::draw_benchmark::fixture(window, cx);
             monitor.disk = Some(disk);
@@ -3561,10 +2606,9 @@ mod tests {
         let center = visual.debug_bounds("disk-treemap").unwrap().center();
         let before = monitor.read_with(visual, |monitor, _| {
             let disk = monitor.disk.as_ref().unwrap();
-            let frame = disk.map.frame.borrow();
             disk.map.viewport.inverse(
-                (center.x - frame.origin.x).as_f32(),
-                (center.y - frame.origin.y).as_f32(),
+                (center.x - disk.paint.borrow().origin.x).as_f32(),
+                (center.y - disk.paint.borrow().origin.y).as_f32(),
             )
         });
         visual.update(|window, cx| {
@@ -3583,10 +2627,9 @@ mod tests {
         });
         monitor.read_with(visual, |monitor, _| {
             let disk = monitor.disk.as_ref().unwrap();
-            let frame = disk.map.frame.borrow();
             let after = disk.map.viewport.inverse(
-                (center.x - frame.origin.x).as_f32(),
-                (center.y - frame.origin.y).as_f32(),
+                (center.x - disk.paint.borrow().origin.x).as_f32(),
+                (center.y - disk.paint.borrow().origin.y).as_f32(),
             );
             assert!((before.0 - after.0).abs() < 0.001 && (before.1 - after.1).abs() < 0.001);
         });
@@ -3594,8 +2637,8 @@ mod tests {
             let disk = monitor.disk.as_ref().unwrap();
             let frame = disk.map.frame.borrow();
             let (x, y) = disk.map.viewport.inverse(
-                (center.x - frame.origin.x).as_f32(),
-                (center.y - frame.origin.y).as_f32(),
+                (center.x - disk.paint.borrow().origin.x).as_f32(),
+                (center.y - disk.paint.borrow().origin.y).as_f32(),
             );
             treemap::hit(&frame.tiles, x, y).unwrap().kind.clone()
         });
@@ -3825,21 +2868,23 @@ mod tests {
             let folder = disk.folder.as_ref().unwrap();
             let root = folder.hierarchy.as_ref().unwrap();
             let frame = disk.map.frame.borrow();
+            let paint = disk.paint.borrow();
             let tile = frame.tiles.iter().find(|tile| {
                 tile.header.is_some() && matches!(&tile.kind, TileKind::Node { crumbs } if root.resolve(crumbs).is_some_and(|node| &*node.name == "projects"))
             }).unwrap();
             let band = tile.header.unwrap();
-            (frame.origin + point(px(band.x + band.w / 2.), px(band.y + band.h / 2.)), tile.kind.clone(),
+            (paint.origin + point(px(band.x + band.w / 2.), px(band.y + band.h / 2.)), tile.kind.clone(),
                 node_path(root, &folder.path, tile.crumbs()).unwrap())
         });
         let (leaf_position, leaf_kind) = monitor.read_with(visual, |monitor, _| {
             let frame = monitor.disk.as_ref().unwrap().map.frame.borrow();
+            let paint = monitor.disk.as_ref().unwrap().paint.borrow();
             let leaf = frame
                 .tiles
                 .iter()
                 .find(|tile| tile.depth == 3 && tile.header.is_none())
                 .unwrap();
-            let position = frame.origin
+            let position = paint.origin
                 + point(
                     px(leaf.rect.x + leaf.rect.w / 2.),
                     px(leaf.rect.y + leaf.rect.h / 2.),
@@ -3847,8 +2892,8 @@ mod tests {
             assert_eq!(
                 treemap::hit(
                     &frame.tiles,
-                    (position.x - frame.origin.x).as_f32(),
-                    (position.y - frame.origin.y).as_f32()
+                    (position.x - paint.origin.x).as_f32(),
+                    (position.y - paint.origin.y).as_f32()
                 )
                 .unwrap()
                 .kind,
@@ -4042,8 +3087,7 @@ mod tests {
                     .disk
                     .as_mut()
                     .unwrap()
-                    .map
-                    .list_scroll
+                    .entries_scroll
                     .scroll_to_item(0, ScrollStrategy::Top);
                 cx.notify();
             });
@@ -4091,7 +3135,10 @@ mod tests {
         });
         let stored = saved.next().await.unwrap();
         assert_eq!(stored.disk_inspector_width.pixels(), 490.);
-        assert_eq!(stored.detail_width, crate::details::DetailWidth::default());
+        assert_eq!(
+            stored.detail_width,
+            gtop_model::details_width::DetailWidth::default()
+        );
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("settings.json");
         fs::write(&path, serde_json::to_vec(&stored).unwrap()).unwrap();
@@ -4886,7 +3933,10 @@ mod tests {
                                     )
                                     .unwrap(),
                                 );
-                                disk.confirm(disk.proposal_id);
+                                {
+                                    let proposal = disk.proposal_id;
+                                    disk.confirm(proposal);
+                                }
                             }
                             _ => unreachable!(),
                         }
@@ -5024,7 +4074,10 @@ mod tests {
     async fn controls_v2_fix1_owner_transitions_and_escape(cx: &mut TestAppContext) {
         cx.update(init);
         let mut disk = insights_snapshot_disk();
-        disk.remember_map_root(&disk.folder.clone().unwrap());
+        {
+            let folder = disk.folder.clone().unwrap();
+            disk.remember_map_root(&folder);
+        }
         let (sender, commands) = mpsc::sync_channel(32);
         disk.sender = sender;
         let (monitor, visual) = cx.add_window_view(|window, cx| {
@@ -5172,7 +4225,10 @@ mod tests {
         cx.update(init);
         let (sender, commands) = mpsc::sync_channel(32);
         let mut disk = insights_snapshot_disk();
-        disk.remember_map_root(&disk.folder.clone().unwrap());
+        {
+            let folder = disk.folder.clone().unwrap();
+            disk.remember_map_root(&folder);
+        }
         disk.sender = sender;
         let home = disk.folder.as_ref().unwrap().path.clone();
         let child = home.join("worktrees");
@@ -6458,7 +5514,8 @@ mod tests {
             observed: std::time::SystemTime::now(),
         };
         let (sender, _) = mpsc::sync_channel(1);
-        Disk {
+        Disk::wrap(DiskSession {
+            scroll_request: None,
             inspector_resize: Default::default(),
             volume: Some(gtop_disk::inspector::VolumeReadout::query_with(
                 &path,
@@ -6502,10 +5559,9 @@ mod tests {
             confirmation: None,
             proposal_id: 0,
             sending: false,
-            scroll: ScrollHandle::new(),
             row_children: Default::default(),
             status: "Complete · observed sizes".into(),
             status_kind: StatusKind::Message,
-        }
+        })
     }
 }

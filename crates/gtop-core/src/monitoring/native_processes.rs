@@ -632,14 +632,15 @@ impl Collector {
                     as u64
             });
             let mut usage = rusage_info_v2::default();
-            let disk = (unsafe {
+            let read_ok = unsafe {
                 proc_pid_rusage(
                     pid as i32,
                     RUSAGE_INFO_V2,
                     (&mut usage as *mut rusage_info_v2).cast(),
                 )
-            } == 0)
-                .then_some((usage.ri_diskio_bytesread, usage.ri_diskio_byteswritten));
+            } == 0;
+            let disk = read_ok.then_some((usage.ri_diskio_bytesread, usage.ri_diskio_byteswritten));
+            let footprint = read_ok.then_some(usage.ri_phys_footprint);
             #[cfg(test)]
             let disk = if self.unavailable_counters == Some(pid) {
                 self.unavailable_counters = None;
@@ -722,6 +723,7 @@ impl Collector {
                 row.status = ProcessMonitor::format_status(status);
             }
             row.memory_usage = task.as_ref().map_or(0, |task| task.pti_resident_size);
+            row.memory_footprint = footprint;
             row.virtual_memory = task.as_ref().map_or(0, |task| task.pti_virtual_size);
             row.run_time = run_time(row.start_time, now);
             row.session_id = u32::try_from(unsafe { getsid(pid as i32) }).ok();
@@ -837,6 +839,7 @@ mod tests {
         assert!(!first.user.is_empty());
         assert!(first.environ.is_empty());
         assert!(first.memory_usage >= 16 * 1024 * 1024);
+        assert!(first.memory_footprint.is_some_and(|bytes| bytes > 0));
         assert!(first.virtual_memory >= first.memory_usage);
         assert_eq!(first.ports, [12345]);
         collector.unavailable_identity = Some(child.0.id());

@@ -18,7 +18,7 @@ Some sensors depend on your Mac and its permissions.
 
 ## Install
 
-Use macOS 11 or later, Apple Silicon or Intel, with the Xcode Command Line Tools and stable Rust. The current build uses Rust 1.99.1. Each build targets the architecture of the build machine.
+Use macOS 14 or later, Apple Silicon or Intel, with the Xcode Command Line Tools and stable Rust. The current build uses Rust 1.99.1. Each build targets the architecture of the build machine.
 
 ```sh
 cargo install --locked --git https://github.com/gaboe/gtop gtop
@@ -31,7 +31,7 @@ cargo xtask package-macos
 cp -R target/gtop-native/gtop.app /Applications/
 ```
 
-Open gtop from Applications. The bundle uses an ad hoc code signature.
+Open gtop from Applications. The bundle holds the NSH app (`gtop-nsh`) and uses an ad hoc code signature. It keeps its data in `~/Library/Application Support/gtop`, the folder of the earlier GPUI build.
 
 ## Use
 

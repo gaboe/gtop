@@ -2,23 +2,22 @@
     dylint_lib = "gmac_lints",
     allow(large_file, reason = "split pending; tracked by the 800-line cap")
 )]
-mod analysis;
 mod column_widths;
 mod details;
 mod disk;
-mod disk_scan;
 #[cfg(test)]
 mod draw_benchmark;
 mod glow;
-mod history;
-mod model;
-mod now_json;
-mod palette;
 mod process_table;
 mod rack;
 #[cfg(test)]
-mod test_data;
+use gtop_model::test_data;
 mod theme;
+use gtop_model::refresh::{
+    clamp_moment_row, refresh_stopped, should_sample, take_forced_refresh, update_process_status,
+    HistoryRead, HistoryReadErrors, SESSION_RETENTION,
+};
+use gtop_model::{analysis, disk_scan, history, model, now_json, palette, perf};
 
 use details::Details;
 use futures::{channel::mpsc, FutureExt, StreamExt};
@@ -28,7 +27,6 @@ use gpui_component::{
     input::{InputEvent, InputState},
     Root,
 };
-use gtop::perf;
 use gtop_core::{AppState, Snapshot};
 use model::{ProcessKey, Search};
 use process_table::Processes;
@@ -41,36 +39,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-const SESSION_RETENTION: Duration = Duration::from_secs(10 * 60);
-
 fn after_retention(cx: &App, expire: impl FnOnce(&mut App) + 'static) -> Task<()> {
     let timer = cx.background_executor().timer(SESSION_RETENTION);
     cx.spawn(async move |cx| {
         timer.await;
         cx.update(expire);
     })
-}
-
-fn refresh_stopped(events: &mut mpsc::Receiver<()>) -> bool {
-    loop {
-        match events.try_recv() {
-            Ok(()) => {}
-            Err(mpsc::TryRecvError::Empty) => return false,
-            Err(mpsc::TryRecvError::Closed) => return true,
-        }
-    }
-}
-
-fn should_sample(paused: bool, forced: bool) -> bool {
-    !paused || forced
-}
-
-fn take_forced_refresh(forced: &AtomicBool) -> bool {
-    forced.swap(false, Ordering::AcqRel)
-}
-
-fn clamp_moment_row(selected: usize, row_count: usize) -> usize {
-    selected.min(row_count.saturating_sub(1))
 }
 
 #[derive(Clone, Copy, Default)]
@@ -86,34 +60,6 @@ impl DrawMetrics {
         }
         if self.mean_ms.is_some() {
             self.fps = Some(draw_count as f64 / elapsed_seconds);
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
-enum HistoryRead {
-    Moment,
-    Process,
-}
-
-#[derive(Default)]
-struct HistoryReadErrors([Option<String>; 2]);
-
-impl HistoryReadErrors {
-    fn update(&mut self, status: &mut String, read: HistoryRead, error: Option<String>) {
-        let owns_status = self.0.iter().flatten().any(|message| message == status);
-        let message = error.map(|error| format!("History could not be read: {error}"));
-        self.0[read as usize] = message.clone();
-        if let Some(message) = message {
-            *status = message;
-        } else if owns_status {
-            *status = self
-                .0
-                .iter()
-                .flatten()
-                .next()
-                .cloned()
-                .unwrap_or_else(|| "Select a process for details".into());
         }
     }
 }
@@ -152,7 +98,7 @@ struct Monitor {
     table: Entity<Processes>,
     search: Entity<InputState>,
     details: Option<Details>,
-    panel_resize: details::PanelResize,
+    panel_resize: gtop_model::details_width::PanelResize,
     disk: Option<disk::Disk>,
     memory_expanded: bool,
     paused: bool,
@@ -164,7 +110,7 @@ struct Monitor {
     view: Option<usize>,
     history_selected: Option<String>,
     history_scroll: UniformListScrollHandle,
-    history_columns: column_widths::TableState,
+    history_columns: gtop_model::column_widths::TableState,
     history_sort: history::HistorySort,
     metric: history::Metric,
     settings: palette::Settings,
@@ -800,7 +746,7 @@ impl Monitor {
             table,
             search,
             details: None,
-            panel_resize: details::PanelResize::default(),
+            panel_resize: gtop_model::details_width::PanelResize::default(),
             disk: None,
             memory_expanded: false,
             paused: false,
@@ -812,7 +758,7 @@ impl Monitor {
             view: None,
             history_selected: None,
             history_scroll: UniformListScrollHandle::new(),
-            history_columns: column_widths::TableState::default(),
+            history_columns: gtop_model::column_widths::TableState::default(),
             history_sort: history::HistorySort::default(),
             metric: history::Metric::Cpu,
             settings,
@@ -965,6 +911,9 @@ impl Render for Monitor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(test)]
         draw_benchmark::record_render();
+        if let Some(disk) = self.disk.as_mut() {
+            disk.apply_scrolls();
+        }
         self.rack(window, cx)
     }
 }
@@ -1072,6 +1021,14 @@ fn main() {
                     ..Default::default()
                 },
                 move |window, cx| {
+                    if gtop_core::perf_enabled() {
+                        let content = window.viewport_size();
+                        eprintln!(
+                            "perf window content={:.0}x{:.0}",
+                            f32::from(content.width),
+                            f32::from(content.height)
+                        );
+                    }
                     let visible_quit = pending_quit.clone();
                     window
                         .observe_window_visibility(move |visibility, _, _| {
@@ -1215,61 +1172,6 @@ mod wake_tests {
     }
 
     #[test]
-    fn closed_wake_channel_stops_before_another_refresh() {
-        let (mut sender, mut receiver) = futures::channel::mpsc::channel(1);
-        assert!(!super::refresh_stopped(&mut receiver));
-        sender.try_send(()).unwrap();
-        sender.close_channel();
-        assert!(super::refresh_stopped(&mut receiver));
-    }
-
-    #[test]
-    fn recovered_history_read_clears_its_warning() {
-        for read in [super::HistoryRead::Moment, super::HistoryRead::Process] {
-            let mut errors = super::HistoryReadErrors::default();
-            let mut status = "Select a process for details".into();
-            errors.update(&mut status, read, Some("database busy".into()));
-            assert_eq!(status, "History could not be read: database busy");
-            errors.update(&mut status, read, None);
-            assert_eq!(status, "Select a process for details");
-        }
-    }
-
-    #[test]
-    fn recovered_history_read_preserves_other_read_failure() {
-        let mut errors = super::HistoryReadErrors::default();
-        let mut status = String::new();
-        errors.update(
-            &mut status,
-            super::HistoryRead::Moment,
-            Some("moment busy".into()),
-        );
-        errors.update(
-            &mut status,
-            super::HistoryRead::Process,
-            Some("process busy".into()),
-        );
-        errors.update(&mut status, super::HistoryRead::Process, None);
-        assert_eq!(status, "History could not be read: moment busy");
-        errors.update(&mut status, super::HistoryRead::Moment, None);
-        assert_eq!(status, "Select a process for details");
-    }
-
-    #[test]
-    fn recovered_history_read_preserves_unrelated_status() {
-        let mut errors = super::HistoryReadErrors::default();
-        let mut status = String::new();
-        errors.update(
-            &mut status,
-            super::HistoryRead::Moment,
-            Some("database busy".into()),
-        );
-        status = "Settings could not be saved: disk full".into();
-        errors.update(&mut status, super::HistoryRead::Moment, None);
-        assert_eq!(status, "Settings could not be saved: disk full");
-    }
-
-    #[test]
     fn draw_metrics_are_unavailable_until_the_first_completed_draw() {
         let mut metrics = DrawMetrics::default();
         metrics.record(0, 1., None);
@@ -1283,67 +1185,5 @@ mod wake_tests {
         metrics.record(0, 1., None);
         assert_eq!(metrics.mean_ms, Some(6.64));
         assert_eq!(metrics.fps, Some(0.));
-    }
-
-    #[test]
-    fn moment_row_selection_stays_within_replacement_ranking() {
-        assert_eq!(super::clamp_moment_row(7, 1), 0);
-        assert_eq!(super::clamp_moment_row(7, 8), 7);
-        assert_eq!(super::clamp_moment_row(7, 0), 0);
-    }
-
-    #[test]
-    fn repeated_controls_coalesce_and_can_be_drained() {
-        let (mut send, mut receive) = futures::channel::mpsc::channel(1);
-        let mut sent = 0;
-        for _ in 0..100 {
-            if send.try_send(()).is_ok() {
-                sent += 1;
-            }
-        }
-        assert!(sent <= 2);
-        let mut drained = 0;
-        while receive.try_recv().is_ok() {
-            drained += 1;
-        }
-        assert_eq!(sent, drained);
-        assert!(send.try_send(()).is_ok());
-    }
-}
-
-fn update_process_status(status: &mut String, data: &gtop_core::ProcessData) {
-    match data {
-        gtop_core::ProcessData::Stale { since, reason } => {
-            *status = format!(
-                "Process data stale for {}s: {reason}",
-                since.elapsed().as_secs()
-            );
-        }
-        gtop_core::ProcessData::Fresh => {
-            if status.starts_with("Reading")
-                || status.starts_with("Refresh failed")
-                || status.starts_with("Process data stale")
-            {
-                *status = "Select a process for details".into();
-            }
-        }
-    }
-}
-
-#[cfg(test)]
-mod process_status_tests {
-    #[test]
-    fn stale_status_shows_reason_and_age_then_clears_on_fresh_data() {
-        let mut status = "Reading system information".to_string();
-        super::update_process_status(
-            &mut status,
-            &gtop_core::ProcessData::Stale {
-                since: std::time::Instant::now() - std::time::Duration::from_secs(7),
-                reason: "enumeration failed".into(),
-            },
-        );
-        assert_eq!(status, "Process data stale for 7s: enumeration failed");
-        super::update_process_status(&mut status, &gtop_core::ProcessData::Fresh);
-        assert_eq!(status, "Select a process for details");
     }
 }

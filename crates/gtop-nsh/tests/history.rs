@@ -1,0 +1,482 @@
+//! The history view proved headless: a store seeded through gtop_model's recorder,
+//! the app mounted on the fixture source. LIVE shows its placeholder; a span shows
+//! the metric tabs, the moment panel and the history grid; a tab changes the mark;
+//! a sort by the title reorders the rows.
+//!
+//! What no headless run shows: how the tape looks, a press on a tape column (no
+//! pointer position in the harness here), and a drag of a column's edge. Those are
+//! the windowed measurement's step.
+
+use std::{
+    path::Path,
+    sync::{Arc, Mutex, MutexGuard},
+    time::{Duration, Instant},
+};
+
+use gtop_model::{format, history::History, test_data};
+use gtop_nsh::{AppConfig, Probe, Source, refresh::DEFAULT_INTERVAL};
+use nsh_core::{Bounds, Point, Points, Size, prelude::*};
+use nsh_engine::EngineConfig;
+use nsh_testing::{Headless, windowed_root};
+
+/// The config the next \`Shell\` mounts; one test at a time owns it.
+static CONFIG: Mutex<Option<AppConfig>> = Mutex::new(None);
+static ONE_APP: Mutex<()> = Mutex::new(());
+
+#[component]
+fn Shell() -> impl IntoElement {
+    let config = CONFIG.lock().unwrap().clone().expect("a config to mount");
+    gtop_nsh::screen(config)
+}
+
+fn launch(support_dir: &Path) -> (Headless, Arc<Probe>, MutexGuard<'static, ()>) {
+    let config = AppConfig {
+        source: Source::Fixture {
+            snapshot: test_data::snapshot,
+        },
+        support_dir: support_dir.to_path_buf(),
+        interval: DEFAULT_INTERVAL,
+        probe: Default::default(),
+    };
+    let probe = config.probe.clone();
+    let guard = ONE_APP.lock().unwrap_or_else(|e| e.into_inner());
+    *CONFIG.lock().unwrap() = Some(config);
+    let engine = EngineConfig {
+        viewport: Size::new(px(1480.0), px(930.0)),
+        ..EngineConfig::new(windowed_root::<Shell>())
+    };
+    let mut app = Headless::start(engine).unwrap();
+    app.first_render().unwrap();
+    (app, probe, guard)
+}
+
+/// Writes ten minutes of test snapshots into the history store of \`dir\`, the
+/// way the app records them: a sample every 3 seconds, then saved.
+fn seed(dir: &Path) {
+    let now = format::now() as u64;
+    let snapshot = test_data::snapshot();
+    let mut history =
+        History::open(&dir.join("history.sqlite"), &dir.join("history.json"), now).unwrap();
+    let start = now as f64 - 600.0;
+    for sample in 0..200 {
+        history
+            .record(&snapshot, start + sample as f64 * 3.0, 3.0)
+            .unwrap();
+    }
+    history.persist(now).unwrap();
+}
+
+/// Lets the app run in real time until \`done\` holds or 30 seconds pass.
+fn run_until(app: &mut Headless, what: &str, done: impl Fn(&Headless) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !done(app) {
+        assert!(Instant::now() < deadline, "{what} never happened");
+        app.wait(Duration::from_millis(50)).unwrap();
+    }
+}
+
+fn has_text(app: &Headless, text: &str) -> bool {
+    app.screen().texts().contains(&text)
+}
+
+/// The position of each name in the texts, in screen order.
+fn order_of(app: &Headless, names: &[&str]) -> Vec<usize> {
+    let texts = app.screen().texts();
+    names
+        .iter()
+        .map(|name| {
+            texts
+                .iter()
+                .position(|shown| *shown == *name)
+                .unwrap_or_else(|| panic!("{name} is not on screen: {texts:?}"))
+        })
+        .collect()
+}
+
+fn tracked(text: &str) -> String {
+    format::tracked(text)
+}
+
+#[test]
+fn live_shows_no_history_until_a_span_is_chosen() {
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path());
+    let (mut app, _probe, _one) = launch(dir.path());
+    assert!(
+        app.screen()
+            .accessibility(Some("role:grid"))
+            .unwrap()
+            .is_none(),
+        "LIVE shows the placeholder, not the history grid"
+    );
+    app.press(&format!("text:{}", tracked("1 H"))).unwrap();
+    run_until(&mut app, "the history grid", |app| {
+        app.screen()
+            .accessibility(Some("role:grid"))
+            .unwrap()
+            .is_some()
+    });
+    app.press(&format!("text:{}", tracked("LIVE"))).unwrap();
+    run_until(&mut app, "the grid leaves with LIVE", |app| {
+        app.screen()
+            .accessibility(Some("role:grid"))
+            .unwrap()
+            .is_none()
+    });
+}
+
+#[test]
+fn a_span_lists_the_recorded_processes_and_their_moment() {
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path());
+    let (mut app, _probe, _one) = launch(dir.path());
+    app.press(&format!("text:{}", tracked("8 H"))).unwrap();
+    run_until(&mut app, "the recorded rustc row", |app| {
+        has_text(app, "rustc")
+    });
+    for name in ["cargo", "quiet"] {
+        assert!(has_text(&app, name), "{name} is in the table");
+    }
+    run_until(&mut app, "the moment panel", |app| {
+        has_text(app, &tracked("RECORDED"))
+            || app
+                .screen()
+                .texts()
+                .iter()
+                .any(|shown| shown.contains(&tracked("RECORDED")))
+    });
+}
+
+#[test]
+fn a_metric_tab_marks_the_metric_it_shows() {
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path());
+    let (mut app, _probe, _one) = launch(dir.path());
+    app.press(&format!("text:{}", tracked("1 H"))).unwrap();
+    app.wait_for(&format!("text:{}", tracked("■ CPU"))).unwrap();
+    app.press(&format!("text:{}", tracked("□ MEMORY"))).unwrap();
+    app.wait_for(&format!("text:{}", tracked("■ MEMORY")))
+        .unwrap();
+    app.wait_for(&format!("text:{}", tracked("□ CPU"))).unwrap();
+}
+
+#[test]
+fn a_sort_by_the_process_title_orders_the_rows_by_name() {
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path());
+    let (mut app, _probe, _one) = launch(dir.path());
+    app.press(&format!("text:{}", tracked("1 H"))).unwrap();
+    app.wait_for("text:rustc").unwrap();
+    // The default sort is core time, largest first: rustc (the two processes)
+    // before cargo and quiet.
+    let by_core = order_of(&app, &["rustc", "cargo", "quiet"]);
+    assert!(
+        by_core[0] < by_core[1] && by_core[1] < by_core[2],
+        "{by_core:?}"
+    );
+    app.press("text:PROCESS").unwrap();
+    app.press_key("enter").unwrap();
+    run_until(&mut app, "the name sort", |app| {
+        let order = order_of(app, &["cargo", "quiet", "rustc"]);
+        order[0] < order[1] && order[1] < order[2]
+    });
+}
+
+/// A point in the view the press targets, in points from its top left corner.
+fn at(x: f32, y: f32) -> Point<Points> {
+    Point::new(px(x), px(y))
+}
+
+/// The layout box of the view with `id`.
+fn frame(app: &Headless, id: &str) -> Bounds<Points> {
+    app.screen()
+        .layout(&format!("id:{id}"))
+        .unwrap()
+        .unwrap_or_else(|| panic!("{id} is not on screen"))
+        .bounds
+}
+
+/// The texts on screen with the tracking spaces removed.
+fn plain(app: &Headless) -> Vec<String> {
+    app.screen()
+        .texts()
+        .iter()
+        .map(|shown| shown.replace('\u{200a}', ""))
+        .collect()
+}
+
+#[test]
+fn the_live_strip_is_the_last_hour_with_a_54_point_tape() {
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path());
+    let (mut app, _probe, _one) = launch(dir.path());
+    run_until(&mut app, "the LAST HOUR strip", |app| {
+        has_text(app, &tracked("LAST HOUR"))
+    });
+    assert!(
+        has_text(&app, &tracked("V SWITCHES · 1 OPENS THE FULL HOUR")),
+        "the strip names its switch: {:?}",
+        app.screen().texts()
+    );
+    run_until(&mut app, "the strip's tape", |app| {
+        app.screen().layout("id:live-tape").ok().flatten().is_some()
+    });
+    assert_eq!(frame(&app, "live-tape").size.height.0, 54.0);
+}
+
+#[test]
+fn a_press_on_the_live_tape_picks_a_moment_and_full_hour_opens_the_span() {
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path());
+    let (mut app, _probe, _one) = launch(dir.path());
+    run_until(&mut app, "the live tape", |app| {
+        app.screen().layout("id:live-tape").ok().flatten().is_some()
+    });
+    app.press_at("id:live-tape", at(20.0, 20.0)).unwrap();
+    app.wait_for(&format!("text:{}", tracked("Full hour · 1")))
+        .unwrap();
+    app.press("id:moment-full-hour").unwrap();
+    app.wait_for(&format!(
+        "text:{}",
+        tracked("CPU · LAST 1 H · ONE COLUMN PER 1 MIN")
+    ))
+    .unwrap();
+    assert!(
+        app.screen()
+            .layout("id:history-tape")
+            .ok()
+            .flatten()
+            .is_some()
+    );
+}
+
+#[test]
+fn a_span_heads_its_tape_with_the_recorded_minutes_and_five_times() {
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path());
+    let (mut app, _probe, _one) = launch(dir.path());
+    app.press(&format!("text:{}", tracked("1 H"))).unwrap();
+    app.wait_for(&format!(
+        "text:{}",
+        tracked("CPU · LAST 1 H · ONE COLUMN PER 1 MIN")
+    ))
+    .unwrap();
+    run_until(&mut app, "the RECORDED line with minutes", |app| {
+        plain(app).iter().any(|shown| {
+            shown.starts_with("RECORDED ")
+                && !shown.starts_with("RECORDED 0 ")
+                && shown.ends_with(" OF 60 MIN")
+        })
+    });
+    let recorded = plain(&app)
+        .into_iter()
+        .find(|shown| shown.starts_with("RECORDED "))
+        .unwrap();
+    let covered: usize = recorded
+        .trim_start_matches("RECORDED ")
+        .split(' ')
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(covered > 0, "{recorded}");
+    run_until(&mut app, "the five time labels", |app| {
+        plain(app).iter().filter(|shown| is_clock(shown)).count() >= 5
+    });
+    let clocks: Vec<String> = plain(&app)
+        .into_iter()
+        .filter(|shown| is_clock(shown))
+        .take(5)
+        .collect();
+    assert!(
+        clocks.windows(2).all(|pair| pair[0] <= pair[1]) && clocks[0] < clocks[4],
+        "the labels run forward in time: {clocks:?}"
+    );
+}
+
+fn is_clock(shown: &str) -> bool {
+    shown.len() == 5
+        && shown.as_bytes()[2] == b':'
+        && shown.bytes().filter(|b| b.is_ascii_digit()).count() == 4
+}
+
+#[test]
+fn the_search_bar_sits_in_the_nav_row_beside_the_span_tabs() {
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path());
+    let (mut app, _probe, _one) = launch(dir.path());
+    run_until(&mut app, "the search bar", |app| {
+        app.screen()
+            .layout("id:search-bar")
+            .ok()
+            .flatten()
+            .is_some()
+    });
+    let spans = frame(&app, "view-24h");
+    let bar = frame(&app, "search-bar");
+    let (top, bottom) = (spans.origin.y.0, spans.origin.y.0 + spans.size.height.0);
+    assert!(
+        bar.origin.y.0 < bottom && top < bar.origin.y.0 + bar.size.height.0,
+        "the search bar and the 24 H tab share a row: bar {bar:?}, tab {spans:?}"
+    );
+    assert!(
+        bar.origin.x.0 > spans.origin.x.0 + spans.size.width.0,
+        "the search bar sits to the right of the tabs"
+    );
+}
+
+/// The name of the history row that is selected, if one is: the rows are the
+/// grid's children, or the children of one of them.
+fn selected_rows(app: &Headless) -> Vec<String> {
+    let grid = app
+        .screen()
+        .accessibility(Some("role:grid"))
+        .unwrap()
+        .expect("the history grid");
+    grid.children
+        .iter()
+        .flat_map(|child| std::iter::once(child).chain(child.children.iter()))
+        .filter(|node| node.selected)
+        .map(|node| node.name.clone())
+        .collect()
+}
+
+#[test]
+fn a_third_press_on_the_sorted_column_turns_its_order_as_gpui_does() {
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path());
+    let (mut app, _probe, _one) = launch(dir.path());
+    app.press(&format!("text:{}", tracked("1 H"))).unwrap();
+    app.wait_for("text:rustc").unwrap();
+    let ascending = |app: &Headless| {
+        let order = order_of(app, &["quiet", "cargo", "rustc"]);
+        order[0] < order[1] && order[1] < order[2]
+    };
+    let descending = |app: &Headless| {
+        let order = order_of(app, &["rustc", "cargo", "quiet"]);
+        order[0] < order[1] && order[1] < order[2]
+    };
+    // The default is core time, largest first. Each press on the column is a
+    // GPUI click: it turns the direction, and a third press turns it back.
+    assert!(descending(&app), "the default order");
+    // A press on a title focuses it; Enter sorts by it, as in the process table.
+    for (what, done) in [
+        (
+            "the ascending core time order",
+            ascending as fn(&Headless) -> bool,
+        ),
+        ("the descending core time order", descending),
+        ("the third press turns the order again", ascending),
+    ] {
+        app.press("text:CORE TIME").unwrap();
+        app.press_key("enter").unwrap();
+        run_until(&mut app, what, done);
+    }
+}
+
+#[test]
+fn the_first_row_is_selected_until_a_press_picks_another() {
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path());
+    let (mut app, _probe, _one) = launch(dir.path());
+    app.press(&format!("text:{}", tracked("1 H"))).unwrap();
+    app.wait_for("text:rustc").unwrap();
+    // No row is picked yet, so the first row of the order is selected, as GPUI's.
+    run_until(&mut app, "the first row selected", |app| {
+        selected_rows(app).len() == 1
+    });
+    assert!(
+        selected_rows(&app)[0].starts_with("rustc"),
+        "{:?}",
+        selected_rows(&app)
+    );
+    app.press("id:history-table >> text:cargo").unwrap();
+    run_until(&mut app, "the pressed row selected", |app| {
+        selected_rows(app)
+            .first()
+            .is_some_and(|name| name.starts_with("cargo"))
+    });
+    assert_eq!(selected_rows(&app).len(), 1);
+}
+
+#[test]
+fn a_header_sort_keeps_the_row_that_was_first_before_it_selected() {
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path());
+    let (mut app, _probe, _one) = launch(dir.path());
+    app.press(&format!("text:{}", tracked("1 H"))).unwrap();
+    app.wait_for("text:rustc").unwrap();
+    // No row is picked yet, so the first row of the default order, rustc, shows selected.
+    run_until(&mut app, "the first row selected", |app| {
+        selected_rows(app).len() == 1
+    });
+    assert!(selected_rows(&app)[0].starts_with("rustc"));
+    // Enter sorts by core time, which turns the order to quiet, cargo, rustc. As GPUI's
+    // header click, the row that was first before the sort stays selected.
+    app.press("text:CORE TIME").unwrap();
+    app.press_key("enter").unwrap();
+    run_until(&mut app, "the ascending core time order", |app| {
+        let order = order_of(app, &["quiet", "cargo", "rustc"]);
+        order[0] < order[1] && order[1] < order[2]
+    });
+    assert_eq!(selected_rows(&app).len(), 1);
+    assert!(
+        selected_rows(&app)[0].starts_with("rustc"),
+        "{:?}",
+        selected_rows(&app)
+    );
+}
+
+/// The WCAG contrast ratio of two `0xRRGGBB` colors.
+fn contrast(a: u32, b: u32) -> f64 {
+    let luminance = |c: u32| {
+        let channel = |shift: u32| {
+            let v = ((c >> shift) & 0xff) as f64 / 255.0;
+            if v <= 0.03928 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+    };
+    let (la, lb) = (luminance(a), luminance(b));
+    (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+}
+
+#[test]
+fn history_cells_are_readable_on_the_table_ground_and_stay_on_one_line() {
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path());
+    let (mut app, _probe, _one) = launch(dir.path());
+    app.press(&format!("text:{}", tracked("1 H"))).unwrap();
+    app.wait_for("text:rustc").unwrap();
+    let style = app.screen().span_style("text:rustc >> nth=0").unwrap();
+    let ink = style.color.0 >> 8;
+    // The colour is one of the palette's own: find the palette it comes from and
+    // check it against that palette's table ground, not the ground itself.
+    let palette = gtop_model::palette::presets()
+        .into_iter()
+        .map(|p| p.base.tokens())
+        .find(|t| t.base.led == ink || t.ink_row == ink)
+        .expect("a palette with this cell color");
+    assert_ne!(ink, palette.table, "the cell text is the ground color");
+    assert!(
+        contrast(ink, palette.table) >= 3.0,
+        "contrast {} of {ink:06x} on {:06x}",
+        contrast(ink, palette.table),
+        palette.table
+    );
+    // One line: a long name wraps otherwise. The row is 22 points high.
+    let cell = app
+        .screen()
+        .layout("text:rustc >> nth=0")
+        .unwrap()
+        .expect("the rustc cell")
+        .bounds;
+    assert!(
+        cell.size.height.0 <= 16.0,
+        "the cell is {} points high",
+        cell.size.height.0
+    );
+}

@@ -1,52 +1,21 @@
+use gtop_model::column_widths::{Column, Drag, TableState, Widths};
 use rust_gui_testing_gpui::{Probe, ProbeExt};
 
 use crate::{
-    column_widths::{self, Column, Drag, TableState, Widths},
+    column_widths,
     model::{logical_cpu_count, process_order, ProcessColumn, ProcessKey, Search},
     palette::{presets, Base, CpuScale},
     rack,
 };
 use gpui::{prelude::*, *};
 use gtop_core::{ProcessInfo, Snapshot};
+use gtop_model::process_rows::*;
 use std::rc::Rc;
-
-const TOP_ROWS: usize = 10;
-const BLINK_CPU: f32 = 400.;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum RowTier {
-    Priority,
-    Remaining,
-}
-
-fn row_tier(row: usize) -> RowTier {
-    if row < TOP_ROWS {
-        RowTier::Priority
-    } else {
-        RowTier::Remaining
-    }
-}
 
 pub struct SelectProcess(pub ProcessKey);
 pub struct WidthsChanged(pub Widths, pub bool);
 impl EventEmitter<WidthsChanged> for Processes {}
 
-impl From<ProcessColumn> for Column {
-    fn from(column: ProcessColumn) -> Self {
-        match column {
-            ProcessColumn::Lamp => Self::Lamp,
-            ProcessColumn::Name => Self::Name,
-            ProcessColumn::Pid => Self::Pid,
-            ProcessColumn::User => Self::User,
-            ProcessColumn::Cpu => Self::Cpu,
-            ProcessColumn::Memory => Self::Memory,
-            ProcessColumn::Age => Self::Age,
-            ProcessColumn::Gpu => Self::Gpu,
-            ProcessColumn::Ports => Self::Ports,
-            ProcessColumn::Command => Self::Command,
-        }
-    }
-}
 pub struct Processes {
     pub snapshot: Option<Rc<Snapshot>>,
     pub order: Vec<usize>,
@@ -89,7 +58,15 @@ impl Processes {
         self.order = self
             .snapshot
             .as_ref()
-            .map(|s| process_order(&s.processes, &self.search, self.column, self.descending))
+            .map(|s| {
+                process_order(
+                    &s.processes,
+                    &self.search,
+                    self.column,
+                    self.descending,
+                    gtop_model::palette::MemoryMetric::Resident,
+                )
+            })
             .unwrap_or_default();
     }
     pub fn process(&self, row: usize) -> Option<&ProcessInfo> {
@@ -178,7 +155,12 @@ impl Processes {
                         self.cpu_scale,
                     ),
                     crate::model::bytes(p.memory_usage),
-                    ProcessColumn::Ports.text(p, logical_cpus, self.cpu_scale)
+                    ProcessColumn::Ports.text(
+                        p,
+                        logical_cpus,
+                        self.cpu_scale,
+                        gtop_model::palette::MemoryMetric::Resident,
+                    )
                 ))
                 .h(px(height))
                 .flex()
@@ -243,11 +225,25 @@ impl Processes {
                         if (selected || priority && culprit)
                             && !(culprit && kind == ProcessColumn::Command)
                         {
-                            crate::glow::text(kind.text(p, logical_cpus, self.cpu_scale), false, t)
-                                .into_any_element()
+                            crate::glow::text(
+                                kind.text(
+                                    p,
+                                    logical_cpus,
+                                    self.cpu_scale,
+                                    gtop_model::palette::MemoryMetric::Resident,
+                                ),
+                                false,
+                                t,
+                            )
+                            .into_any_element()
                         } else {
-                            kind.text(p, logical_cpus, self.cpu_scale)
-                                .into_any_element()
+                            kind.text(
+                                p,
+                                logical_cpus,
+                                self.cpu_scale,
+                                gtop_model::palette::MemoryMetric::Resident,
+                            )
+                            .into_any_element()
                         },
                     )
                 }))
@@ -292,19 +288,23 @@ impl Render for Processes {
                     .text_size(px(10.))
                     .text_color(rgb(if selected { t.base.led } else { t.silk_dim }))
                     .cursor_pointer()
-                    .child(div().overflow_hidden().child(crate::rack::tracked(format!(
-                        "{}{}",
-                        kind.label().to_uppercase(),
-                        if selected {
-                            if self.descending {
-                                " ▼"
-                            } else {
-                                " ▲"
-                            }
-                        } else {
-                            ""
-                        }
-                    ))))
+                    .child(
+                        div()
+                            .overflow_hidden()
+                            .child(gtop_model::format::tracked(format!(
+                                "{}{}",
+                                kind.label().to_uppercase(),
+                                if selected {
+                                    if self.descending {
+                                        " ▼"
+                                    } else {
+                                        " ▲"
+                                    }
+                                } else {
+                                    ""
+                                }
+                            ))),
+                    )
                     .when(kind != ProcessColumn::Lamp, |d| {
                         d.child(column_widths::handle().on_mouse_down(
                             MouseButton::Left,
@@ -432,7 +432,7 @@ fn now_blink() -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{row_tier, Processes, RowTier, SelectProcess, TOP_ROWS};
+    use super::{Processes, SelectProcess};
     use crate::model::{ProcessColumn, ProcessKey, Search};
     use std::rc::Rc;
 
@@ -739,12 +739,5 @@ mod tests {
         p.sort(ProcessColumn::Pid, true);
         assert_ne!(rendered.0, ProcessKey::from(p.process(0).unwrap()));
         assert_eq!(rendered.0.pid, 1);
-    }
-
-    #[test]
-    fn classifies_the_current_order_top_ten() {
-        assert_eq!(row_tier(0), RowTier::Priority);
-        assert_eq!(row_tier(TOP_ROWS - 1), RowTier::Priority);
-        assert_eq!(row_tier(TOP_ROWS), RowTier::Remaining);
     }
 }

@@ -1,0 +1,724 @@
+//! The details panel run headless on the fixture source: the panel of a
+//! selected row, the copy buttons, the kill confirmation, the width (drag,
+//! double press, window cap), the exited marker, and one text selection across
+//! the four text sections (plan E10).
+//!
+//! What no headless run shows: how the panel looks and how AppKit wraps a long
+//! unbroken path in it (the approximate text engine wraps by character). The
+//! window is the user's check.
+
+use std::{
+    path::Path,
+    sync::{
+        Arc, Mutex, MutexGuard,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
+};
+
+use gtop_core::Snapshot;
+use gtop_model::{
+    details_width::{DETAIL_WIDTH_DEFAULT, DETAIL_WIDTH_MAX, DetailWidth},
+    format::tracked,
+    model::ProcessKey,
+    palette::{Settings, presets},
+    test_data,
+};
+use gtop_nsh::{
+    AppConfig, AppModel, Probe, Source,
+    details::{
+        BAR_COUNT, Column, Details, FIXTURE_ENVIRONMENT, ProcessControl, bar_height,
+        columns_painter, cpu_bars_painter, cpu_columns, disk_columns, fixture_kills, trace_bars,
+    },
+};
+use nsh_core::{
+    Point, Points, Size,
+    canvas::{CanvasOp, PathOp},
+    element::Root,
+    platform::{Idiom, Os},
+    prelude::*,
+};
+use nsh_engine::EngineConfig;
+use nsh_testing::{DragOptions, Headless, Screen, windowed_root};
+
+const WORKER: u32 = 10;
+const EXECUTABLE: &str = "/opt/tools/very/long/dir/bin/worker";
+
+fn worker() -> gtop_core::ProcessInfo {
+    let name = if WORKER_RENAMED.load(Ordering::SeqCst) {
+        "worker-renamed"
+    } else {
+        "worker"
+    };
+    let mut process = test_data::process(WORKER, name, 120.0);
+    process.executable = EXECUTABLE.into();
+    process.argv = vec![
+        EXECUTABLE.into(),
+        "--jobs".into(),
+        "4".into(),
+        "two words".into(),
+    ];
+    process.command = "worker-wrapper --jobs 4 'two words' --extra".into();
+    process.ports = vec![8080, 9090];
+    process.memory_usage = 2_000_000_000;
+    process.disk_usage = (3_000_000, 6_000_000);
+    process.run_time = 3_700;
+    process
+}
+
+fn key() -> ProcessKey {
+    ProcessKey::from(&worker())
+}
+
+/// Set to take the worker out of the next samples.
+static WORKER_GONE: AtomicBool = AtomicBool::new(false);
+/// Set to give the worker a new name in the next samples.
+static WORKER_RENAMED: AtomicBool = AtomicBool::new(false);
+
+fn snapshot() -> Snapshot {
+    let mut snapshot = test_data::snapshot();
+    let processes = Arc::make_mut(&mut snapshot.processes);
+    if !WORKER_GONE.load(Ordering::SeqCst) {
+        processes.push(worker());
+    }
+    snapshot
+}
+
+static CONFIG: Mutex<Option<AppConfig>> = Mutex::new(None);
+static ONE_APP: Mutex<()> = Mutex::new(());
+/// What the panel harness publishes.
+static STATUS: Mutex<String> = Mutex::new(String::new());
+static SELECTION: Mutex<String> = Mutex::new(String::new());
+
+#[component]
+fn Shell() -> impl IntoElement {
+    let config = CONFIG.lock().unwrap().clone().expect("a config to mount");
+    gtop_nsh::screen(config)
+}
+
+/// The panel alone, with a model of its own and the worker already selected.
+#[component]
+fn Panel() -> impl IntoElement {
+    let config = CONFIG.lock().unwrap().clone().expect("a config to mount");
+    let (model, _wake, _settings) = AppModel::new(&config);
+    model.snapshot.set(Some(Arc::new(snapshot())));
+    model.selected.set(Some(key()));
+    let panel = Details::new(&model, ProcessControl::for_source(config.source));
+    let (status, selection) = (model.status, panel.selection);
+    effect(move || *STATUS.lock().unwrap() = status.get());
+    effect(move || *SELECTION.lock().unwrap() = selection.get());
+    view()
+        .w(px(1480.0))
+        .h(px(900.0))
+        .flex_row()
+        .justify_end()
+        .child(panel.view())
+}
+
+fn config(dir: &Path, interval: Duration) -> AppConfig {
+    AppConfig {
+        source: Source::Fixture { snapshot },
+        support_dir: dir.to_path_buf(),
+        interval,
+        probe: Default::default(),
+    }
+}
+
+fn start(
+    config: AppConfig,
+    root: Root,
+    viewport: Size<Points>,
+) -> (Headless, Arc<Probe>, MutexGuard<'static, ()>) {
+    let probe = config.probe.clone();
+    let guard = ONE_APP.lock().unwrap_or_else(|e| e.into_inner());
+    WORKER_GONE.store(false, Ordering::SeqCst);
+    fixture_kills().lock().unwrap().clear();
+    STATUS.lock().unwrap().clear();
+    SELECTION.lock().unwrap().clear();
+    *CONFIG.lock().unwrap() = Some(config);
+    let mut engine = EngineConfig {
+        viewport,
+        ..EngineConfig::new(root)
+    };
+    // The AppKit backend's own idiom: a mouse drag selects text.
+    engine.environment.os = Os::MacOs;
+    engine.environment.idiom = Idiom::Desktop;
+    let mut app = Headless::start(engine).unwrap();
+    app.first_render().unwrap();
+    (app, probe, guard)
+}
+
+/// The whole app, 1480 by 930, sampling every `interval`.
+fn launch(dir: &Path, interval: Duration) -> (Headless, Arc<Probe>, MutexGuard<'static, ()>) {
+    launch_in(dir, interval, Size::new(px(1480.0), px(930.0)))
+}
+
+fn launch_in(
+    dir: &Path,
+    interval: Duration,
+    viewport: Size<Points>,
+) -> (Headless, Arc<Probe>, MutexGuard<'static, ()>) {
+    let (mut app, probe, guard) = start(config(dir, interval), windowed_root::<Shell>(), viewport);
+    run_until(&mut app, "the first sample", |_| ticks(&probe) >= 1);
+    app.wait(Duration::from_millis(200)).unwrap();
+    (app, probe, guard)
+}
+
+fn launch_panel(dir: &Path) -> (Headless, MutexGuard<'static, ()>) {
+    let (mut app, _probe, guard) = start(
+        config(dir, Duration::from_secs(60)),
+        windowed_root::<Panel>(),
+        Size::new(px(1480.0), px(900.0)),
+    );
+    app.wait(Duration::from_millis(300)).unwrap();
+    (app, guard)
+}
+
+fn ticks(probe: &Probe) -> u64 {
+    probe.ticks.load(Ordering::Acquire)
+}
+
+fn run_until(app: &mut Headless, what: &str, done: impl Fn(&Headless) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !done(app) {
+        assert!(Instant::now() < deadline, "{what} never happened");
+        app.wait(Duration::from_millis(50)).unwrap();
+    }
+}
+
+fn shows(screen: &Screen, needle: &str) -> bool {
+    screen.texts().iter().any(|text| text.contains(needle))
+}
+
+fn select_worker(app: &mut Headless) {
+    app.press(&format!("label:/^worker PID {WORKER} /"))
+        .unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+}
+
+fn width(screen: &Screen, id: &str) -> f32 {
+    screen
+        .layout(&format!("id:{id}"))
+        .unwrap()
+        .unwrap_or_else(|| panic!("no view {id}"))
+        .bounds
+        .size
+        .width
+        .0
+}
+
+fn clipboard(app: &Headless) -> String {
+    app.screen().clipboard().unwrap_or_default().to_owned()
+}
+
+#[test]
+fn a_selected_row_opens_the_panel_with_its_name_pid_and_readouts() {
+    let home = tempfile::tempdir().unwrap();
+    let (mut app, _probe, _guard) = launch(&home.path().join("gtop-nsh"), Duration::from_secs(60));
+    assert!(
+        !shows(app.screen(), "CLICK ANOTHER ROW TO SWITCH"),
+        "no panel before a row is selected"
+    );
+    select_worker(&mut app);
+    let screen = app.screen();
+    assert!(shows(screen, "WORKER"), "the name in upper case");
+    assert!(shows(screen, &format!("PID {WORKER} · test")));
+    assert!(shows(screen, "CLICK ANOTHER ROW TO SWITCH"));
+    for section in [
+        "CPU · LAST 90 S",
+        "MEMORY",
+        "GPU",
+        "DISK READ",
+        "DISK WRITE",
+    ] {
+        assert!(shows(screen, &tracked(section)), "{section}");
+    }
+    assert!(shows(screen, &tracked("ARGUMENTS · 3")));
+    assert_eq!(
+        screen.count("id:command-scroll").unwrap(),
+        1,
+        "the command differs from the argv"
+    );
+    assert!(shows(screen, "8080 9090"), "ports");
+    assert!(shows(screen, "1h 1m"), "run time");
+    assert!(shows(screen, "--jobs"));
+    assert!(shows(screen, "two words"));
+    assert_eq!(width(screen, "details"), DETAIL_WIDTH_DEFAULT);
+
+    // Another row replaces the panel; the identity changes with it.
+    app.press("label:/^cargo PID 3 /").unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    let screen = app.screen();
+    assert!(shows(screen, "PID 3 · test"));
+    assert!(shows(screen, "CARGO"));
+    assert_eq!(
+        screen.count("id:command-scroll").unwrap(),
+        0,
+        "a command equal to the executable and argv is not shown twice"
+    );
+    assert!(shows(screen, &tracked("ARGUMENTS · 0")));
+
+    // Close empties the side slot.
+    app.press("id:close-details").unwrap();
+    app.wait(Duration::from_millis(200)).unwrap();
+    assert!(!shows(app.screen(), "CLICK ANOTHER ROW TO SWITCH"));
+}
+
+#[test]
+fn the_analysis_names_the_process_and_says_when_the_history_has_none() {
+    let home = tempfile::tempdir().unwrap();
+    let (mut app, _probe, _guard) = launch(&home.path().join("gtop-nsh"), Duration::from_secs(60));
+    select_worker(&mut app);
+    run_until(&mut app, "the analysis", |app| {
+        shows(app.screen(), &tracked("WHAT IT IS"))
+    });
+    assert!(shows(app.screen(), &tracked("HISTORY · 24 H")));
+}
+
+#[test]
+fn each_copy_button_puts_its_section_on_the_clipboard() {
+    let home = tempfile::tempdir().unwrap();
+    let (mut app, _probe, _guard) = launch(&home.path().join("gtop-nsh"), Duration::from_secs(60));
+    select_worker(&mut app);
+    app.press("id:copy-executable").unwrap();
+    assert_eq!(clipboard(&app), EXECUTABLE);
+    app.press("id:copy-arguments").unwrap();
+    assert_eq!(
+        clipboard(&app),
+        "--jobs 4 'two words'",
+        "shell-safe words, no argv 0"
+    );
+    app.press("id:copy-command").unwrap();
+    assert_eq!(clipboard(&app), worker().command);
+}
+
+#[test]
+fn a_renamed_process_shows_its_new_name_in_the_title() {
+    let home = tempfile::tempdir().unwrap();
+    let (mut app, probe, _guard) = launch(&home.path().join("gtop-nsh"), Duration::from_secs(1));
+    select_worker(&mut app);
+    assert!(shows(app.screen(), "WORKER"));
+    WORKER_RENAMED.store(true, Ordering::SeqCst);
+    let seen = ticks(&probe);
+    run_until(&mut app, "a sample with the new name", |_| {
+        ticks(&probe) > seen
+    });
+    app.wait(Duration::from_millis(300)).unwrap();
+    WORKER_RENAMED.store(false, Ordering::SeqCst);
+    assert!(
+        shows(app.screen(), "WORKER-RENAMED"),
+        "the title follows the process name"
+    );
+}
+
+#[test]
+fn the_two_analysis_wells_stand_on_each_other() {
+    let home = tempfile::tempdir().unwrap();
+    let (mut app, _probe, _guard) = launch(&home.path().join("gtop-nsh"), Duration::from_secs(60));
+    select_worker(&mut app);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !shows(app.screen(), &tracked("HISTORY · 24 H")) {
+        assert!(Instant::now() < deadline, "the analysis never showed");
+        app.wait(Duration::from_millis(100)).unwrap();
+    }
+    let screen = app.screen();
+    let bounds = |id: &str| {
+        screen
+            .layout(id)
+            .unwrap()
+            .unwrap_or_else(|| panic!("no view {id}"))
+            .bounds
+    };
+    let (identity, history) = (
+        bounds("id:analysis-identity"),
+        bounds("id:analysis-history"),
+    );
+    let gap = history.origin.y.0 - (identity.origin.y.0 + identity.size.height.0);
+    assert!(gap.abs() < 0.5, "no gap between the wells, got {gap}");
+}
+
+#[test]
+fn a_process_that_leaves_the_list_stays_with_an_exited_marker_and_disabled_buttons() {
+    let home = tempfile::tempdir().unwrap();
+    let (mut app, probe, _guard) = launch(&home.path().join("gtop-nsh"), Duration::from_secs(1));
+    select_worker(&mut app);
+    assert!(!shows(app.screen(), "EXITED"));
+    WORKER_GONE.store(true, Ordering::SeqCst);
+    let seen = ticks(&probe);
+    run_until(&mut app, "a sample without the worker", |_| {
+        ticks(&probe) > seen
+    });
+    app.wait(Duration::from_millis(300)).unwrap();
+    let screen = app.screen();
+    assert!(shows(screen, "EXITED · last seen"), "{:?}", screen.texts());
+    assert!(shows(screen, "WORKER"), "the panel keeps the last row");
+    assert!(
+        !screen.enabled("id:kill").unwrap(),
+        "no kill for a gone process"
+    );
+    assert!(!screen.enabled("id:toggle-environment").unwrap());
+    assert!(
+        app.press("id:kill").is_err(),
+        "a disabled button takes no press"
+    );
+    assert_eq!(
+        app.screen().count("id:kill-confirmation").unwrap(),
+        0,
+        "a disabled kill asks nothing"
+    );
+}
+
+#[test]
+fn kill_asks_first_and_only_confirm_sends_one_recorded_kill() {
+    let home = tempfile::tempdir().unwrap();
+    let (mut app, _probe, _guard) = launch(&home.path().join("gtop-nsh"), Duration::from_secs(60));
+    // A native alert would wait here for this test's answer: none must come.
+    app.answer_dialogs_myself();
+    select_worker(&mut app);
+
+    assert_eq!(app.screen().count("id:keys").unwrap(), 1, "the key hints");
+    assert_eq!(app.screen().count("id:kill-confirmation").unwrap(), 0);
+    app.press("id:kill").unwrap();
+    app.wait(Duration::from_millis(100)).unwrap();
+    assert!(app.pending_dialog().is_none(), "no native alert");
+    assert_eq!(
+        app.screen().count("id:kill-confirmation").unwrap(),
+        1,
+        "the strip asks"
+    );
+    assert_eq!(
+        app.screen().count("id:keys").unwrap(),
+        0,
+        "the strip takes the place of the key hints"
+    );
+    let asked = app.screen().texts();
+    assert!(
+        asked
+            .iter()
+            .any(|text| text.starts_with("Kill worker · PID 10 · started ") && text.ends_with('?')),
+        "{asked:?}"
+    );
+    app.press("id:cancel-kill").unwrap();
+    app.wait(Duration::from_millis(200)).unwrap();
+    assert!(
+        fixture_kills().lock().unwrap().is_empty(),
+        "Keep kills nothing"
+    );
+    assert_eq!(app.screen().count("id:kill-confirmation").unwrap(), 0);
+    assert_eq!(
+        app.screen().count("id:keys").unwrap(),
+        1,
+        "the hints return"
+    );
+
+    // The button asks again after Keep.
+    app.press("id:kill").unwrap();
+    app.wait(Duration::from_millis(100)).unwrap();
+    assert_eq!(app.screen().count("id:kill-confirmation").unwrap(), 1);
+    app.press("id:confirm-kill").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while fixture_kills().lock().unwrap().is_empty() {
+        assert!(
+            Instant::now() < deadline,
+            "no kill recorded: {:?}",
+            app.screen().texts()
+        );
+        app.wait(Duration::from_millis(50)).unwrap();
+    }
+    app.wait(Duration::from_millis(200)).unwrap();
+    assert_eq!(
+        *fixture_kills().lock().unwrap(),
+        vec![key()],
+        "one kill, of the worker"
+    );
+    assert!(
+        shows(
+            app.screen(),
+            "Kill signal sent to PID 10. Waiting for refresh."
+        ),
+        "{:?}",
+        app.screen().texts()
+    );
+    assert_eq!(app.screen().count("id:kill-confirmation").unwrap(), 0);
+}
+
+#[test]
+fn the_environment_loads_on_request_and_hides_again() {
+    let home = tempfile::tempdir().unwrap();
+    let (mut app, _guard) = launch_panel(&home.path().join("gtop-nsh"));
+    assert!(
+        !shows(app.screen(), FIXTURE_ENVIRONMENT[0]),
+        "not loaded by itself"
+    );
+    app.press("id:toggle-environment").unwrap();
+    run_until(&mut app, "the environment", |app| {
+        shows(app.screen(), "HOME=/Users/fixture")
+    });
+    app.press("id:toggle-environment").unwrap();
+    app.wait(Duration::from_millis(200)).unwrap();
+    assert!(shows(app.screen(), "Environment hidden"));
+    assert!(!shows(app.screen(), "HOME=/Users/fixture"));
+}
+
+#[test]
+fn one_selection_runs_across_the_four_text_sections_and_leaves_the_labels_out() {
+    let home = tempfile::tempdir().unwrap();
+    let (mut app, _guard) = launch_panel(&home.path().join("gtop-nsh"));
+    app.press("id:toggle-environment").unwrap();
+    run_until(&mut app, "the environment", |app| {
+        shows(app.screen(), "HOME=/Users/fixture")
+    });
+
+    // From the middle of the executable, down past the environment.
+    app.drag(
+        "id:executable-value",
+        Point::new(px(0.0), px(900.0)),
+        DragOptions::default(),
+    )
+    .unwrap();
+    app.wait(Duration::from_millis(200)).unwrap();
+    let copied = SELECTION.lock().unwrap().clone();
+    assert!(!copied.is_empty(), "the drag selected nothing");
+    let first = copied.lines().next().unwrap();
+    assert!(
+        !first.is_empty() && EXECUTABLE.ends_with(first),
+        "the selection starts inside the executable: {first:?}"
+    );
+    for part in [
+        "--jobs",
+        "two words",
+        "worker-wrapper --jobs 4 'two words' --extra",
+        "PATH=/usr/bin:/bin",
+        "TERM=xterm",
+    ] {
+        assert!(copied.contains(part), "{part:?} missing from {copied:?}");
+    }
+    assert!(
+        copied.find("--jobs").unwrap() < copied.find("worker-wrapper").unwrap()
+            && copied.find("worker-wrapper").unwrap() < copied.find("PATH=").unwrap(),
+        "document order: {copied:?}"
+    );
+    for label in ["COPY", "ARGUMENTS", "ENVIRONMENT", "MEMORY", "PID"] {
+        assert!(
+            !copied.to_uppercase().contains(label),
+            "{label} is a label, not a value: {copied:?}"
+        );
+    }
+}
+
+#[test]
+fn the_edge_drag_changes_the_width_a_double_press_resets_it_and_the_width_is_saved() {
+    let home = tempfile::tempdir().unwrap();
+    let dir = home.path().join("gtop-nsh");
+    let (mut app, _probe, _guard) = launch(&dir, Duration::from_secs(60));
+    select_worker(&mut app);
+    assert_eq!(width(app.screen(), "details"), 380.0);
+
+    // The grip is the panel's own hit area: a press on it is the one the
+    // system counts, so two grabs of it are a double press.
+    let band = "id:details-edge-grip";
+    assert_eq!(
+        app.screen()
+            .layout(band)
+            .unwrap()
+            .expect("the grip is on screen")
+            .bounds
+            .size
+            .width
+            .0,
+        7.0,
+        "the GPUI app's 7 point grip"
+    );
+    // Dragging left widens the panel.
+    app.drag(band, Point::new(px(-40.0), px(0.0)), DragOptions::default())
+        .unwrap();
+    app.wait(Duration::from_millis(200)).unwrap();
+    assert_eq!(width(app.screen(), "details"), 420.0);
+
+    let saved = dir.join("palette.json");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let text = std::fs::read_to_string(&saved).unwrap_or_default();
+        if text.contains("\"detail_width\":420") {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "palette.json has no width: {text}"
+        );
+        app.wait(Duration::from_millis(100)).unwrap();
+    }
+
+    // The least and the most (a second grab within half a second is a double press).
+    app.wait(Duration::from_millis(700)).unwrap();
+    app.drag(band, Point::new(px(500.0), px(0.0)), DragOptions::default())
+        .unwrap();
+    app.wait(Duration::from_millis(200)).unwrap();
+    assert_eq!(width(app.screen(), "details"), 280.0, "the least width");
+    app.drag(
+        band,
+        Point::new(px(-900.0), px(0.0)),
+        DragOptions::default(),
+    )
+    .unwrap();
+    app.wait(Duration::from_millis(200)).unwrap();
+    assert_eq!(width(app.screen(), "details"), DETAIL_WIDTH_MAX);
+
+    // Two grabs of the edge with no move between: the default width again.
+    app.wait(Duration::from_millis(700)).unwrap();
+    app.drag(band, Point::new(px(0.0), px(0.0)), DragOptions::default())
+        .unwrap();
+    assert_eq!(
+        width(app.screen(), "details"),
+        DETAIL_WIDTH_MAX,
+        "one grab changes nothing"
+    );
+    app.drag(band, Point::new(px(0.0), px(0.0)), DragOptions::default())
+        .unwrap();
+    app.wait(Duration::from_millis(200)).unwrap();
+    assert_eq!(width(app.screen(), "details"), DETAIL_WIDTH_DEFAULT);
+}
+
+#[test]
+fn a_small_window_caps_the_width_at_its_width_minus_820() {
+    let home = tempfile::tempdir().unwrap();
+    let dir = home.path().join("gtop-nsh");
+    std::fs::create_dir_all(&dir).unwrap();
+    let settings = Settings {
+        detail_width: DetailWidth::new(560.0),
+        ..Settings::default()
+    };
+    settings.save_to(&dir.join("palette.json")).unwrap();
+    let (mut app, _probe, _guard) = launch_in(
+        &dir,
+        Duration::from_secs(60),
+        Size::new(px(1200.0), px(800.0)),
+    );
+    select_worker(&mut app);
+    assert_eq!(
+        width(app.screen(), "details"),
+        380.0,
+        "560 saved, 1200 - 820 allowed"
+    );
+}
+
+// --- The drawings --------------------------------------------------------------
+
+fn ops(painter: Painter) -> Vec<CanvasOp> {
+    painter.finish().ops
+}
+
+fn fills(ops: &[CanvasOp]) -> usize {
+    ops.iter()
+        .filter(|op| matches!(op, CanvasOp::Fill(..)))
+        .count()
+}
+
+fn rects(ops: &[CanvasOp]) -> usize {
+    ops.iter()
+        .filter(|op| matches!(op, CanvasOp::Path(PathOp::Rect(_))))
+        .count()
+}
+
+fn shadow_blurs(ops: &[CanvasOp]) -> Vec<f32> {
+    ops.iter()
+        .filter_map(|op| match op {
+            CanvasOp::ShadowBlur(blur) => Some(blur.0),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_trace_becomes_sixty_bars_of_one_and_a_half_seconds() {
+    let trace: std::collections::VecDeque<(f64, f32)> = (0..60)
+        .map(|i| (1000.0 - 90.0 + i as f64 * 1.5 + 0.5, i as f32))
+        .collect();
+    let bars = trace_bars(Some(&trace), 1000.0);
+    assert_eq!(bars.len(), BAR_COUNT);
+    assert_eq!(bars[0], Some(0.0));
+    assert_eq!(bars[59], Some(59.0));
+    assert!(trace_bars(None, 1000.0).iter().all(Option::is_none));
+    let old: std::collections::VecDeque<(f64, f32)> = [(100.0, 5.0)].into();
+    assert!(
+        trace_bars(Some(&old), 1000.0).iter().all(Option::is_none),
+        "too old"
+    );
+}
+
+#[test]
+fn a_bar_is_its_share_of_the_scale_between_one_point_and_the_full_height() {
+    assert_eq!(bar_height(None, 200.0, 64.0), 1.0);
+    assert_eq!(bar_height(Some(0.0), 200.0, 64.0), 1.0);
+    assert_eq!(bar_height(Some(100.0), 200.0, 64.0), 32.0);
+    assert_eq!(bar_height(Some(900.0), 200.0, 64.0), 64.0);
+}
+
+#[test]
+fn the_cpu_bars_are_one_fill_per_color_with_the_led_glow_only_in_the_dark() {
+    let dark = presets()[0].base.tokens();
+    let light = presets()
+        .into_iter()
+        .find(|p| p.base.tokens().light)
+        .unwrap()
+        .base
+        .tokens();
+    let values: Vec<Option<f32>> = vec![None, Some(50.0), Some(450.0), Some(80.0)];
+    let drawn = ops(cpu_bars_painter(&values, 200.0, 63.0, 64.0, &dark));
+    assert_eq!(rects(&drawn), 4, "a rect per bar");
+    assert_eq!(fills(&drawn), 3, "off, led and hot, one fill each");
+    let blurs = shadow_blurs(&drawn);
+    assert!(blurs.contains(&3.0), "{blurs:?}");
+    let plain = ops(cpu_bars_painter(&values, 200.0, 63.0, 64.0, &light));
+    assert_eq!(fills(&plain), 3);
+    assert!(
+        shadow_blurs(&plain).iter().all(|b| *b == 0.0),
+        "no glow in a light palette"
+    );
+    assert!(ops(cpu_bars_painter(&[], 200.0, 63.0, 64.0, &dark)).is_empty());
+}
+
+#[test]
+fn the_analysis_charts_scale_their_columns_and_hatch_the_minutes_without_data() {
+    let dark = presets()[0].base.tokens();
+    let columns = cpu_columns(&[None, Some(10.0), Some(500.0)], 4, 40.0);
+    assert_eq!(columns[0], None);
+    assert_eq!(
+        columns[1],
+        Some(Column {
+            height: 2.0,
+            hot: false
+        }),
+        "never under 2 points"
+    );
+    assert_eq!(
+        columns[2],
+        Some(Column {
+            height: 40.0,
+            hot: true
+        })
+    );
+    let disk = disk_columns(&[Some(50.0), Some(100.0), None], 24.0);
+    assert_eq!(
+        disk[0],
+        Some(Column {
+            height: 12.0,
+            hot: false
+        })
+    );
+    assert_eq!(
+        disk[1],
+        Some(Column {
+            height: 24.0,
+            hot: false
+        })
+    );
+
+    let drawn = ops(columns_painter(&columns, 30.0, 40.0, true, &dark));
+    assert_eq!(rects(&drawn), 2);
+    let strokes = drawn
+        .iter()
+        .filter(|op| matches!(op, CanvasOp::Stroke(_)))
+        .count();
+    assert_eq!(strokes, 1, "one stroke for the hatch of every empty minute");
+}

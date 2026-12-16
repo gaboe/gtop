@@ -3,3 +3,6 @@ xtask = "run --package xtask --"
 
 [registry]
 global-min-publish-age = "7 days"
+# Exception approved 2026-12-10: nsh-* 0.9.0 was locked once with
+# CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow. Every other crate in
+# Cargo.lock still meets the 7-day age.

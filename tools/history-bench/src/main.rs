@@ -1,8 +1,8 @@
 #[cfg(test)]
-#[path = "../../../crates/gtop/src/test_data.rs"]
+#[path = "../../../crates/gtop-model/src/test_data.rs"]
 mod test_data;
 #[cfg(test)]
-mod rack {
+mod format {
     pub fn now() -> f64 {
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -11,11 +11,11 @@ mod rack {
     }
 }
 #[allow(dead_code)]
-#[path = "../../../crates/gtop/src/analysis.rs"]
+#[path = "../../../crates/gtop-model/src/analysis.rs"]
 mod analysis;
 mod baseline;
 #[allow(dead_code)]
-#[path = "../../../crates/gtop/src/history.rs"]
+#[path = "../../../crates/gtop-model/src/history.rs"]
 mod history;
 use serde_json::json;
 use std::{hint::black_box, path::Path, time::Instant};

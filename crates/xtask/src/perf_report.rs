@@ -258,7 +258,7 @@ pub fn run(database: &Path) -> Result<ExitCode> {
 mod tests {
     use super::*;
 
-    const SCHEMA: &str = include_str!("../../gtop/src/perf_schema.sql");
+    const SCHEMA: &str = include_str!("../../gtop-model/src/perf_schema.sql");
 
     /// One minute row: 18 numbers in column order, the version, the start, and load and busy.
     struct Minute {
