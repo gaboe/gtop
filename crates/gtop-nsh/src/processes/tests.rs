@@ -90,7 +90,7 @@ fn a_row_reads_its_process_and_marks_a_culprit_in_the_first_four() {
 }
 
 #[test]
-fn a_command_cell_starts_with_the_program_name() {
+fn a_command_cell_leaves_out_the_name_the_process_cell_shows() {
     let mut daemon = process(9, "ba-daemon", 1.);
     daemon.argv = vec![
         "/Users/fixture/.local/share/baku/versions/0.7.2/bin/ba-daemon".into(),
@@ -107,10 +107,7 @@ fn a_command_cell_starts_with_the_program_name() {
         Some(display),
     );
     let command = data.command.as_ref().unwrap();
-    assert_eq!(
-        command.plain(),
-        "ba-daemon · ~/.local/share/baku/…/0.7.2/bin  --serve"
-    );
-    assert!(command.plain().starts_with("ba-daemon"));
+    assert_eq!(command.plain(), "--serve · ~/.local/share/baku/…/0.7.2/bin");
+    assert_eq!(data.text(ProcessColumn::Name), "ba-daemon");
     assert!(data.text(ProcessColumn::Command).ends_with("--serve"));
 }

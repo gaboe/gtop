@@ -1,20 +1,23 @@
-//! The COMMAND cell's text: the program name first, then where the program
-//! lives, then its shortened arguments. The full command line stays on the row.
+//! The COMMAND cell's text: the program name when the PROCESS cell does not show
+//! it already, then the shortened arguments, then where the program lives. The
+//! full command line stays on the row.
 
 use std::borrow::Cow;
 
 /// A command line, split for the table.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CommandDisplay {
-    /// The program's file name. A bundle keeps its suffix, as `System Settings.app`.
-    pub program: String,
-    /// Where the program lives: its outer app, or its folder.
-    pub origin: Option<String>,
+    /// The program's file name, when it says more than the process name beside it
+    /// (`sh` for a `bash` process). A bundle keeps its suffix, as `Worker.app`.
+    pub program: Option<String>,
     /// The arguments, with the home folder as `~`, long paths and ids shortened.
     pub args: String,
+    /// Where the program lives: its outer app, or its folder.
+    pub origin: Option<String>,
     /// What the COMMAND sort compares, made once with the display: the program in
-    /// lower case (the NAME column ignores case too), then the origin, then the
-    /// arguments, each ended by a NUL, so one comparison orders the cells.
+    /// lower case (the NAME column ignores case too), shown or not, then the
+    /// arguments, then the origin, each ended by a NUL, so one comparison orders
+    /// the cells.
     pub sort_key: String,
 }
 
@@ -36,8 +39,8 @@ const BUNDLES: [&str; 3] = [".app/Contents/", ".appex/Contents/", ".xpc/Contents
 
 impl CommandDisplay {
     /// Splits one process. Some processes have no argv: then the words of the
-    /// command line stand in for it, and with no command either the process
-    /// `name` is the program.
+    /// command line stand in for it, and with no command either the cell is empty.
+    /// `name` is the process name that the PROCESS cell shows.
     pub fn new(argv: &[String], command: &str, name: &str, home: &str) -> Self {
         let words: Vec<String>;
         let argv = if argv.is_empty() {
@@ -48,8 +51,7 @@ impl CommandDisplay {
         };
         let Some((path, arguments)) = argv.split_first() else {
             return Self {
-                program: name.to_owned(),
-                sort_key: sort_key(name, None, ""),
+                sort_key: sort_key(name, "", None),
                 ..Self::default()
             };
         };
@@ -60,45 +62,57 @@ impl CommandDisplay {
             .collect::<Vec<_>>()
             .join(" ");
         Self {
-            sort_key: sort_key(&program, origin.as_deref(), &args),
-            program,
-            origin,
+            sort_key: sort_key(&program, &args, origin.as_deref()),
+            program: (!is_shown_by(&program, name)).then_some(program),
             args,
+            origin,
         }
     }
 
     /// How the COMMAND sort orders two cells: the program name, ignoring case,
-    /// then the text the cell shows after it (its origin, then its arguments).
+    /// then the text the cell shows after it (its arguments, then its origin).
     pub fn sort_order(&self, other: &Self) -> std::cmp::Ordering {
         self.sort_key.cmp(&other.sort_key)
     }
 
-    /// The text after the program: the origin, then the arguments.
-    pub fn rest(&self) -> String {
-        let mut rest = String::new();
-        if let Some(origin) = &self.origin {
-            rest.push_str(" · ");
-            rest.push_str(origin);
+    /// What the process runs: the program, when it is shown, and the arguments.
+    pub fn lead(&self) -> String {
+        match &self.program {
+            Some(program) if self.args.is_empty() => program.clone(),
+            Some(program) => format!("{program}  {}", self.args),
+            None => self.args.clone(),
         }
-        if !self.args.is_empty() {
-            rest.push_str("  ");
-            rest.push_str(&self.args);
+    }
+
+    /// Where the program lives, set off from the lead when there is one.
+    pub fn tail(&self) -> String {
+        match &self.origin {
+            Some(origin) if self.program.is_none() && self.args.is_empty() => origin.clone(),
+            Some(origin) => format!(" · {origin}"),
+            None => String::new(),
         }
-        rest
     }
 
     /// The whole cell text on one line.
     pub fn plain(&self) -> String {
-        format!("{}{}", self.program, self.rest())
+        format!("{}{}", self.lead(), self.tail())
     }
 }
 
-fn sort_key(program: &str, origin: Option<&str>, args: &str) -> String {
+/// Whether the process `name` already tells the program: the same word, or a
+/// bundle's without its suffix.
+fn is_shown_by(program: &str, name: &str) -> bool {
+    program
+        .strip_prefix(name)
+        .is_some_and(|suffix| matches!(suffix, "" | ".app" | ".appex" | ".xpc"))
+}
+
+fn sort_key(program: &str, args: &str, origin: Option<&str>) -> String {
     let mut key: String = program.chars().flat_map(char::to_lowercase).collect();
     key.push('\0');
-    key.push_str(origin.unwrap_or(""));
-    key.push('\0');
     key.push_str(args);
+    key.push('\0');
+    key.push_str(origin.unwrap_or(""));
     key
 }
 
@@ -287,7 +301,7 @@ mod tests {
             &["/Users/u/.local/share/baku/versions/0.7.2/bin/ba-daemon"],
             "",
         );
-        assert_eq!(shown.program, "ba-daemon");
+        assert_eq!(shown.program.as_deref(), Some("ba-daemon"));
         assert_eq!(
             shown.origin.as_deref(),
             Some("~/.local/share/baku/…/0.7.2/bin")
@@ -301,7 +315,7 @@ mod tests {
             &["/System/Applications/System Settings.app/Contents/MacOS/System Settings"],
             "",
         );
-        assert_eq!(shown.program, "System Settings.app");
+        assert_eq!(shown.program.as_deref(), Some("System Settings.app"));
         assert_eq!(shown.origin, None);
     }
 
@@ -311,7 +325,7 @@ mod tests {
             &["/Applications/OrbStack.app/Contents/Frameworks/OrbStack Helper.app/Contents/MacOS/OrbStack Helper"],
             "",
         );
-        assert_eq!(shown.program, "OrbStack Helper.app");
+        assert_eq!(shown.program.as_deref(), Some("OrbStack Helper.app"));
         assert_eq!(shown.origin.as_deref(), Some("OrbStack"));
     }
 
@@ -321,7 +335,7 @@ mod tests {
             &["/Users/u/.cargo/targets/gtop-c3fa180d/debug/build/gtop-nsh-668ac479/out/x"],
             "",
         );
-        assert_eq!(shown.program, "x");
+        assert_eq!(shown.program.as_deref(), Some("x"));
         assert_eq!(
             shown.origin.as_deref(),
             Some("~/.cargo/targets/gtop-c3fa180d")
@@ -339,7 +353,7 @@ mod tests {
             ],
             "",
         );
-        assert_eq!(shown.program, "claude");
+        assert_eq!(shown.program.as_deref(), Some("claude"));
         assert_eq!(shown.origin, None);
         assert_eq!(shown.args, "--resume 2190b188… Herdr");
     }
@@ -347,7 +361,7 @@ mod tests {
     #[test]
     fn a_system_daemon_has_no_origin() {
         let shown = split(&["/usr/libexec/trustd", "--agent"], "");
-        assert_eq!(shown.program, "trustd");
+        assert_eq!(shown.program.as_deref(), Some("trustd"));
         assert_eq!(shown.origin, None);
         assert_eq!(shown.args, "--agent");
     }
@@ -358,24 +372,32 @@ mod tests {
             &["/System/Library/ExtensionKit/Extensions/SiriSetupSettingsIntents.appex/Contents/MacOS/SiriSetupSettingsIntents"],
             "",
         );
-        assert_eq!(shown.program, "SiriSetupSettingsIntents.appex");
+        assert_eq!(
+            shown.program.as_deref(),
+            Some("SiriSetupSettingsIntents.appex")
+        );
         assert_eq!(shown.origin, None);
     }
 
     #[test]
     fn a_process_without_argv_shows_its_command() {
         let shown = split(&[], "kernel_task");
-        assert_eq!(shown.program, "kernel_task");
+        assert_eq!(shown.program.as_deref(), Some("kernel_task"));
         assert_eq!(shown.origin, None);
         assert_eq!(shown.plain(), "kernel_task");
     }
 
     #[test]
-    fn a_process_with_no_argv_and_no_command_shows_its_name() {
+    fn a_process_with_no_argv_and_no_command_has_an_empty_cell() {
         let shown = split(&[], "");
-        assert_eq!(shown.program, "fallback");
-        assert_eq!(shown.origin, None);
-        assert_eq!(shown.plain(), "fallback");
+        assert_eq!(
+            shown,
+            CommandDisplay {
+                sort_key: shown.sort_key.clone(),
+                ..CommandDisplay::default()
+            }
+        );
+        assert_eq!(shown.plain(), "");
     }
 
     #[test]
@@ -393,7 +415,7 @@ mod tests {
     #[test]
     fn an_app_with_another_executable_name_shows_the_executable_and_the_app() {
         let shown = split(&["/Applications/Outer.app/Contents/MacOS/Worker"], "");
-        assert_eq!(shown.program, "Worker.app");
+        assert_eq!(shown.program.as_deref(), Some("Worker.app"));
         assert_eq!(shown.origin.as_deref(), Some("Outer"));
     }
 
@@ -433,20 +455,57 @@ mod tests {
             shown(&["/bin/Zsh"]).sort_order(&shown(&["/usr/bin/awk", "-f"])),
             std::cmp::Ordering::Greater
         );
-        // The same program: the origin, then the arguments the cell shows.
-        let (a, b) = (shown(&["/opt/a/tool", "-z"]), shown(&["/opt/b/tool", "-a"]));
-        assert_eq!(a.sort_order(&b), std::cmp::Ordering::Less);
+        // The same program: the arguments, then the origin the cell shows.
+        let (z, a) = (shown(&["/opt/a/tool", "-z"]), shown(&["/opt/b/tool", "-a"]));
+        assert_eq!(a.sort_order(&z), std::cmp::Ordering::Less);
+        let (first, second) = (shown(&["/opt/a/tool", "-a"]), shown(&["/opt/b/tool", "-a"]));
+        assert_eq!(first.sort_order(&second), std::cmp::Ordering::Less);
         let (low, high) = (shown(&["/usr/bin/tool", "-a"]), shown(&["/bin/tool", "-z"]));
         assert_eq!(low.sort_order(&high), std::cmp::Ordering::Less);
     }
 
     #[test]
-    fn the_plain_text_joins_program_origin_and_arguments() {
+    fn the_plain_text_joins_program_arguments_and_origin() {
         let shown = split(&["/opt/homebrew/bin/tool", "--home=/Users/u/src"], "");
         assert_eq!(shown.origin.as_deref(), Some("/opt/homebrew/bin"));
         assert_eq!(
             shown.plain(),
-            "tool · /opt/homebrew/bin  --home=/Users/u/src"
+            "tool  --home=/Users/u/src · /opt/homebrew/bin"
         );
+    }
+
+    #[test]
+    fn a_program_the_process_name_tells_is_left_out() {
+        let shown = |path: &str, args: &[&str], name: &str| {
+            let argv: Vec<String> = std::iter::once(&path)
+                .chain(args)
+                .map(|word| (*word).to_owned())
+                .collect();
+            CommandDisplay::new(&argv, "", name, "/Users/u").plain()
+        };
+        assert_eq!(
+            shown("/Users/u/.local/opt/acta/bin/acta", &["serve"], "acta"),
+            "serve · ~/.local/opt/acta/bin"
+        );
+        assert_eq!(
+            shown("/Users/u/.local/opt/acta/bin/acta", &[], "acta"),
+            "~/.local/opt/acta/bin"
+        );
+        assert_eq!(
+            shown("/Applications/Herdr.app/Contents/MacOS/Herdr", &[], "Herdr"),
+            ""
+        );
+        assert_eq!(
+            shown(
+                "/Applications/Outer.app/Contents/MacOS/Worker",
+                &[],
+                "Worker"
+            ),
+            "Outer"
+        );
+        // Another name, or one the process name only starts, says something new.
+        assert_eq!(shown("/bin/sh", &["-c", "ls"], "bash"), "sh  -c ls");
+        assert_eq!(shown("/usr/bin/python3", &[], "python"), "python3");
+        assert_eq!(shown("-zsh", &[], "zsh"), "-zsh");
     }
 }

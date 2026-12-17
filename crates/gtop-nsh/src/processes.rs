@@ -177,7 +177,7 @@ pub struct RowData {
     pub culprit: bool,
     /// The text of each column, in [`ProcessColumn::ALL`] order.
     pub texts: Vec<String>,
-    /// The COMMAND cell's program, origin and arguments; none while the column
+    /// The COMMAND cell's program, arguments and origin; none while the column
     /// is hidden, which is when nothing reads it.
     pub command: Option<Arc<CommandDisplay>>,
     pub label: String,
