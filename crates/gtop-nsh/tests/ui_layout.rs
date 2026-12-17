@@ -65,7 +65,7 @@ fn center_y(b: Bounds<Points>) -> f32 {
 }
 
 #[test]
-fn toolbar_labels_sit_in_the_middle_of_their_buttons_and_settings_is_gpui_small() {
+fn toolbar_buttons_are_as_high_as_find_with_their_labels_in_the_middle() {
     let home = tempfile::tempdir().unwrap();
     let (app, _guard) = launch(home.path(), 1600.0, 1000.0);
     let search = bounds(&app, "id:search-bar");
@@ -77,17 +77,11 @@ fn toolbar_labels_sit_in_the_middle_of_their_buttons_and_settings_is_gpui_small(
         ("id:view-8h", format!("text:{}", tracked("8 H"))),
         ("id:view-24h", format!("text:{}", tracked("24 H"))),
         ("id:pause", format!("text:{}", tracked("RUNNING"))),
-        ("id:settings", "text:Settings · S".to_owned()),
+        ("id:settings", format!("text:{}", tracked("SETTINGS · S"))),
     ];
     for (button, label) in buttons {
         let (frame, text) = (bounds(&app, button), bounds(&app, &label));
-        // Settings is GPUI's small button, 24 points high at the top of the row.
-        let height = if button == "id:settings" {
-            24.0
-        } else {
-            search.size.height.0
-        };
-        assert_eq!(frame.size.height.0, height, "{button} height");
+        assert_eq!(frame.size.height.0, search.size.height.0, "{button} height");
         assert_eq!(frame.origin.y.0, search.origin.y.0, "{button} top");
         assert!(
             (center_y(text) - center_y(frame)).abs() <= 0.5,
