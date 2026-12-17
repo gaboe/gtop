@@ -16,8 +16,8 @@ pub struct CommandDisplay {
     pub origin: Option<String>,
     /// What the COMMAND sort compares, made once with the display: the program in
     /// lower case (the NAME column ignores case too), shown or not, then the
-    /// arguments, then the origin, each ended by a NUL, so one comparison orders
-    /// the cells.
+    /// whole arguments, then the origin, with a NUL after the program and after
+    /// the arguments, so one comparison orders the cells.
     pub sort_key: String,
 }
 
@@ -65,22 +65,17 @@ impl CommandDisplay {
             .map(|argument| argument_text(argument, home))
             .collect::<Vec<_>>()
             .join(" ");
+        let sort_key = sort_key(&program, &args, origin.as_deref());
         if let Some((end, _)) = args.char_indices().nth(LONGEST_ARGS) {
             args.truncate(end);
             args.push('…');
         }
         Self {
-            sort_key: sort_key(&program, &args, origin.as_deref()),
+            sort_key,
             program: (!is_shown_by(&program, name)).then_some(program),
             args,
             origin,
         }
-    }
-
-    /// How the COMMAND sort orders two cells: the program name, ignoring case,
-    /// then the text the cell shows after it (its arguments, then its origin).
-    pub fn sort_order(&self, other: &Self) -> std::cmp::Ordering {
-        self.sort_key.cmp(&other.sort_key)
     }
 
     /// What the process runs: the program, when it is shown, and the arguments.
@@ -453,23 +448,6 @@ mod tests {
     fn a_short_path_argument_stays_whole() {
         let shown = split(&["tool", "/Users/u/src/a.rs"], "");
         assert_eq!(shown.args, "~/src/a.rs");
-    }
-
-    #[test]
-    fn the_sort_orders_by_program_then_by_the_text_the_cell_shows() {
-        let shown = |argv: &[&str]| split(argv, "");
-        // The program first, ignoring case.
-        assert_eq!(
-            shown(&["/bin/Zsh"]).sort_order(&shown(&["/usr/bin/awk", "-f"])),
-            std::cmp::Ordering::Greater
-        );
-        // The same program: the arguments, then the origin the cell shows.
-        let (z, a) = (shown(&["/opt/a/tool", "-z"]), shown(&["/opt/b/tool", "-a"]));
-        assert_eq!(a.sort_order(&z), std::cmp::Ordering::Less);
-        let (first, second) = (shown(&["/opt/a/tool", "-a"]), shown(&["/opt/b/tool", "-a"]));
-        assert_eq!(first.sort_order(&second), std::cmp::Ordering::Less);
-        let (low, high) = (shown(&["/usr/bin/tool", "-a"]), shown(&["/bin/tool", "-z"]));
-        assert_eq!(low.sort_order(&high), std::cmp::Ordering::Less);
     }
 
     #[test]
