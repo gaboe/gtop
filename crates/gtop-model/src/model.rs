@@ -301,23 +301,29 @@ pub fn process_order_by(
         .filter_map(|(index, process)| search.matches(process).then_some(index))
         .collect();
     if column == ProcessColumn::Command {
-        let mut displays: Vec<Option<Arc<CommandDisplay>>> = vec![None; processes.len()];
-        for &index in &order {
-            displays[index] = Some(display(&processes[index]));
-        }
-        order.sort_unstable_by(|a, b| {
-            let comparison = match (&displays[*a], &displays[*b]) {
-                (Some(a), Some(b)) => a.sort_order(b),
-                _ => Ordering::Equal,
-            };
+        let displays: Vec<_> = order
+            .iter()
+            .map(|&index| display(&processes[index]))
+            .collect();
+        // The keys side by side, so a comparison reads no process and no display.
+        let mut keys: Vec<_> = order
+            .iter()
+            .zip(&displays)
+            .map(|(&index, display)| {
+                let key = display.sort_key.as_str();
+                (first_bytes(key), key, processes[index].pid, index)
+            })
+            .collect();
+        keys.sort_unstable_by(|a, b| {
+            let comparison = (a.0, a.1).cmp(&(b.0, b.1));
             let comparison = if descending {
                 comparison.reverse()
             } else {
                 comparison
             };
-            comparison.then_with(|| processes[*a].pid.cmp(&processes[*b].pid))
+            comparison.then_with(|| a.2.cmp(&b.2))
         });
-        return order;
+        return keys.into_iter().map(|(.., index)| index).collect();
     }
     order.sort_unstable_by(|a, b| {
         let a = &processes[*a];
@@ -337,6 +343,15 @@ pub fn process_order_by(
         comparison.then_with(|| a.pid.cmp(&b.pid))
     });
     order
+}
+
+/// The first eight bytes of `text` as a number that orders as they do: most pairs of
+/// keys differ there, and then no comparison reads the strings.
+fn first_bytes(text: &str) -> u64 {
+    let mut first = [0_u8; 8];
+    let length = text.len().min(8);
+    first[..length].copy_from_slice(&text.as_bytes()[..length]);
+    u64::from_be_bytes(first)
 }
 
 pub fn bytes(value: u64) -> String {

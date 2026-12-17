@@ -24,6 +24,10 @@ pub struct CommandDisplay {
 /// Paths longer than this many characters are shortened.
 const SHORT_PATH: usize = 32;
 
+/// Arguments longer than this many characters are cut: the widest column shows
+/// fewer, and a prompt passed as an argument can hold thousands.
+const LONGEST_ARGS: usize = 512;
+
 /// Folders of system programs. A program there names no origin.
 const SYSTEM_DIRS: [&str; 6] = [
     "/usr",
@@ -56,11 +60,15 @@ impl CommandDisplay {
             };
         };
         let (program, origin) = program_and_origin(path, home);
-        let args = arguments
+        let mut args = arguments
             .iter()
             .map(|argument| argument_text(argument, home))
             .collect::<Vec<_>>()
             .join(" ");
+        if let Some((end, _)) = args.char_indices().nth(LONGEST_ARGS) {
+            args.truncate(end);
+            args.push('…');
+        }
         Self {
             sort_key: sort_key(&program, &args, origin.as_deref()),
             program: (!is_shown_by(&program, name)).then_some(program),
@@ -472,6 +480,15 @@ mod tests {
             shown.plain(),
             "tool  --home=/Users/u/src · /opt/homebrew/bin"
         );
+    }
+
+    #[test]
+    fn arguments_longer_than_any_column_are_cut() {
+        let prompt = "é".repeat(LONGEST_ARGS + 1);
+        let shown = split(&["tool", &prompt], "");
+        assert_eq!(shown.args, format!("{}…", "é".repeat(LONGEST_ARGS)));
+        let fits = "é".repeat(LONGEST_ARGS);
+        assert_eq!(split(&["tool", &fits], "").args, fits);
     }
 
     #[test]
