@@ -15,7 +15,7 @@ pub struct CommandDisplay {
     /// Where the program lives: its outer app, or its folder.
     pub origin: Option<String>,
     /// What the COMMAND sort compares, made once with the display: the program in
-    /// lower case (the NAME column ignores case too), shown or not, then the
+    /// lower case (the PROCESS column ignores case too), shown or not, then the
     /// whole arguments, then the origin, with a NUL after the program and after
     /// the arguments, so one comparison orders the cells.
     pub sort_key: String,

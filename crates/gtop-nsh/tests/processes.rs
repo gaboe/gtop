@@ -192,7 +192,7 @@ struct Row {
 
 fn rows(screen: &Screen) -> Vec<Row> {
     // A name shows once in a row: the COMMAND cell leaves out the program that the
-    // NAME cell shows.
+    // PROCESS cell shows.
     let mut names: Vec<&str> = screen
         .texts()
         .into_iter()
