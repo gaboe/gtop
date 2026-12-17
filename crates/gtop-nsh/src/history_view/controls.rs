@@ -2,7 +2,8 @@
 
 use super::*;
 
-/// The LIVE, 1 H, 8 H and 24 H buttons, and the button of the settings panel.
+/// The LIVE, 1 H, 8 H and 24 H buttons, and the button of the settings panel, as
+/// high as the others with the same frame and label.
 pub(super) fn span_switch(state: HistoryState, model: &AppModel, search: View) -> View {
     let tokens = model.tokens;
     let settings = model.clone();
@@ -48,11 +49,19 @@ pub(super) fn span_switch(state: HistoryState, model: &AppModel, search: View) -
     row.child(view().flex_1().min_w(px(0.0)).child(search))
         .child(pause)
         .child(
-            vfd::rack_button("Settings · S", tokens)
-                .h(px(24.0))
-                .px(px(8.0))
+            view()
                 .test_id("settings")
-                .on_press(move || settings.toggle_palette()),
+                .flex_row()
+                .items_center()
+                .px(px(12.0))
+                .py(px(7.0))
+                .bg(rgb(t.base.plate))
+                .border_1()
+                .border_color(rgb(t.rule))
+                .cursor_pointer()
+                .hover(move |style| style.bg(move || rgb(tokens.get().plate2)))
+                .on_press(move || settings.toggle_palette())
+                .child(vfd::label("SETTINGS · S", tokens)),
         )
 }
 
