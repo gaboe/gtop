@@ -145,16 +145,16 @@ impl RowCell {
         self.style(content, true, move |t| self.color(t, column))
     }
 
-    /// The COMMAND cell: the program in the name column's ink, then the origin and
-    /// the arguments in the dim ink. Its tooltip is the full command line.
+    /// The COMMAND cell: what the process runs in the name column's ink, then where
+    /// its program lives in the dim ink. Its tooltip is the full command line.
     pub(super) fn command(self) -> View {
-        // The program keeps its width until the cell is narrower than the name: then
-        // it gives up the rest first and is cut with an ellipsis itself.
-        let program = text(move || {
+        // The lead keeps its width until the cell is narrower than it: then the
+        // folder gives way first, and the lead is cut with an ellipsis itself.
+        let lead = text(move || {
             self.data.with(|d| {
                 d.as_ref()
                     .and_then(|d| d.command.as_ref())
-                    .map(|command| command.program.clone())
+                    .map(|command| command.lead())
                     .unwrap_or_default()
             })
         })
@@ -163,12 +163,12 @@ impl RowCell {
         .truncate()
         .flex_shrink_1()
         .min_w(px(0.0));
-        let program = self.style(program, false, move |t| self.color(t, ProcessColumn::Name));
-        let rest = text(move || {
+        let lead = self.style(lead, false, move |t| self.color(t, ProcessColumn::Name));
+        let tail = text(move || {
             self.data.with(|d| {
                 d.as_ref()
                     .and_then(|d| d.command.as_ref())
-                    .map(|command| command.rest())
+                    .map(|command| command.tail())
                     .unwrap_or_default()
             })
         })
@@ -177,7 +177,7 @@ impl RowCell {
         .truncate()
         .flex_1()
         .min_w(px(0.0));
-        let rest = self.style(rest, false, |t| t.silk_dim);
+        let tail = self.style(tail, false, |t| t.silk_dim);
         let full = text(move || {
             self.data.with(|d| {
                 d.as_ref()
@@ -192,8 +192,8 @@ impl RowCell {
             .items_center()
             .h_full()
             .tooltip(full)
-            .child(program)
-            .child(rest)
+            .child(lead)
+            .child(tail)
     }
 
     /// The text style: the font size and the row's height, the ink, and a glow on a
