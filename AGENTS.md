@@ -21,15 +21,9 @@ On the host, also run `cargo test -p gtop-core kernel_table_and_pid_lookup_agree
 
 Prove a UI change with the `rust-gui-testing` skill. Run a script headless with `GTOP_GUI_CHECK_SCRIPT=<script.json> GTOP_GUI_CHECK_OUT=<dir> cargo test -p gtop gui_check -- --nocapture`. Scripts live in `crates/gtop/tests/gui_check/`; start from `main-screen.json`.
 
-## Mutation tests
+## Kill safety
 
-- `.cargo/mutants.toml` lists the domain files that cargo-mutants mutates. GPUI views, FFI shells, and test code stay out.
-- Never run plain `cargo mutants`. Every run goes through `mutants-run` (`~/.local/bin`). It sizes the shards to free RAM, pauses them under memory pressure, and removes its shard worktrees. Do not pass `--jobs`, `-j`, `--in-place`, `--shard`, or a `CARGO_TARGET_DIR`.
-- Mutation testing is not a gate. The user cancelled it on 2026-11-16. Run mutants only when the user asks.
-- For one file, run `mutants-run sweep -- --no-config -p <crate> -f <file> --exclude-re 'signal_target_is_safe|kill_process|tests::|_tests\.rs:|/tests/' --build-timeout-multiplier 4 --timeout-multiplier 3 --minimum-test-timeout 60 --output ~/.cache/gtop-mutants/<name> -- -- <module>::`. Use `--no-config`, because `-f` adds to `examine_globs` instead of narrowing it. `--no-config` also drops the config's `exclude_re`, so keep the `--exclude-re` for the kill path and test code. Resume an interrupted run with `--iterate` on the same output.
-- Never mutate the kill path (`signal_target_is_safe`, `ProcessMonitor::kill_process`, `AppState::kill_process*`). It sends real signals, and a mutant could reach pid <= 1. In another repo such a mutant sent `kill(-1, SIGKILL)` and killed every user process.
-- Never mutate test code (`tests::` modules, `*_tests.rs`, `tests/*.rs`). cargo-mutants mutates test helpers too, and a mutated helper can feed pid -1 to a kill. Test kills use a std `Child` handle only; a kill with a numeric pid in a test needs a `pid > 1` check.
-- The machine is shared. A full sweep waits for its turn in the sweep queue (coordinator gsource t12) and runs in its own worker and worktree. The diff gate needs no turn.
+- Tests kill only through a std `Child` handle. A kill with a numeric pid in a test needs a `pid > 1` check: a pid of -1 or 0 signals every process of the user.
 
 ## Workers and reviewers
 
