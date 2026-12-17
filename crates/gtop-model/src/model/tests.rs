@@ -186,6 +186,49 @@ fn command_sort_breaks_a_tie_by_the_text_the_cell_shows_not_the_hidden_path() {
 }
 
 #[test]
+fn command_sort_orders_by_program_then_whole_arguments_then_origin_in_both_directions() {
+    let with_argv = |pid: u32, argv: &[String]| {
+        let mut process = process(pid, "p", 0., vec![]);
+        process.argv = argv.to_vec();
+        process.command = process.argv.join(" ");
+        process
+    };
+    let words = |words: &[&str]| {
+        words
+            .iter()
+            .map(|word| (*word).to_owned())
+            .collect::<Vec<_>>()
+    };
+    // The same first eight bytes of the key, so the strings decide.
+    let long = "x".repeat(600);
+    let processes = vec![
+        with_argv(1, &words(&["/opt/b/tool", "--same", "z"])),
+        with_argv(2, &words(&["/opt/a/tool", "--same", "z"])),
+        with_argv(3, &words(&["/opt/a/tool", "--same", "a"])),
+        // Past the 512 characters the cell shows: the whole arguments still order.
+        with_argv(4, &[String::from("/opt/a/tool"), format!("--sbme{long}z")]),
+        with_argv(5, &[String::from("/opt/a/tool"), format!("--sbme{long}a")]),
+        with_argv(6, &words(&["/opt/a/awk"])),
+        // A twin of pid 2: the pid breaks the tie, ascending in both directions.
+        with_argv(7, &words(&["/opt/a/tool", "--same", "z"])),
+    ];
+    let order = |descending| {
+        process_order(
+            &processes,
+            &Search::default(),
+            ProcessColumn::Command,
+            descending,
+            MemoryMetric::Resident,
+        )
+        .iter()
+        .map(|&index| processes[index].pid)
+        .collect::<Vec<_>>()
+    };
+    assert_eq!(order(false), [6, 3, 2, 7, 1, 5, 4]);
+    assert_eq!(order(true), [4, 5, 1, 2, 7, 3, 6]);
+}
+
+#[test]
 fn gpu_sort_orders_nan_zero_and_positive_values_in_both_directions() {
     let mut processes = vec![
         process(4, "nan-later", 0., vec![]),

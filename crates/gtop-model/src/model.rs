@@ -311,7 +311,7 @@ pub fn process_order_by(
             .zip(&displays)
             .map(|(&index, display)| {
                 let key = display.sort_key.as_str();
-                (first_bytes(key), key, processes[index].pid, index)
+                (first_bytes(key), key, processes[index].pid, index as u32)
             })
             .collect();
         keys.sort_unstable_by(|a, b| {
@@ -323,7 +323,7 @@ pub fn process_order_by(
             };
             comparison.then_with(|| a.2.cmp(&b.2))
         });
-        return keys.into_iter().map(|(.., index)| index).collect();
+        return keys.into_iter().map(|(.., index)| index as usize).collect();
     }
     order.sort_unstable_by(|a, b| {
         let a = &processes[*a];

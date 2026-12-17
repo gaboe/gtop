@@ -191,15 +191,14 @@ struct Row {
 }
 
 fn rows(screen: &Screen) -> Vec<Row> {
-    // A name shows twice in a row: in the NAME cell and as the program of the
-    // COMMAND cell. Each name is one row, so each counts once.
+    // A name shows once in a row: the COMMAND cell leaves out the program that the
+    // NAME cell shows.
     let mut names: Vec<&str> = screen
         .texts()
         .into_iter()
         .filter(|text| text.len() == 7 && text.starts_with("proc"))
         .collect();
     names.sort_unstable();
-    names.dedup();
     let mut found: Vec<Row> = names
         .into_iter()
         .map(|name| {
