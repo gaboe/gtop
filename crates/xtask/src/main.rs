@@ -5,7 +5,6 @@
 mod compare;
 mod draw_benchmark;
 mod history;
-mod mutants_diff;
 mod nsh_compare;
 mod package_macos;
 mod perf_report;
@@ -19,7 +18,7 @@ use std::process::ExitCode;
 
 use anyhow::{Context, Result};
 use clap::builder::PossibleValuesParser;
-use clap::{Arg, ArgAction, ArgMatches, Command};
+use clap::{Arg, ArgMatches, Command};
 
 /// The parsed command line: one task.
 struct Cli {
@@ -29,10 +28,6 @@ struct Cli {
 enum Task {
     /// Build, ad-hoc sign and print gtop.app.
     PackageMacos,
-    /// Mutation-test the lines changed since MUTANTS_BASE.
-    /// Arguments after the task go to cargo mutants, for example: `cargo xtask mutants-diff -- -- column_widths::`.
-    /// Only the variant is needed: mutants_diff reads the raw arguments, because clap drops one `--`.
-    MutantsDiff,
     /// Summarize a copy of perf.sqlite.
     PerfReport {
         /// Path to perf.sqlite.
@@ -87,9 +82,6 @@ enum Task {
     },
 }
 
-#[cfg(test)]
-use std::ffi::OsString;
-
 impl Cli {
     /// The clap command: one subcommand per task, with the flags each task takes.
     fn command() -> Command {
@@ -98,18 +90,6 @@ impl Cli {
             .subcommand_required(true)
             .arg_required_else_help(true)
             .subcommand(Command::new("package-macos").about("Build, ad-hoc sign and print gtop.app"))
-            .subcommand(
-                Command::new("mutants-diff")
-                    .about("Mutation-test the lines changed since MUTANTS_BASE. Arguments after the task go to cargo mutants, for example: `cargo xtask mutants-diff -- -- column_widths::`")
-                    .arg(
-                        Arg::new("extra")
-                            .value_name("EXTRA")
-                            .action(ArgAction::Append)
-                            .num_args(0..)
-                            .allow_hyphen_values(true)
-                            .trailing_var_arg(true),
-                    ),
-            )
             .subcommand(
                 Command::new("perf-report")
                     .about("Summarize a copy of perf.sqlite")
@@ -182,7 +162,6 @@ impl Cli {
         };
         let task = match name {
             "package-macos" => Task::PackageMacos,
-            "mutants-diff" => Task::MutantsDiff,
             "perf-report" => Task::PerfReport {
                 database: arg_value(sub, "database"),
             },
@@ -220,18 +199,6 @@ impl Cli {
     /// Parses the process arguments. Help and usage errors print and exit as clap does.
     fn parse() -> Self {
         Self::from_matches(&Self::command().get_matches())
-    }
-
-    /// Parses an argument list without exiting, so tests can check the errors.
-    #[cfg(test)]
-    fn try_parse_from<I, T>(args: I) -> std::result::Result<Self, clap::Error>
-    where
-        I: IntoIterator<Item = T>,
-        T: Into<OsString> + Clone,
-    {
-        Ok(Self::from_matches(
-            &Self::command().try_get_matches_from(args)?,
-        ))
     }
 }
 
@@ -277,22 +244,11 @@ fn main() -> ExitCode {
     }
 }
 
-/// The arguments after the task name, exactly as typed. clap would drop one `--`,
-/// and the script passed its arguments through unchanged.
-fn after_task(args: &[String], task: &str) -> Vec<String> {
-    args.iter()
-        .position(|arg| arg == task)
-        .map(|index| args[index + 1..].to_vec())
-        .unwrap_or_default()
-}
-
 fn real_main() -> Result<ExitCode> {
-    let raw: Vec<String> = std::env::args().collect();
     let cli = Cli::parse();
     let root = repo_root()?;
     match cli.task {
         Task::PackageMacos => package_macos::run(&root),
-        Task::MutantsDiff => mutants_diff::run(&root, &after_task(&raw, "mutants-diff")),
         Task::PerfReport { database } => perf_report::run(&database),
         Task::Compare(args) => compare::run(&args),
         Task::VisibleIdle(args) => visible_idle::run(&args),
@@ -321,22 +277,5 @@ fn real_main() -> Result<ExitCode> {
         Task::HistorySizeLevers { source, output } => {
             history::levers::run(&source, &output).map(|()| ExitCode::SUCCESS)
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn mutants_diff_passes_its_arguments_through_in_order() {
-        let cli =
-            Cli::try_parse_from(["xtask", "mutants-diff", "--", "--", "column_widths::"]).unwrap();
-        assert!(matches!(cli.task, Task::MutantsDiff));
-        let raw = ["xtask", "mutants-diff", "--", "--", "column_widths::"].map(String::from);
-        assert_eq!(
-            after_task(&raw, "mutants-diff"),
-            ["--", "--", "column_widths::"]
-        );
     }
 }
