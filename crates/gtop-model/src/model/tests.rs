@@ -203,14 +203,15 @@ fn command_sort_orders_by_program_then_whole_arguments_then_origin_in_both_direc
     let long = "x".repeat(600);
     let processes = vec![
         with_argv(1, &words(&["/opt/b/tool", "--same", "z"])),
-        with_argv(2, &words(&["/opt/a/tool", "--same", "z"])),
+        with_argv(7, &words(&["/opt/a/tool", "--same", "z"])),
         with_argv(3, &words(&["/opt/a/tool", "--same", "a"])),
         // Past the 512 characters the cell shows: the whole arguments still order.
         with_argv(4, &[String::from("/opt/a/tool"), format!("--sbme{long}z")]),
         with_argv(5, &[String::from("/opt/a/tool"), format!("--sbme{long}a")]),
         with_argv(6, &words(&["/opt/a/awk"])),
-        // A twin of pid 2: the pid breaks the tie, ascending in both directions.
-        with_argv(7, &words(&["/opt/a/tool", "--same", "z"])),
+        // A twin of pid 7, listed after it: the pid breaks the tie, ascending in
+        // both directions.
+        with_argv(2, &words(&["/opt/a/tool", "--same", "z"])),
     ];
     let order = |descending| {
         process_order(
