@@ -33,12 +33,13 @@ use nsh_core::{element::desktop::on_app_quit, platform::Lifecycle};
 
 use crate::app::AppModel;
 
+mod perf_row;
+use perf_row::{WindowMeter, perf_writer, window_state};
+
 /// The default sample interval, the same as the GPUI app's.
 pub const DEFAULT_INTERVAL: Duration = Duration::from_secs(3);
 /// How often the port table is collected for the process search.
 const PORTS_INTERVAL: Duration = Duration::from_secs(10);
-/// How often the perf recorder looks for a due row.
-const PERF_INTERVAL: Duration = Duration::from_secs(60);
 /// The status line a fresh app and a healthy refresh show.
 pub const IDLE_STATUS: &str = "Select a process for details";
 /// The status line until the first sample arrives.
@@ -67,6 +68,8 @@ pub struct Probe {
     pub fonts: Mutex<Option<FontsAnswer>>,
     /// When the root view was laid out first, and its content size in points.
     pub first_layout: Mutex<Option<(Instant, (f32, f32))>>,
+    /// What the next perf row is written from.
+    pub counters: Arc<perf::PerfCounters>,
 }
 
 /// Everything the app is told when it starts.
@@ -161,11 +164,13 @@ fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 /// Starts every task of the app's data side. They end with the current owner.
 pub fn start(config: &AppConfig, model: &AppModel, events: mpsc::Receiver<()>) {
-    let counters = Arc::new(perf::PerfCounters::default());
+    let counters = config.probe.counters.clone();
     let ports = Ports::default();
+    let meter = Arc::new(Mutex::new(WindowMeter::new(counters.clone())));
     spawn(perf_writer(
         config.support_dir.join("perf.sqlite"),
         counters.clone(),
+        meter.clone(),
     ));
     if matches!(config.source, Source::System) {
         spawn(collect_ports(model.paused, ports.clone()));
@@ -193,7 +198,9 @@ pub fn start(config: &AppConfig, model: &AppModel, events: mpsc::Receiver<()>) {
     let shown = model.clone();
     let probe = config.probe.clone();
     effect(move || {
-        if lifecycle() != Lifecycle::Background {
+        let state = lifecycle();
+        locked(&meter).switch(window_state(state));
+        if state != Lifecycle::Background {
             show_held(&shown, &probe);
         }
     });
@@ -525,36 +532,6 @@ async fn collect_ports(paused: Signal<bool>, ports: Ports) {
             .await;
         }
         timer(PORTS_INTERVAL).await;
-    }
-}
-
-/// Writes a perf row every minute, from the counters the sampler fills.
-async fn perf_writer(path: PathBuf, counters: Arc<perf::PerfCounters>) {
-    let started = Instant::now();
-    let opened = blocking(move || perf::PerfRecorder::open(&path, counters)).await;
-    let mut recorder = match opened {
-        Ok(Ok(recorder)) => recorder,
-        Ok(Err(error)) => {
-            eprintln!("Performance telemetry could not open: {error}");
-            return;
-        }
-        Err(_) => return,
-    };
-    loop {
-        timer(PERF_INTERVAL).await;
-        let elapsed = started.elapsed();
-        let written = blocking(move || {
-            let result = recorder.record_if_due(elapsed, format::now() as u64);
-            (recorder, result)
-        })
-        .await;
-        let Ok((returned, result)) = written else {
-            return;
-        };
-        recorder = returned;
-        if let Err(error) = result {
-            eprintln!("Performance telemetry could not be saved: {error}");
-        }
     }
 }
 

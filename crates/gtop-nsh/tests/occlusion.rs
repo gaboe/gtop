@@ -8,6 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use gtop_model::perf::WindowState;
 use gtop_nsh::{AppConfig, Probe, Source};
 use nsh_core::{Size, platform::Lifecycle, prelude::*};
 use nsh_engine::EngineConfig;
@@ -98,4 +99,17 @@ fn the_newest_hidden_sample_shows_once_when_the_app_returns() {
     assert_eq!(ticks(&probe), hidden_from, "no sample reaches the views");
     set_lifecycle(&mut app, Lifecycle::Active);
     assert_eq!(ticks(&probe), hidden_from + 1, "the held sample shows once");
+}
+
+#[test]
+fn the_time_before_and_after_a_hide_counts_under_its_own_state() {
+    let home = tempfile::tempdir().unwrap();
+    let (mut app, probe, _guard) = launch(home.path());
+    set_lifecycle(&mut app, Lifecycle::Background);
+    run_for(&mut app, Duration::from_millis(200));
+    set_lifecycle(&mut app, Lifecycle::Active);
+    let row = probe.counters.take(0);
+    assert!(row.state_seconds[WindowState::Visible as usize] > 0.0);
+    assert!(row.state_seconds[WindowState::Hidden as usize] >= 0.2);
+    assert!(row.process_cpu_seconds > 0.0);
 }
