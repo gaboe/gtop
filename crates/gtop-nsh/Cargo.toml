@@ -32,6 +32,7 @@ gtop-model = { path = "../gtop-model", features = ["test-data"] }
 libc = "0.2"
 nsh-engine = { git = "https://github.com/longbridge/nsh", branch = "main", default-features = false }
 nsh-testing = { git = "https://github.com/longbridge/nsh", branch = "main", default-features = false }
+rusqlite = { version = "=0.41.0", features = ["bundled"] }
 tempfile = "3"
 
 [lints.rust]
