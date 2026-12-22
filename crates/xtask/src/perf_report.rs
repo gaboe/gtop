@@ -150,7 +150,9 @@ pub fn summarize(db: &Connection) -> Result<(Vec<StateSummary>, Vec<WorkSummary>
         }
         for (index, (state, _, cpu_column)) in STATES.iter().enumerate() {
             let seconds = seconds[index];
-            if seconds <= 0.0 {
+            // A window hidden for a moment is no minute of its own: its share
+            // of the CPU says nothing and would weigh as much as a whole one.
+            if seconds < 1.0 {
                 continue;
             }
             let cpu: f64 = row.get(*cpu_column)?;

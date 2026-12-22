@@ -48,22 +48,30 @@ impl WindowMeter {
     }
 
     /// Counts the interval up to now and opens the next one.
-    fn close(&mut self) {
+    fn close(&mut self, load_1m: Option<f64>, system_cpu_busy: Option<f64>) {
         let now = Instant::now();
         let elapsed = now.duration_since(std::mem::replace(&mut self.since, now));
         self.counters.add_window_sample(
             self.state,
             elapsed,
             self.cpu.sample(perf::process_cpu_seconds()),
-            perf::load_average_1m(),
-            self.system_cpu.sample(perf::system_cpu_ticks()),
+            load_1m,
+            system_cpu_busy,
         );
+    }
+
+    /// Closes the interval for a perf row. The load and the CPU of the machine
+    /// are read only here, once for the whole row: the counters average them
+    /// without a weight, so a short interval would skew them.
+    fn close_row(&mut self) {
+        let busy = self.system_cpu.sample(perf::system_cpu_ticks());
+        self.close(perf::load_average_1m(), busy);
     }
 
     /// The window is in `state` from now on.
     pub(super) fn switch(&mut self, state: perf::WindowState) {
         if state != self.state {
-            self.close();
+            self.close(None, None);
             self.state = state;
         }
     }
@@ -75,7 +83,7 @@ fn write_perf_row(
     meter: &Mutex<WindowMeter>,
     elapsed: Duration,
 ) -> Result<bool, String> {
-    locked(meter).close();
+    locked(meter).close_row();
     recorder
         .record_if_due(elapsed, format::now() as u64)
         .map_err(|error| error.to_string())
@@ -131,15 +139,16 @@ mod tests {
         let before = perf::process_cpu_seconds().unwrap();
         while perf::process_cpu_seconds().unwrap() - before < 0.002 {}
         assert!(write_perf_row(&mut recorder, &meter, Duration::from_secs(60)).unwrap());
-        let (cpu, visible): (f64, f64) = rusqlite::Connection::open(&path)
+        let (cpu, visible, load): (f64, f64, Option<f64>) = rusqlite::Connection::open(&path)
             .unwrap()
             .query_row(
-                "SELECT process_cpu_seconds, visible_seconds FROM perf_minute",
+                "SELECT cpu_visible_seconds, visible_seconds, mean_load_1m FROM perf_minute",
                 [],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .unwrap();
         assert!(cpu >= 0.002, "{cpu}");
         assert!(visible > 0.0, "{visible}");
+        assert!(load.is_some());
     }
 }
