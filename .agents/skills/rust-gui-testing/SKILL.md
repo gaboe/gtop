@@ -7,7 +7,8 @@ Copied from gaboe/rust-gui-testing skills/rust-gui-testing; update it there firs
 # rust-gui-testing
 
 ## This repo (gtop)
-- Check: from the repo root, `GTOP_GUI_CHECK_SCRIPT=<script.json> GTOP_GUI_CHECK_OUT=<dir> cargo test -p gtop gui_check -- --nocapture`.
+- Installed app (`crates/gtop-nsh`): it has no gui_check. Write a headless test in `crates/gtop-nsh/tests/` and run `cargo test -p gtop-nsh --test <file>`.
+- GPUI app (`crates/gtop`): from the repo root, `GTOP_GUI_CHECK_SCRIPT=<script.json> GTOP_GUI_CHECK_OUT=<dir> cargo test -p gtop gui_check -- --nocapture`.
 - Scripts: `crates/gtop/tests/gui_check/`; start from `main-screen.json`.
 
 Prove a UI change on the **real app**, headless: a step script drives it, the tree JSON and the PNG are the evidence. A screenshot alone is not proof; a passing script plus the tree is.
@@ -27,7 +28,7 @@ Done when the script exits 0, the tree shows the expected state of the changed e
 
 - **GPUI:** add `rust-gui-testing-gpui` with `default-features = false` as a normal dependency (probes cost nothing then) and `rust-gui-testing-gpui` + `rust-gui-testing-core` as dev-dependencies. Tag what an agent must find: `.probe("id")`, or `.probe(|| format!("row-{pid}"))` for dynamic ids; add `role("textbox")` and `value(..)` to text inputs, `disabled()` to disabled controls, `scroll_y()`/`scroll_x()` plus `scroll_offset(..)` to scroll containers. Copy gtop's `crates/gtop/src/gui_check.rs` shape: a test that returns unless its two env vars are set, builds the app's root view on `HeadlessAppContext`, and calls `rust_gui_testing_core::run`.
 - **nsh:** the tree comes from nsh's own screen model; no tags needed. Use `rust-gui-testing-nsh` with the app's nsh version; nsh has no headless renderer, so no PNG.
-- The rust-gui-testing GPUI crate pins `gpui-pre`, `gpui-pre-platform` and `gpui-pre-apple` at `=0.3.16` (the matching GPUI Kit is `gpui-component` / `gpui-base` / `gpui-kit-assets` `=0.13.0`); the app must use the same versions.
+- The rust-gui-testing GPUI crate pins exact GPUI versions; the app must use the same ones. Read them in the Cargo.toml of the pinned rev.
 
 ## Traps
 
