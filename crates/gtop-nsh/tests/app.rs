@@ -8,7 +8,7 @@
 //! The test shell starts the model itself to keep handles on it: probes print its
 //! signals as texts, and two hidden buttons set the palette and the moment.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::{
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard},
@@ -103,15 +103,21 @@ struct Run {
 }
 
 fn launch(support: &Path, scan_root: &Path) -> Run {
-    let guard = ONE_APP.lock().unwrap_or_else(|e| e.into_inner());
-    let config = AppConfig {
-        source: Source::Fixture {
-            snapshot: test_data::snapshot,
+    launch_with(
+        AppConfig {
+            source: Source::Fixture {
+                snapshot: test_data::snapshot,
+            },
+            support_dir: support.to_path_buf(),
+            interval: DEFAULT_INTERVAL,
+            probe: Default::default(),
         },
-        support_dir: support.to_path_buf(),
-        interval: DEFAULT_INTERVAL,
-        probe: Default::default(),
-    };
+        scan_root,
+    )
+}
+
+fn launch_with(config: AppConfig, scan_root: &Path) -> Run {
+    let guard = ONE_APP.lock().unwrap_or_else(|e| e.into_inner());
     *SETUP.lock().unwrap() = Some(Setup {
         config,
         scan_root: scan_root.to_path_buf(),
@@ -171,6 +177,35 @@ fn seed(dir: &Path) {
             .unwrap();
     }
     history.persist(now).unwrap();
+}
+
+/// The samples taken by `second_sample_panics`.
+static SAMPLES: AtomicU32 = AtomicU32::new(0);
+
+fn second_sample_panics() -> gtop_core::Snapshot {
+    assert_ne!(SAMPLES.fetch_add(1, Ordering::SeqCst), 1, "a test panic");
+    test_data::snapshot()
+}
+
+/// A panic in one sample does not end the samples: the table would show old numbers
+/// for good.
+#[test]
+fn the_samples_go_on_after_one_that_panicked() {
+    let home = tempfile::tempdir().unwrap();
+    let config = AppConfig {
+        source: Source::Fixture {
+            snapshot: second_sample_panics,
+        },
+        support_dir: home.path().join("gtop-nsh"),
+        interval: Duration::from_millis(100),
+        probe: Default::default(),
+    };
+    let probe = config.probe.clone();
+    let mut run = launch_with(config, home.path());
+    run.until("three samples on screen", |_| {
+        probe.ticks.load(Ordering::Acquire) >= 3
+    });
+    assert!(SAMPLES.load(Ordering::SeqCst) >= 4);
 }
 
 #[test]

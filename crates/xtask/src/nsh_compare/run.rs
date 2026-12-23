@@ -229,7 +229,7 @@ pub(super) fn machine(root: &Path) -> Value {
         "load_average": text("sysctl", &["-n", "vm.loadavg"]),
         "power": text("pmset", &["-g", "batt"]).lines().next().unwrap_or_default(),
         "rustc": text("rustc", &["--version"]),
-        "release_profile": "lto fat, codegen-units 1, panic abort, strip (workspace Cargo.toml)",
+        "release_profile": "lto fat, codegen-units 1, strip (workspace Cargo.toml)",
         "window": "content size as each run logged it, default position, 3 s sample interval",
     })
 }

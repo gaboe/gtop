@@ -287,8 +287,18 @@ async fn sample_loop(
             interval,
             cached_minute,
         };
-        let sampled = blocking(move || take_sample(job)).await;
-        let Ok(sampled) = sampled else { break };
+        let sampled = match blocking(move || take_sample(job)).await {
+            Ok(sampled) => sampled,
+            // The sample panicked: say so and take the next one. At quit the closed
+            // wake channel ends the loop.
+            Err(error) => {
+                model.status.set(format!("Refresh failed: {error}"));
+                if wait(interval, &mut events).await {
+                    break;
+                }
+                continue;
+            }
+        };
         cached_minute = sampled.minute.or(cached_minute);
         let visible = untracked(|| lifecycle() != Lifecycle::Background);
         publish(
