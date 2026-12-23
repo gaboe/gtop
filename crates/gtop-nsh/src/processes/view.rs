@@ -269,8 +269,8 @@ pub(super) fn row(table: &ProcessTable, awake: Memo<Range<usize>>, at: Position)
     let last = RefCell::new(None::<Rc<RowData>>);
     let data = computed(move || {
         // The index is read once and first. That brings the list up to date, which lets
-        // this row go when its process ended: a second read of the index would then end
-        // the app (NSH unwinds out of it, and the release build aborts instead).
+        // this row go when its process ended: NSH unwinds out of a second read
+        // of the index then.
         let index = at.index();
         let awake = awake.try_get()?;
         if !awake

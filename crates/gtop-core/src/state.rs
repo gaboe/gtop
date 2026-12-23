@@ -5,9 +5,15 @@
 
 use crate::monitoring::{collect_ports_by_pid, PowerSourceTimeRead, ProcessMonitor, SystemMonitor};
 use crate::{perf_enabled, CpuTopology, ProcessData, Snapshot};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 use sysinfo::{DiskRefreshKind, Disks, Networks, System};
+
+/// Locks `mutex`, also after a panic under it: every sample reads its counters again, so
+/// one that panicked must not stop the ones after it.
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// Global application state
 ///
@@ -114,19 +120,19 @@ impl AppState {
         cached_ports: Option<&std::collections::HashMap<u32, Vec<u16>>>,
         power_source_time_read: PowerSourceTimeRead,
     ) -> Result<Snapshot, String> {
-        let mut sys = self.sys.lock().map_err(|e| e.to_string())?;
-        let mut disks = self.disks.lock().map_err(|e| e.to_string())?;
-        let mut networks = self.networks.lock().map_err(|e| e.to_string())?;
+        let mut sys = locked(&self.sys);
+        let mut disks = locked(&self.disks);
+        let mut networks = locked(&self.networks);
         let started = Instant::now();
         sys.refresh_cpu_usage();
         sys.refresh_memory();
         #[cfg(not(target_os = "macos"))]
         ProcessMonitor::refresh(&mut sys, include_environ);
-        let mut system_monitor = self.system_monitor.lock().map_err(|e| e.to_string())?;
+        let mut system_monitor = locked(&self.system_monitor);
         system_monitor.refresh_disks(&mut disks);
         networks.refresh(true);
         let refreshed = Instant::now();
-        let mut process_monitor = self.process_monitor.lock().map_err(|e| e.to_string())?;
+        let mut process_monitor = locked(&self.process_monitor);
         let collected_ports;
         let ports_by_pid = if let Some(ports) = cached_ports {
             ports
@@ -143,7 +149,7 @@ impl AppState {
             Arc::new(process_monitor.collect_processes(&sys, include_environ, ports_by_pid)?);
         #[cfg(target_os = "macos")]
         let (processes, process_data, process_observed_at) = {
-            let mut previous = self.process_rows.lock().map_err(|e| e.to_string())?;
+            let mut previous = locked(&self.process_rows);
             match process_monitor.collect_native_processes(include_environ, ports_by_pid) {
                 Ok(rows) => {
                     let rows = Arc::new(rows);
@@ -214,7 +220,7 @@ impl AppState {
             true,
             sysinfo::ProcessRefreshKind::nothing(),
         );
-        let process_monitor = self.process_monitor.lock().map_err(|e| e.to_string())?;
+        let process_monitor = locked(&self.process_monitor);
         if !process_monitor.identity_matches(&sys, pid, start_time) {
             return Err("The process exited or its PID changed".into());
         }
@@ -241,7 +247,7 @@ impl AppState {
             true,
             sysinfo::ProcessRefreshKind::nothing(),
         );
-        let process_monitor = self.process_monitor.lock().map_err(|e| e.to_string())?;
+        let process_monitor = locked(&self.process_monitor);
         if !process_monitor.identity_matches(&sys, pid, start_time) {
             return Ok(false);
         }
@@ -252,6 +258,25 @@ impl AppState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_panic_during_a_snapshot_does_not_stop_the_next_one() {
+        let state = AppState::new();
+        std::thread::scope(|scope| {
+            let sample = scope.spawn(|| {
+                let _sys = locked(&state.sys);
+                let _disks = locked(&state.disks);
+                let _networks = locked(&state.networks);
+                let _system = locked(&state.system_monitor);
+                let _processes = locked(&state.process_monitor);
+                #[cfg(target_os = "macos")]
+                let _rows = locked(&state.process_rows);
+                panic!("a test panic");
+            });
+            assert!(sample.join().is_err());
+        });
+        assert!(!state.snapshot(false, false).unwrap().processes.is_empty());
+    }
 
     #[test]
     fn reads_owned_child_environment_after_normal_refresh() {

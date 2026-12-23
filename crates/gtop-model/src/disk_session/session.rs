@@ -1,6 +1,12 @@
 //! DiskSession methods: scanning, navigation, cleanup and the command mailbox.
 
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::PoisonError;
+
 use super::*;
+
+/// The status once the worker thread ended.
+const WORKER_ENDED: &str = "Disk worker unavailable. Reopen the application.";
 
 impl DiskSession {
     pub fn new(visible: bool) -> Self {
@@ -24,7 +30,17 @@ impl DiskSession {
         let worker_foreground = foreground.clone();
         std::thread::Builder::new()
             .name("disk-scan".into())
-            .spawn(move || worker(receiver, output, worker_home, worker_foreground))
+            .spawn(move || {
+                let mailbox = output.clone();
+                let run = AssertUnwindSafe(|| {
+                    worker(receiver, output, worker_home, worker_foreground);
+                });
+                if catch_unwind(run).is_err() {
+                    let mut mailbox = mailbox.lock().unwrap_or_else(PoisonError::into_inner);
+                    mailbox.status = Some(WORKER_ENDED.into());
+                    mailbox.notify();
+                }
+            })
             .expect("start disk worker");
         let mut disk = Self {
             inspector_resize: Default::default(),
@@ -63,7 +79,10 @@ impl DiskSession {
         if !self.open {
             return;
         }
-        if !self.accepted(Command::Close(Instant::now() + SESSION_RETENTION)) {
+        // A worker that ended holds nothing to retain: the view closes all the same.
+        let close = Command::Close(Instant::now() + SESSION_RETENTION);
+        if let Err(mpsc::TrySendError::Full(_)) = self.sender.try_send(close) {
+            self.set_status("Disk worker busy. Try again.");
             return;
         }
         self.open = false;
@@ -188,7 +207,7 @@ impl DiskSession {
         }
     }
     pub fn consume_mailbox(&mut self) -> bool {
-        let mut mailbox = self.mailbox.lock().unwrap();
+        let mut mailbox = self.mailbox.lock().unwrap_or_else(PoisonError::into_inner);
         let expired = mailbox.expired.take();
         let mut folder = mailbox.folder.take();
         let status = mailbox.status.take();
@@ -318,7 +337,7 @@ impl DiskSession {
                 false
             }
             Err(mpsc::TrySendError::Disconnected(_)) => {
-                self.set_status("Disk worker unavailable. Reopen the application.");
+                self.set_status(WORKER_ENDED);
                 false
             }
         }
@@ -508,9 +527,7 @@ impl DiskSession {
                 Err(error) => {
                     self.set_status(match &error {
                         mpsc::TrySendError::Full(_) => "Disk worker busy. Try again.",
-                        mpsc::TrySendError::Disconnected(_) => {
-                            "Disk worker unavailable. Reopen the application."
-                        }
+                        mpsc::TrySendError::Disconnected(_) => WORKER_ENDED,
                     });
                     let (mpsc::TrySendError::Full(Command::Trash(confirmation, ..))
                     | mpsc::TrySendError::Disconnected(Command::Trash(confirmation, ..))) = error

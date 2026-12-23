@@ -227,7 +227,12 @@ async fn sample_loop(
     if matches!(source, Source::System) {
         match blocking(gtop_core::AppState::new).await {
             Ok(state) => drop(model.core.set(state)),
-            Err(_) => return,
+            Err(error) => {
+                model
+                    .status
+                    .set(format!("System information could not be read: {error}"));
+                return;
+            }
         }
     }
     let history = model.history.clone();
