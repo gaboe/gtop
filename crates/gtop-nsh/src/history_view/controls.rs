@@ -213,21 +213,22 @@ fn clear_read_error(model: &AppModel) {
 
 /// Reads the last hour for the LAST HOUR strip on a blocking thread with the first
 /// sample of each minute while LIVE shows (the GPUI app's rule): the strip draws whole
-/// minutes, and reading an hour costs more than taking a sample. A read that failed or
-/// was dropped is made again with the next sample.
+/// minutes, and reading an hour costs more than taking a sample. Only a read that landed
+/// with a column for its minute counts; any other is made again with the next sample.
 pub(super) fn follow_live(model: &AppModel, state: HistoryState) {
     let model = model.clone();
-    let minute = Rc::new(Cell::new(None));
+    let read_minute = Rc::new(Cell::new(None));
     effect(move || {
         // The store opens before the first sample.
         if state.span.get().is_some() || model.ticks.get() == 0 {
             return;
         }
         let now = format::now() as u64;
-        if minute.replace(Some(now / 60)) == Some(now / 60) {
+        if read_minute.get() == Some(now / 60) {
             return;
         }
-        let (history, rewind) = (model.history.clone(), minute.clone());
+        let (history, read_minute) = (model.history.clone(), read_minute.clone());
+        // A run of this effect cancels the read of the run before it.
         spawn(async move {
             let answer = blocking(move || {
                 history
@@ -236,20 +237,15 @@ pub(super) fn follow_live(model: &AppModel, state: HistoryState) {
                     .view(1, now)
             })
             .await;
-            if state.span.get_untracked().is_some() {
-                rewind.set(None);
-                return;
-            }
             match answer {
-                Ok(Ok(view)) => state.live.set(Some(Arc::new(view))),
-                Ok(Err(error)) => {
-                    rewind.set(None);
-                    eprintln!("History could not be read: {error}");
+                Ok(Ok(view)) => {
+                    if view.columns.last().is_some_and(Option::is_some) {
+                        read_minute.set(Some(now / 60));
+                    }
+                    state.live.set(Some(Arc::new(view)));
                 }
-                Err(error) => {
-                    rewind.set(None);
-                    eprintln!("History read did not finish: {error}");
-                }
+                Ok(Err(error)) => eprintln!("History could not be read: {error}"),
+                Err(error) => eprintln!("History read did not finish: {error}"),
             }
         });
     });
