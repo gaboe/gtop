@@ -211,19 +211,25 @@ fn clear_read_error(model: &AppModel) {
     }
 }
 
-/// Reads the last hour for the LAST HOUR strip on a blocking thread whenever a sample
-/// lands while LIVE shows.
+/// Reads the last hour for the LAST HOUR strip on a blocking thread with the first
+/// sample of each minute while LIVE shows (the GPUI app's rule): the strip draws whole
+/// minutes, and reading an hour costs more than taking a sample. A read that failed or
+/// was dropped is made again with the next sample.
 pub(super) fn follow_live(model: &AppModel, state: HistoryState) {
     let model = model.clone();
+    let minute = Rc::new(Cell::new(None));
     effect(move || {
-        if state.span.get().is_some() {
+        // The store opens before the first sample.
+        if state.span.get().is_some() || model.ticks.get() == 0 {
             return;
         }
-        let _ = model.ticks.get();
-        let history = model.history.clone();
+        let now = format::now() as u64;
+        if minute.replace(Some(now / 60)) == Some(now / 60) {
+            return;
+        }
+        let (history, rewind) = (model.history.clone(), minute.clone());
         spawn(async move {
             let answer = blocking(move || {
-                let now = format::now() as u64;
                 history
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
@@ -231,12 +237,19 @@ pub(super) fn follow_live(model: &AppModel, state: HistoryState) {
             })
             .await;
             if state.span.get_untracked().is_some() {
+                rewind.set(None);
                 return;
             }
             match answer {
                 Ok(Ok(view)) => state.live.set(Some(Arc::new(view))),
-                Ok(Err(error)) => eprintln!("History could not be read: {error}"),
-                Err(error) => eprintln!("History read did not finish: {error}"),
+                Ok(Err(error)) => {
+                    rewind.set(None);
+                    eprintln!("History could not be read: {error}");
+                }
+                Err(error) => {
+                    rewind.set(None);
+                    eprintln!("History read did not finish: {error}");
+                }
             }
         });
     });

@@ -9,7 +9,7 @@
 
 use std::{
     path::Path,
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{Arc, Mutex, MutexGuard, atomic::Ordering},
     time::{Duration, Instant},
 };
 
@@ -258,13 +258,56 @@ fn the_live_strip_is_the_last_hour_with_a_54_point_tape() {
     assert_eq!(frame(&app, "live-tape").size.height.0, 54.0);
 }
 
+/// The core minutes the LAST HOUR strip shows for its leaders, such as `1.0m`.
+fn leader_minutes(app: &Headless) -> Vec<String> {
+    let minutes = |text: &String| {
+        text.strip_suffix('m')
+            .is_some_and(|n| n.contains('.') && n.parse::<f64>().is_ok())
+    };
+    plain(app).into_iter().filter(minutes).collect()
+}
+
+/// Reading an hour costs more than taking a sample, so the strip reads the store with
+/// the first sample of a minute only.
+#[test]
+fn the_live_strip_reads_the_store_once_a_minute() {
+    let dir = tempfile::tempdir().unwrap();
+    // The samples below must fall in one minute.
+    let left = 60 - format::now() as u64 % 60;
+    if left < 30 {
+        std::thread::sleep(Duration::from_secs(left + 1));
+    }
+    seed(dir.path());
+    let (mut app, probe, _one) = launch(dir.path());
+    run_until(&mut app, "the leaders of the hour", |app| {
+        !leader_minutes(app).is_empty()
+    });
+    let shown = leader_minutes(&app);
+    alter_store(
+        dir.path(),
+        "UPDATE process SET cpu_seconds = cpu_seconds * 100;",
+    );
+    let ticks = || probe.ticks.load(Ordering::Acquire);
+    let seen = ticks();
+    run_until(&mut app, "two samples", |_| ticks() >= seen + 2);
+    app.wait(Duration::from_millis(500)).unwrap();
+    assert_eq!(leader_minutes(&app), shown, "a sample read the store again");
+
+    let deadline = Instant::now() + Duration::from_secs(90);
+    while leader_minutes(&app) == shown {
+        assert!(Instant::now() < deadline, "the next minute read nothing");
+        app.wait(Duration::from_millis(200)).unwrap();
+    }
+}
+
 #[test]
 fn a_press_on_the_live_tape_picks_a_moment_and_full_hour_opens_the_span() {
     let dir = tempfile::tempdir().unwrap();
     seed(dir.path());
     let (mut app, _probe, _one) = launch(dir.path());
-    run_until(&mut app, "the live tape", |app| {
-        app.screen().layout("id:live-tape").ok().flatten().is_some()
+    // The tape has no moment to pick before the hour is read.
+    run_until(&mut app, "the hour on the live tape", |app| {
+        !leader_minutes(app).is_empty()
     });
     app.press_at("id:live-tape", at(20.0, 20.0)).unwrap();
     app.wait_for(&format!("text:{}", tracked("Full hour · 1")))
