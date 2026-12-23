@@ -21,19 +21,17 @@ futures = "0.3"
 gtop-core = { path = "../gtop-core", version = "2.0.0" }
 gtop-disk = { path = "../gtop-disk" }
 gtop-model = { path = "../gtop-model" }
-# longbridge/nsh main 1cf7f868 plus one fix: a Dock click shows no empty window when gtop's
-# window is minimized. Go back to `longbridge/nsh` `branch = "main"` when upstream has it.
-nsh-core = { git = "https://github.com/gaboe/nsh", rev = "d301fe93eb914b7d04d97d7bce2036728d597a73" }
-nsh-base = { git = "https://github.com/gaboe/nsh", rev = "d301fe93eb914b7d04d97d7bce2036728d597a73", default-features = false }
+nsh-core = { git = "https://github.com/longbridge/nsh", branch = "main" }
+nsh-base = { git = "https://github.com/longbridge/nsh", branch = "main", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-nsh-platform-macos = { git = "https://github.com/gaboe/nsh", rev = "d301fe93eb914b7d04d97d7bce2036728d597a73", default-features = false }
+nsh-platform-macos = { git = "https://github.com/longbridge/nsh", branch = "main", default-features = false }
 
 [dev-dependencies]
 gtop-model = { path = "../gtop-model", features = ["test-data"] }
 libc = "0.2"
-nsh-engine = { git = "https://github.com/gaboe/nsh", rev = "d301fe93eb914b7d04d97d7bce2036728d597a73", default-features = false }
-nsh-testing = { git = "https://github.com/gaboe/nsh", rev = "d301fe93eb914b7d04d97d7bce2036728d597a73", default-features = false }
+nsh-engine = { git = "https://github.com/longbridge/nsh", branch = "main", default-features = false }
+nsh-testing = { git = "https://github.com/longbridge/nsh", branch = "main", default-features = false }
 rusqlite = { version = "=0.41.0", features = ["bundled"] }
 tempfile = "3"
 
