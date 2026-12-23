@@ -3,7 +3,7 @@
 use super::*;
 
 pub(super) fn worker(
-    receiver: mpsc::Receiver<Command>,
+    receiver: &mpsc::Receiver<Command>,
     output: Arc<Mutex<Mailbox>>,
     home: PathBuf,
     foreground: Arc<AtomicBool>,
@@ -13,7 +13,7 @@ pub(super) fn worker(
     });
 }
 pub(super) fn worker_with_trash(
-    receiver: mpsc::Receiver<Command>,
+    receiver: &mpsc::Receiver<Command>,
     output: Arc<Mutex<Mailbox>>,
     home: PathBuf,
     foreground: Arc<AtomicBool>,
@@ -29,7 +29,7 @@ pub(super) fn worker_with_trash(
     let queue = RefCell::new(VecDeque::new());
     loop {
         service_retention(
-            &receiver,
+            receiver,
             &queue,
             &retention,
             &output,
@@ -144,7 +144,7 @@ pub(super) fn worker_with_trash(
                                     identity: (generation, navigation),
                                     service: &|| {
                                         service_retention(
-                                            &receiver, &queue, &retention, &output, generation,
+                                            receiver, &queue, &retention, &output, generation,
                                             &token, false,
                                         )
                                     },
@@ -171,7 +171,7 @@ pub(super) fn worker_with_trash(
                     &token,
                     |tree| {
                         service_retention(
-                            &receiver, &queue, &retention, &output, generation, &token, false,
+                            receiver, &queue, &retention, &output, generation, &token, false,
                         );
                         if browsing == tree.root || tree.state != ScanState::Complete {
                             publish(
@@ -181,7 +181,7 @@ pub(super) fn worker_with_trash(
                     },
                     || {
                         service_retention(
-                            &receiver, &queue, &retention, &output, generation, &token, false,
+                            receiver, &queue, &retention, &output, generation, &token, false,
                         );
                         priority.update()
                     },
@@ -201,7 +201,7 @@ pub(super) fn worker_with_trash(
                         identity: (generation, navigation),
                         service: &|| {
                             service_retention(
-                                &receiver, &queue, &retention, &output, generation, &token, false,
+                                receiver, &queue, &retention, &output, generation, &token, false,
                             )
                         },
                     },
@@ -232,7 +232,7 @@ pub(super) fn worker_with_trash(
                             identity: (generation, n),
                             service: &|| {
                                 service_retention(
-                                    &receiver, &queue, &retention, &output, generation, &token,
+                                    receiver, &queue, &retention, &output, generation, &token,
                                     false,
                                 )
                             },
@@ -280,7 +280,7 @@ pub(super) fn worker_with_trash(
                             &token,
                             |tree| {
                                 service_retention(
-                                    &receiver, &queue, &retention, &output, generation, &token,
+                                    receiver, &queue, &retention, &output, generation, &token,
                                     false,
                                 );
                                 if browsing == tree.root || tree.state != ScanState::Complete {
@@ -292,7 +292,7 @@ pub(super) fn worker_with_trash(
                             },
                             || {
                                 service_retention(
-                                    &receiver, &queue, &retention, &output, generation, &token,
+                                    receiver, &queue, &retention, &output, generation, &token,
                                     false,
                                 );
                                 priority.update()
@@ -313,7 +313,7 @@ pub(super) fn worker_with_trash(
                                 identity: (generation, navigation),
                                 service: &|| {
                                     service_retention(
-                                        &receiver, &queue, &retention, &output, generation, &token,
+                                        receiver, &queue, &retention, &output, generation, &token,
                                         false,
                                     )
                                 },

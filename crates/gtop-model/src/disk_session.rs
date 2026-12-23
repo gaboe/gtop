@@ -137,6 +137,8 @@ pub struct Mailbox {
     pub resume: Option<u64>,
     pub folder: Option<(u64, u64, Folder)>,
     pub status: Option<String>,
+    /// A panic ended the command that the worker ran.
+    pub failed: bool,
     pub wake: Option<futures::channel::mpsc::Sender<()>>,
 }
 #[derive(Debug)]
