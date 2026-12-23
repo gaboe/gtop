@@ -126,6 +126,13 @@ fn incremental_build_tracks_external_git_metadata() {
         "git",
         &["init", "--quiet", "--bare", other_str],
     );
+    // Cargo refuses a package whose repository says it is bare.
+    run(
+        &repo,
+        &env,
+        "git",
+        &["--git-dir", other_str, "config", "core.bare", "false"],
+    );
     let tree = {
         let mut command = Command::new("git");
         command

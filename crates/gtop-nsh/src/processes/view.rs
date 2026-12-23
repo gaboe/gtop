@@ -1,5 +1,7 @@
 //! The process table view: search bar, header and rows.
 
+use std::ops::Range;
+
 use super::*;
 
 /// The process table with its search, for a view of its own.
@@ -232,13 +234,17 @@ pub(super) fn rows(table: &ProcessTable) -> impl IntoElement {
     let count = table.clone();
     let keyed = table.clone();
     let rows_list = table.rows_list;
+    // The rows the list shows. A list made again, as after a history span, starts anew.
+    let viewable = signal(None);
+    let awake = computed(move || awake_rows(viewable.get()));
     view().flex_1().min_h(px(0.0)).child(
-        list(move || count.len(), move |at| row(&row_table, at))
+        list(move || count.len(), move |at| row(&row_table, awake, at))
             .key_at(move |row| keyed.key_at(row))
             .element_ref(&rows_list)
             .test_id("process-rows")
             .estimated_item_size(px(ROW_HEIGHT))
             .size_full()
+            .on_viewable_items_change(move |items: &ViewableItems| viewable.set(items.viewable))
             .empty(
                 text(move || {
                     if snapshot.with(Option::is_none) {
@@ -255,10 +261,23 @@ pub(super) fn rows(table: &ProcessTable) -> impl IntoElement {
     )
 }
 
-pub(super) fn row(table: &ProcessTable, at: Position) -> View {
+pub(super) fn row(table: &ProcessTable, awake: Memo<Range<usize>>, at: Position) -> View {
     let (tokens, layout, blink) = (table.model.tokens, table.layout, table.blink);
     let data_table = table.clone();
-    let data = computed(move || data_table.row_data(at.index()));
+    let awake = computed(move || awake.with(|rows| rows.contains(&at.index())));
+    // What the row showed last: it keeps that while it sleeps (see `awake`).
+    let last = RefCell::new(None::<Rc<RowData>>);
+    let data = computed(move || {
+        if !awake.get()
+            && let Some(last) = last.borrow().clone()
+            && data_table.key_at(at.index()) == Some(last.key)
+        {
+            return Some(last);
+        }
+        let data = data_table.row_data(at.index()).map(Rc::new);
+        last.replace(data.clone());
+        data
+    });
     let selected_key = table.cursor;
     let selected = computed(move || {
         let key = data.with(|d| d.as_ref().map(|d| d.key));

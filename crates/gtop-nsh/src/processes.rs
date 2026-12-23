@@ -42,6 +42,8 @@ use crate::{
     vfd,
 };
 
+mod awake;
+use awake::awake_rows;
 mod view;
 pub use view::*;
 mod cells;

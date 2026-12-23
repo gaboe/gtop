@@ -10,7 +10,7 @@
 //! `text_sets` the texts the engine sent to the platform, `canvas` the CPU
 //! meters redrawn, `view_style` the views that got a new style.
 
-use gtop_model::palette::MemoryMetric;
+use gtop_model::palette::{CpuScale, MemoryMetric};
 use std::{
     collections::HashMap,
     sync::{
@@ -139,11 +139,85 @@ fn a_tick_rewrites_only_the_cells_whose_value_changed() {
 
 /// With most processes idle, a re-sort moves the rows with their processes: the
 /// texts that change are the few active ones and the rows that come into view
-/// (282 a tick when a row follows its position, 107 when it follows its process).
+/// (282 a tick when a row follows its position, 107 when it follows its process, 46 when
+/// the rows out of view sleep too).
 #[test]
 fn a_resort_leaves_the_texts_of_the_rows_that_only_moved() {
     let [_, changed, ..] = measure(1, 3);
-    assert!(changed < 3 * 200, "{changed} texts changed in 3 ticks");
+    assert!(changed < 3 * 80, "{changed} texts changed in 3 ticks");
+}
+
+/// The rows out of view sleep through the samples. A scroll that brings them in
+/// view must show what their processes are at the newest sample.
+#[test]
+fn a_scroll_shows_the_newest_sample_in_the_rows_it_brings_in() {
+    let _one = ONE_APP.lock().unwrap_or_else(|e| e.into_inner());
+    STREAM.store(0, Ordering::SeqCst);
+    SAMPLES.store(0, Ordering::SeqCst);
+    let home = tempfile::tempdir().unwrap();
+    *SUPPORT.lock().unwrap() = Some(home.path().join("gtop-nsh"));
+    let engine = EngineConfig {
+        viewport: Size::new(px(1100.0), px(700.0)),
+        ..EngineConfig::new(windowed_root::<Table>())
+    };
+    let mut app = Headless::start(engine).unwrap();
+    app.first_render().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while SAMPLES.load(Ordering::SeqCst) < TICKS {
+        assert!(Instant::now() < deadline, "the last sample never came");
+        app.wait(Duration::from_millis(50)).unwrap();
+    }
+    app.wait(Duration::from_millis(250)).unwrap();
+
+    let snapshot = snapshot_at(TICKS);
+    let order = process_order(
+        &snapshot.processes,
+        &Search::default(),
+        ProcessColumn::Cpu,
+        true,
+        MemoryMetric::Resident,
+    );
+    let mut offset = 0.0;
+    // Down by less than a viewport, by more than one, and back up.
+    for by in [0.0, 400.0, 1500.0, -700.0] {
+        offset += by;
+        if by != 0.0 {
+            app.scroll("id:process-rows", px(by)).unwrap();
+            app.wait(Duration::from_millis(200)).unwrap();
+        }
+        let screen = app.screen();
+        let list = screen.layout("id:process-rows").unwrap().unwrap().bounds;
+        let (top, bottom) = (offset, offset + list.size.height.0);
+        let mut y = 0.0;
+        let mut checked = 0;
+        for (row, &index) in order.iter().enumerate() {
+            let height = processes::row_height(row);
+            if y >= top && y + height <= bottom {
+                let process = &snapshot.processes[index];
+                let label = processes::RowData::new(
+                    row,
+                    process,
+                    snapshot.stats.cpu_usage.len(),
+                    CpuScale::default(),
+                    MemoryMetric::Resident,
+                    None,
+                )
+                .label;
+                let found = screen
+                    .layout(&format!("label:{label}"))
+                    .unwrap()
+                    .unwrap_or_else(|| panic!("offset {offset}: row {row} does not show {label}"));
+                assert_eq!(
+                    found.bounds.origin.y.0 - list.origin.y.0,
+                    y - offset,
+                    "offset {offset}: row {row}, {label}"
+                );
+                checked += 1;
+            }
+            y += height;
+        }
+        assert!(checked > 20, "offset {offset}: {checked} rows in view");
+    }
 }
 
 /// Runs `ticks` samples of `stream` and returns the sum of [`counters`] over them.
