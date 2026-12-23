@@ -4,9 +4,14 @@
 //! (S6) goes there.
 //!
 //! The store is read on blocking threads. A sample (the model's `ticks`) reads it
-//! again, and so does a change of span or of the selected moment.
+//! again, and so does a change of span or of the selected moment. The strip under
+//! LIVE reads it once a minute.
 
-use std::sync::{Arc, PoisonError};
+use std::{
+    cell::Cell,
+    rc::Rc,
+    sync::{Arc, PoisonError},
+};
 
 use gtop_model::{
     column_widths::{Column, HISTORY, Widths},
