@@ -8,7 +8,7 @@ pub(super) struct RowCell {
     pub(super) tokens: Signal<Tokens>,
     pub(super) layout: Memo<Layout>,
     pub(super) blink: Signal<bool>,
-    pub(super) data: Memo<Option<RowData>>,
+    pub(super) data: Memo<Option<Rc<RowData>>>,
     pub(super) selected: Memo<bool>,
     pub(super) column: ProcessColumn,
 }

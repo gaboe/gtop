@@ -12,6 +12,12 @@ use sysinfo::{Disk, DiskRefreshKind, Disks, Networks, System};
 #[cfg(target_os = "macos")]
 use std::{collections::HashMap, ffi::CString, os::unix::ffi::OsStrExt, path::PathBuf};
 
+/// How long the disk entries are kept. On macOS every sample reads the free space
+/// itself, so only the total and the purgeable estimate age, and that estimate is a
+/// slow question to a system service. Elsewhere the free space ages with them.
+const DISK_REFRESH: Duration =
+    Duration::from_secs(if cfg!(target_os = "macos") { 300 } else { 60 });
+
 #[derive(Clone, Copy)]
 struct DiskCapacity {
     total_bytes: u64,
@@ -180,7 +186,7 @@ impl SystemMonitor {
         }
     }
 
-    /// Rebuilds disk entries every 60 seconds to read fresh capacity values.
+    /// Rebuilds the disk entries every [`DISK_REFRESH`] to read fresh capacity values.
     pub fn refresh_disks(&mut self, disks: &mut Disks) {
         self.refresh_disks_with(
             disks,
@@ -200,7 +206,7 @@ impl SystemMonitor {
         let now = clock();
         if self
             .disks_refreshed_at
-            .is_some_and(|refreshed_at| now.duration_since(refreshed_at) < Duration::from_secs(60))
+            .is_some_and(|refreshed_at| now.duration_since(refreshed_at) < DISK_REFRESH)
         {
             return;
         }
@@ -386,7 +392,7 @@ mod tests {
     }
 
     #[test]
-    fn storage_refresh_reads_a_fresh_disk_list_after_sixty_seconds() {
+    fn storage_refresh_reads_a_fresh_disk_list_once_the_last_one_is_old() {
         let mut monitor = SystemMonitor::new(&Networks::new());
         let mut disks = Disks::new();
         let mut reads = 0;
@@ -413,7 +419,7 @@ mod tests {
         assert_eq!(monitor.disks_refreshed_at, first_refresh);
         assert_eq!(reads, 1);
 
-        monitor.disks_refreshed_at = Some(Instant::now() - Duration::from_secs(60));
+        monitor.disks_refreshed_at = Some(Instant::now() - DISK_REFRESH);
         monitor.refresh_disks_with(
             &mut disks,
             Instant::now,
@@ -592,7 +598,7 @@ mod tests {
         drop(file);
 
         let mut monitor = SystemMonitor::new(&Networks::new());
-        monitor.disks_refreshed_at = Some(Instant::now() - Duration::from_secs(60));
+        monitor.disks_refreshed_at = Some(Instant::now() - DISK_REFRESH);
         monitor.refresh_disks(&mut disks);
         let refreshed_available = disks
             .iter()
@@ -647,8 +653,14 @@ mod tests {
             .any(|disk| disk.mount_point() == Path::new("/")));
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
-    fn storage_refresh_is_due_sixty_seconds_after_the_last_one_finished() {
+    fn the_slow_storage_question_is_asked_every_five_minutes() {
+        assert_eq!(DISK_REFRESH, Duration::from_secs(300));
+    }
+
+    #[test]
+    fn storage_refresh_is_due_a_full_interval_after_the_last_one_finished() {
         let mut monitor = SystemMonitor::new(&Networks::new());
         let mut disks = Disks::new();
         let start = Instant::now();
@@ -665,18 +677,18 @@ mod tests {
         assert_eq!(reads.get(), 1);
         assert_eq!(monitor.disks_refreshed_at, Some(finished));
 
-        for (after_finish, expected_reads) in [(58_000, 1), (59_999, 1), (60_000, 2)] {
-            clock.set(finished + Duration::from_millis(after_finish));
+        for (early_ms, expected_reads) in [(2_000, 1), (1, 1), (0, 2)] {
+            clock.set(finished + DISK_REFRESH - Duration::from_millis(early_ms));
             monitor.refresh_disks_with(&mut disks, || clock.get(), slow_refresh, |_| Some(100));
             assert_eq!(
                 reads.get(),
                 expected_reads,
-                "{after_finish} ms after the last refresh finished"
+                "{early_ms} ms before the refresh is due"
             );
         }
         assert_eq!(
             monitor.disks_refreshed_at,
-            Some(finished + Duration::from_secs(62))
+            Some(finished + DISK_REFRESH + Duration::from_secs(2))
         );
     }
 

@@ -577,8 +577,11 @@ fn a_press_on_a_history_row_closes_the_moment_panel_and_it_stays_closed() {
     run_until(&mut app, "the moment panel", |app| {
         app.screen().count("id:moment-panel").unwrap_or(0) == 1
     });
-    app.press("id:history-table >> text:rustc >> nth=0")
-        .unwrap();
+    let row = "id:history-table >> text:rustc >> nth=0";
+    run_until(&mut app, "the history rows", |app| {
+        app.screen().count(row).unwrap_or(0) == 1
+    });
+    app.press(row).unwrap();
     run_until(&mut app, "the details", |app| {
         app.screen().count("id:details").unwrap_or(0) == 1
     });

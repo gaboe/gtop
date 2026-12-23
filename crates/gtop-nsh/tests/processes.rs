@@ -5,7 +5,7 @@
 //! What no headless run shows: how the rows look, and how AppKit scrolls them.
 //! The window is the user's check.
 
-use gtop_model::palette::MemoryMetric;
+use gtop_model::palette::{CpuScale, MemoryMetric};
 use std::{
     path::Path,
     sync::{
@@ -17,6 +17,7 @@ use std::{
 
 use gtop_core::Snapshot;
 use gtop_model::{
+    format::tracked,
     model::{ProcessColumn, ProcessKey, Search, bytes, process_order},
     process_rows::TOP_ROWS,
     test_data,
@@ -447,6 +448,89 @@ fn typing_in_the_search_filters_the_rows_and_clearing_it_brings_them_back() {
     assert!(!app.screen().shows(NO_MATCH));
 }
 
+/// The sample whose CPU value the row of `pid` shows, when the table shows that row.
+fn sample_shown(app: &Headless, pid: u32) -> Option<u32> {
+    let last = TICK.load(Ordering::SeqCst);
+    (last.saturating_sub(90)..last).rev().find(|&tick| {
+        let snapshot = big_snapshot_at(tick);
+        let process = snapshot.processes.iter().find(|p| p.pid == pid).unwrap();
+        let label = processes::RowData::new(
+            0,
+            process,
+            snapshot.stats.cpu_usage.len(),
+            CpuScale::default(),
+            MemoryMetric::Resident,
+            None,
+        )
+        .label;
+        app.screen().count(&format!("label:{label}")).unwrap_or(0) == 1
+    })
+}
+
+/// The row of `pid` shows a newer sample within a few samples.
+fn assert_follows_the_samples(app: &mut Headless, probe: &Probe, pid: u32) {
+    run_until(app, "the row", |app| sample_shown(app, pid).is_some());
+    let (first, seen) = (sample_shown(app, pid).unwrap(), ticks(probe));
+    run_until(app, "three samples", |_| ticks(probe) >= seen + 3);
+    run_until(app, "the row at a newer sample", |app| {
+        sample_shown(app, pid).is_some_and(|tick| tick >= first + 2)
+    });
+}
+
+/// The rows out of view keep what they showed last. A search that leaves a few rows of
+/// a list that was scrolled far down brings those rows in view: they follow the samples.
+#[test]
+fn the_rows_a_search_leaves_follow_the_samples_after_a_scroll() {
+    let home = tempfile::tempdir().unwrap();
+    let (mut app, probe, _guard) = launch(
+        &home.path().join("gtop-nsh"),
+        changing_snapshot,
+        Duration::from_millis(500),
+    );
+    run_until(&mut app, "the first rows", |app| {
+        app.screen().count("label:/^proc[0-9]+ PID /").unwrap_or(0) > TOP_ROWS
+    });
+    app.scroll("id:process-rows", px(2000.0)).unwrap();
+    app.wait(Duration::from_millis(200)).unwrap();
+    app.type_text("id:search", "proc01").unwrap();
+    assert_follows_the_samples(&mut app, &probe, 15);
+}
+
+/// A history span takes the list away and LIVE makes a new one at its top: its rows
+/// follow the samples wherever the old list was scrolled to.
+#[test]
+fn the_rows_follow_the_samples_after_a_scroll_and_a_history_span() {
+    let home = tempfile::tempdir().unwrap();
+    let (mut app, probe, _guard) = launch(
+        &home.path().join("gtop-nsh"),
+        changing_snapshot,
+        Duration::from_millis(500),
+    );
+    run_until(&mut app, "the first rows", |app| {
+        app.screen().count("label:/^proc[0-9]+ PID /").unwrap_or(0) > TOP_ROWS
+    });
+    app.scroll("id:process-rows", px(2000.0)).unwrap();
+    app.wait(Duration::from_millis(200)).unwrap();
+    app.press(&format!("text:{}", tracked("1 H"))).unwrap();
+    run_until(&mut app, "the history", |app| {
+        app.screen().count("id:process-rows").unwrap_or(1) == 0
+    });
+    app.press(&format!("text:{}", tracked("LIVE"))).unwrap();
+    run_until(&mut app, "the live table", |app| {
+        app.screen().count("id:process-rows").unwrap_or(0) == 1
+    });
+    // The rows at the top change with every sample: each is one of the newest.
+    let seen = ticks(&probe);
+    run_until(&mut app, "three samples", |_| ticks(&probe) >= seen + 3);
+    run_until(&mut app, "the top rows at the newest sample", |app| {
+        let newest = TICK.load(Ordering::SeqCst) - 1;
+        expected_names(newest).iter().take(TOP_ROWS).all(|name| {
+            let pid = name[4..].parse().unwrap();
+            sample_shown(app, pid) == Some(newest)
+        })
+    });
+}
+
 #[test]
 fn a_press_on_a_row_selects_its_process_and_filtering_it_away_clears_the_selection() {
     let home = tempfile::tempdir().unwrap();
@@ -529,16 +613,31 @@ fn a_drag_on_the_name_edge_changes_the_width_and_a_double_press_resets_it() {
     // Two presses on the edge, with no move between: the handle takes them as
     // grabs, so the title's own press (the sort) never fires.
     let band = "id:resize-name >> role:adjustable";
-    app.drag(band, Point::new(px(0.0), px(0.0)), DragOptions::default())
-        .unwrap();
-    assert_eq!(
-        width(app.screen(), "header-name"),
-        start - 40.0,
-        "one grab changes nothing"
-    );
-    app.drag(band, Point::new(px(0.0), px(0.0)), DragOptions::default())
-        .unwrap();
-    app.wait(Duration::from_millis(200)).unwrap();
+    let grab = |app: &mut Headless| {
+        app.drag(band, Point::new(px(0.0), px(0.0)), DragOptions::default())
+            .unwrap();
+    };
+    // On a loaded Mac two grabs can lie further apart than a double press may: then a
+    // new pair is made. The first pair that is fast enough must reset the width.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let first = Instant::now();
+        grab(&mut app);
+        assert_eq!(
+            width(app.screen(), "header-name"),
+            start - 40.0,
+            "one grab changes nothing"
+        );
+        grab(&mut app);
+        let fast = first.elapsed() < Duration::from_millis(450);
+        app.wait(Duration::from_millis(200)).unwrap();
+        if fast || width(app.screen(), "header-name") == start {
+            break;
+        }
+        assert!(Instant::now() < deadline, "no two grabs were fast enough");
+        // The next grab is a first one again.
+        app.wait(Duration::from_millis(600)).unwrap();
+    }
     assert_eq!(width(app.screen(), "header-name"), start);
     assert_same_order(
         &rows(app.screen()),
