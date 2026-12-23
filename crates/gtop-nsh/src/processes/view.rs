@@ -268,13 +268,18 @@ pub(super) fn row(table: &ProcessTable, awake: Memo<Range<usize>>, at: Position)
     // What the row showed last: it keeps that while it sleeps (see `awake`).
     let last = RefCell::new(None::<Rc<RowData>>);
     let data = computed(move || {
-        if !awake.get()
+        // The index is read once and first. That brings the list up to date, which lets
+        // this row go when its process ended: a second read of the index would then end
+        // the app (NSH unwinds out of it, and the release build aborts instead).
+        let index = at.index();
+        let awake = awake.try_get()?;
+        if !awake
             && let Some(last) = last.borrow().clone()
-            && data_table.key_at(at.index()) == Some(last.key)
+            && data_table.key_at(index) == Some(last.key)
         {
             return Some(last);
         }
-        let data = data_table.row_data(at.index()).map(Rc::new);
+        let data = data_table.row_data(index).map(Rc::new);
         last.replace(data.clone());
         data
     });
