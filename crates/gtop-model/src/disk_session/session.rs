@@ -310,17 +310,14 @@ impl DiskSession {
         }
         false
     }
-    /// The worker lost the command it ran and its tree: nothing scans or moves now.
+    /// The worker lost the command it ran and its tree: nothing scans or moves now, and
+    /// the folder on screen has nothing behind it to browse.
     fn worker_failed(&mut self) {
         let failed = ScanState::Failed(WORKER_FAILED.into());
-        self.apply_outcome(self.generation(), self.navigation, failed.clone());
-        if let Some(folder) = self
-            .folder
-            .as_mut()
-            .filter(|folder| folder.state == ScanState::Scanning)
-        {
-            folder.state = failed;
-        }
+        self.folder = None;
+        self.map = Default::default();
+        self.invalidate_proposal();
+        self.apply_outcome(self.generation(), self.navigation, failed);
         self.set_status(WORKER_FAILED);
         self.sending = false;
     }
