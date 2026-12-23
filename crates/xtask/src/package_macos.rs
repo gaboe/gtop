@@ -47,7 +47,9 @@ pub fn app_executable(cargo_json: &str) -> Result<String> {
 /// The commit of the NSH git dependency that Cargo.lock pins.
 pub fn nsh_revision(lock: &str) -> Option<&str> {
     lock.lines().find_map(|line| {
-        let source = line.strip_prefix("source = \"git+https://github.com/longbridge/nsh")?;
+        let source = ["longbridge", "gaboe"].iter().find_map(|owner| {
+            line.strip_prefix(&format!("source = \"git+https://github.com/{owner}/nsh"))
+        })?;
         source.split_once('#')?.1.strip_suffix('"')
     })
 }
@@ -198,6 +200,8 @@ mod tests {
             nsh_revision(LOCK),
             Some("cff512590d01304a0baeae7940e8561369bb8885")
         );
+        let fork = LOCK.replace("longbridge/nsh?branch=main", "gaboe/nsh?rev=cff5125");
+        assert_eq!(nsh_revision(&fork), nsh_revision(LOCK));
         assert_eq!(nsh_revision("name = \"serde\"\n"), None);
     }
 
