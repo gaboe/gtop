@@ -123,16 +123,13 @@ fn the_explorer_scans_again_after_the_worker_panicked() {
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(disk.session.as_ref().unwrap().activity == ScanActivity::Finished);
-    assert!(disk
-        .folder
-        .as_ref()
-        .is_none_or(|folder| folder.state != ScanState::Scanning));
+    assert!(disk.folder.is_none());
 
     disk.close();
     assert!(!disk.open);
     disk.reopen(Instant::now(), false);
     assert!(disk.open);
-    disk.start_over();
+    // It opens over a new scan.
     let _ = receive(&mut disk, ScanState::Complete);
 }
 #[test]
