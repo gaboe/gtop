@@ -726,7 +726,7 @@ fn choose_folder_asks_the_system_picker_and_scans_the_pick() {
     let mut run = launch(&root, &support.path().join("gtop-nsh"));
     run.open_and_wait_for_the_scan();
     assert!(!run.shows("only-here.bin"));
-    run.app.on_pick_paths(vec![other.clone()]).unwrap();
+    run.app.on_open_dialog(vec![other.clone()]).unwrap();
     run.app.press("id:controls-source").unwrap();
     run.until("the location menu", |run| run.shows("Choose folder"));
     run.app.press("id:map-choose-folder").unwrap();

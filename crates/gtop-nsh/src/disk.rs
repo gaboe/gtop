@@ -38,7 +38,7 @@ use gtop_model::{
     palette::{Tokens, kind_style},
 };
 use nsh_base::{HandleEdge, resize_handle};
-use nsh_core::{Bounds, Points, WheelDelta, file_dialog::OpenDialog, prelude::*};
+use nsh_core::{Bounds, Points, WheelDelta, prelude::*};
 
 use crate::{
     app::AppModel,
@@ -331,16 +331,13 @@ impl Explorer {
 
     /// The system's folder picker; the chosen folder is scanned.
     fn choose_folder(&self) {
-        let answer = pick_paths(
-            OpenDialog::folders()
-                .title("Scan folder")
-                .button_label("Scan folder"),
-        );
+        let answer = file_dialog()
+            .title("Scan folder")
+            .button_label("Scan folder")
+            .open_folder();
         let me = self.clone();
         spawn_for_the_app(async move {
-            if let Ok(Some(paths)) = answer.await
-                && let Some(path) = paths.into_iter().next()
-            {
+            if let Ok(Some(path)) = answer.await {
                 me.act(|disk| disk.start(path, false));
             }
         });
