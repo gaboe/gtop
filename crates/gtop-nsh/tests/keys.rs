@@ -662,6 +662,19 @@ fn quit_is_in_the_application_menu() {
     );
 }
 
+#[test]
+fn closing_the_window_quits_the_app() {
+    let (mut app, _guard) = launch_app();
+    assert!(!app.quit());
+    app.press_window_close("main").unwrap();
+    assert!(app.quit(), "the close button quits");
+    assert_eq!(
+        app.window_ids().unwrap(),
+        ["main"],
+        "the content is still there to save the settings and the history"
+    );
+}
+
 static QUIT_REQUESTS: AtomicUsize = AtomicUsize::new(0);
 
 #[component]

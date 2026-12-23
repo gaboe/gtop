@@ -21,7 +21,10 @@ pub mod treemap;
 pub mod vfd;
 
 use nsh_core::{
-    Points, Size, desktop::WindowAttributes, element::desktop::window as app_window, prelude::*,
+    Points, Size,
+    desktop::WindowAttributes,
+    element::desktop::{quit, window as app_window},
+    prelude::*,
 };
 
 pub use app::{AppModel, screen, screen_with};
@@ -35,16 +38,20 @@ pub const MIN_SIZE: (f32, f32) = (1200.0, 720.0);
 /// The attributes the main window sets over its defaults.
 pub fn window_attributes() -> WindowAttributes {
     let mut attributes = WindowAttributes::default();
+    attributes.close_on_press = Some(false);
     attributes.min_size = Some(Some(Size::new(Points(MIN_SIZE.0), Points(MIN_SIZE.1))));
     attributes
 }
 
-/// The main window with the app in it, for the source `config` names.
+/// The main window with the app in it, for the source `config` names. Its close
+/// button and Cmd+W quit the app, as nothing could open the window again. The
+/// window itself stays until then: its content saves the settings and the history.
 pub fn main_window(config: AppConfig) -> impl IntoElement {
     app_window()
         .id("main")
         .title("gtop")
         .attributes(window_attributes())
+        .on_close_press(|_| quit())
         .content(move || screen(config.clone()))
 }
 
