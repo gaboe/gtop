@@ -104,6 +104,14 @@ fn volume_query_follows_scan_lifecycle_root_and_replaces_success_with_unknown() 
     assert_ne!(disk.home, disk.volume.as_ref().unwrap().root);
 }
 #[test]
+fn the_explorer_closes_after_its_worker_ended() {
+    let home = tempfile::tempdir().unwrap();
+    let mut disk = DiskSession::with_home(home.path().to_path_buf());
+    disk.sender = mpsc::sync_channel(1).0;
+    disk.close();
+    assert!(!disk.open);
+}
+#[test]
 fn scan_priority_keeps_normal_qos_across_visibility_changes() {
     fn current_qos_class() -> u32 {
         let mut class = libc::qos_class_t::QOS_CLASS_UNSPECIFIED;
