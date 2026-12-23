@@ -1,3 +1,4 @@
+use super::session::WORKER_FAILED;
 use super::*;
 use std::prelude::v1::test;
 use std::{fs, time::Duration};
@@ -104,12 +105,35 @@ fn volume_query_follows_scan_lifecycle_root_and_replaces_success_with_unknown() 
     assert_ne!(disk.home, disk.volume.as_ref().unwrap().root);
 }
 #[test]
-fn the_explorer_closes_after_its_worker_ended() {
+fn the_explorer_scans_again_after_the_worker_panicked() {
     let home = tempfile::tempdir().unwrap();
     let mut disk = DiskSession::with_home(home.path().to_path_buf());
-    disk.sender = mpsc::sync_channel(1).0;
+    let _ = receive(&mut disk, ScanState::Complete);
+    let (started, ready) = mpsc::sync_channel(1);
+    let (resume, suspended) = mpsc::sync_channel(1);
+    disk.mailbox.lock().unwrap().scan_gate = Some((started, suspended));
+    disk.start(home.path().to_path_buf(), true);
+    ready.recv_timeout(Duration::from_secs(10)).unwrap();
+    // The worker waits in the gate: without its other end it panics there.
+    drop(resume);
+    let start = Instant::now();
+    while disk.status != WORKER_FAILED {
+        assert!(start.elapsed() < Duration::from_secs(10), "{}", disk.status);
+        disk.consume_mailbox();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(disk.session.as_ref().unwrap().activity == ScanActivity::Finished);
+    assert!(disk
+        .folder
+        .as_ref()
+        .is_none_or(|folder| folder.state != ScanState::Scanning));
+
     disk.close();
     assert!(!disk.open);
+    disk.reopen(Instant::now(), false);
+    assert!(disk.open);
+    disk.start_over();
+    let _ = receive(&mut disk, ScanState::Complete);
 }
 #[test]
 fn scan_priority_keeps_normal_qos_across_visibility_changes() {
@@ -423,7 +447,7 @@ fn controls_v2_fix3_worker_replies_once_per_accepted_command() {
         drop(sender);
         let output = Arc::new(Mutex::new(Mailbox::default()));
         worker_with_trash(
-            receiver,
+            &receiver,
             output.clone(),
             home.clone(),
             Arc::new(AtomicBool::new(false)),
@@ -504,7 +528,7 @@ fn controls_v2_fix3_missing_tree_ends_browse_and_refresh() {
     drop(sender);
     let output = Arc::new(Mutex::new(Mailbox::default()));
     worker_with_trash(
-        receiver,
+        &receiver,
         output.clone(),
         home.clone(),
         Arc::new(AtomicBool::new(false)),
@@ -720,7 +744,7 @@ fn fresh_scan_resets_worker_expiry_before_its_first_callback() {
         .unwrap();
     let worker = std::thread::spawn(move || {
         worker(
-            receiver,
+            &receiver,
             output,
             worker_home,
             Arc::new(AtomicBool::new(false)),
@@ -914,7 +938,7 @@ fn cleanup_outcomes_refresh_browsed_folder_with_matching_identity() {
         let worker_home = home.clone();
         let worker = std::thread::spawn(move || {
             worker_with_trash(
-                receiver,
+                &receiver,
                 output,
                 worker_home,
                 Arc::new(AtomicBool::new(false)),
@@ -1201,7 +1225,7 @@ fn fix1_close_during_trash_stops_refresh_and_restarts_without_repeating_move() {
     let moved = moves.clone();
     let worker = std::thread::spawn(move || {
         worker_with_trash(
-            receiver,
+            &receiver,
             output,
             worker_home,
             Arc::new(AtomicBool::new(false)),
