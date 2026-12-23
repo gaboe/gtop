@@ -314,6 +314,41 @@ fn the_live_strip_reads_the_store_once_a_minute() {
 }
 
 #[test]
+fn a_read_of_the_live_strip_cut_short_by_a_span_is_made_again() {
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path());
+    let (mut app, probe, _one) = launch_held(dir.path());
+    let store = HELD.lock().unwrap().clone().expect("the mounted store");
+    let span = |app: &mut Headless, name: &str| {
+        app.press(&format!("text:{}", tracked(name))).unwrap();
+        app.wait(Duration::from_millis(100)).unwrap();
+    };
+    run_until(&mut app, "the leaders of the hour", |app| {
+        !leader_minutes(app).is_empty()
+    });
+    let shown = leader_minutes(&app);
+    // A new minute starts under 1 H, so LIVE has not read it.
+    span(&mut app, "1 H");
+    settle_in_a_minute(&mut app, &probe);
+    alter_store(
+        dir.path(),
+        "UPDATE process SET cpu_seconds = cpu_seconds * 100;",
+    );
+    // The store is busy: the read LIVE starts cannot land before 1 H cuts it short.
+    let busy = store.lock().unwrap();
+    span(&mut app, "LIVE");
+    span(&mut app, "1 H");
+    drop(busy);
+    span(&mut app, "LIVE");
+    two_samples(&mut app, &probe);
+    assert_ne!(
+        leader_minutes(&app),
+        shown,
+        "the strip waits for the next minute"
+    );
+}
+
+#[test]
 fn a_press_on_the_live_tape_picks_a_moment_and_full_hour_opens_the_span() {
     let dir = tempfile::tempdir().unwrap();
     seed(dir.path());
