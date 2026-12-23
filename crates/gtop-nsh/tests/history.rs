@@ -267,37 +267,50 @@ fn leader_minutes(app: &Headless) -> Vec<String> {
     plain(app).into_iter().filter(minutes).collect()
 }
 
+/// Waits for two samples.
+fn two_samples(app: &mut Headless, probe: &Probe) {
+    let ticks = || probe.ticks.load(Ordering::Acquire);
+    let seen = ticks();
+    run_until(app, "two samples", |_| ticks() >= seen + 2);
+    app.wait(Duration::from_millis(500)).unwrap();
+}
+
+/// Waits for the clock's next minute and two samples in it.
+fn settle_in_a_minute(app: &mut Headless, probe: &Probe) {
+    let left = 60 - format::now() as u64 % 60;
+    app.wait(Duration::from_secs(left + 1)).unwrap();
+    two_samples(app, probe);
+}
+
 /// Reading an hour costs more than taking a sample, so the strip reads the store with
-/// the first sample of a minute only.
+/// the first sample of a minute only. A read that failed is made again with the next
+/// sample, not with the next minute.
 #[test]
 fn the_live_strip_reads_the_store_once_a_minute() {
     let dir = tempfile::tempdir().unwrap();
-    // The samples below must fall in one minute.
-    let left = 60 - format::now() as u64 % 60;
-    if left < 30 {
-        std::thread::sleep(Duration::from_secs(left + 1));
-    }
     seed(dir.path());
     let (mut app, probe, _one) = launch(dir.path());
-    run_until(&mut app, "the leaders of the hour", |app| {
-        !leader_minutes(app).is_empty()
-    });
+    settle_in_a_minute(&mut app, &probe);
     let shown = leader_minutes(&app);
+    assert!(!shown.is_empty(), "the strip shows the leaders of the hour");
     alter_store(
         dir.path(),
         "UPDATE process SET cpu_seconds = cpu_seconds * 100;",
     );
-    let ticks = || probe.ticks.load(Ordering::Acquire);
-    let seen = ticks();
-    run_until(&mut app, "two samples", |_| ticks() >= seen + 2);
-    app.wait(Duration::from_millis(500)).unwrap();
+    two_samples(&mut app, &probe);
     assert_eq!(leader_minutes(&app), shown, "a sample read the store again");
 
-    let deadline = Instant::now() + Duration::from_secs(90);
-    while leader_minutes(&app) == shown {
-        assert!(Instant::now() < deadline, "the next minute read nothing");
-        app.wait(Duration::from_millis(200)).unwrap();
-    }
+    // No process table: the first read of the next minute fails.
+    alter_store(dir.path(), "ALTER TABLE process RENAME TO held_aside;");
+    settle_in_a_minute(&mut app, &probe);
+    assert_eq!(leader_minutes(&app), shown, "the read did not fail");
+    alter_store(dir.path(), "ALTER TABLE held_aside RENAME TO process;");
+    two_samples(&mut app, &probe);
+    assert_ne!(
+        leader_minutes(&app),
+        shown,
+        "the failed read was not made again"
+    );
 }
 
 #[test]

@@ -142,7 +142,7 @@ pub struct HistoryState {
     /// Whether a read of the span on show has landed: the first one picks the
     /// newest moment, and a failed read does not make the next one the first.
     read_once: Signal<bool>,
-    /// The last hour LIVE shows in its strip, read on each sample.
+    /// The last hour LIVE shows in its strip, read once a minute.
     live: Signal<Option<Arc<HistoryView>>>,
     detail: Signal<Option<Arc<MomentDetail>>>,
     table: Signal<Arc<Table>>,
