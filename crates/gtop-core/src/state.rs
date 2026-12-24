@@ -3,11 +3,13 @@
 //! This module handles the global application state, including system monitoring
 //! and process tracking capabilities.
 
-use crate::monitoring::{collect_ports_by_pid, PowerSourceTimeRead, ProcessMonitor, SystemMonitor};
+use crate::monitoring::{
+    collect_ports_by_pid, NetworkReader, PowerSourceTimeRead, ProcessMonitor, SystemMonitor,
+};
 use crate::{perf_enabled, CpuTopology, ProcessData, Snapshot};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
-use sysinfo::{DiskRefreshKind, Disks, Networks, System};
+use sysinfo::{DiskRefreshKind, Disks, System};
 
 /// Locks `mutex`, also after a panic under it: every sample reads its counters again, so
 /// one that panicked must not stop the ones after it.
@@ -22,9 +24,9 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 pub struct AppState {
     /// System information handler
     sys: Mutex<System>,
-    /// Networks information handler
-    networks: Mutex<Networks>,
-    /// Networks information handler
+    /// Reads the network interface counters
+    networks: Mutex<NetworkReader>,
+    /// Disk information handler
     disks: Mutex<Disks>,
     /// Process monitoring component
     process_monitor: Mutex<ProcessMonitor>,
@@ -56,7 +58,7 @@ impl AppState {
         ProcessMonitor::refresh(&mut sys, false);
         let disks =
             Disks::new_with_refreshed_list_specifics(DiskRefreshKind::nothing().with_storage());
-        let networks = Networks::new_with_refreshed_list();
+        let mut networks = NetworkReader::default();
 
         #[cfg(target_os = "macos")]
         let process_monitor = {
@@ -66,7 +68,7 @@ impl AppState {
         };
         Self {
             process_monitor: Mutex::new(process_monitor),
-            system_monitor: Mutex::new(SystemMonitor::new(&networks)),
+            system_monitor: Mutex::new(SystemMonitor::new(&networks.read())),
             sys: Mutex::new(sys),
             disks: Mutex::new(disks),
             networks: Mutex::new(networks),
@@ -130,7 +132,7 @@ impl AppState {
         ProcessMonitor::refresh(&mut sys, include_environ);
         let mut system_monitor = locked(&self.system_monitor);
         system_monitor.refresh_disks(&mut disks);
-        networks.refresh(true);
+        let networks = networks.read();
         let refreshed = Instant::now();
         let mut process_monitor = locked(&self.process_monitor);
         let collected_ports;
