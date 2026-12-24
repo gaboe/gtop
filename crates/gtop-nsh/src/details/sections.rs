@@ -16,8 +16,7 @@ pub(super) fn chart(
 pub(super) fn analysis_panel(
     analysis: Option<&ProcessAnalysis>,
     name: &str,
-    last_seen: Option<f32>,
-    current: f32,
+    sample: Memo<Option<(&'static str, String)>>,
     cores: usize,
     scale: CpuScale,
     tokens: Signal<Tokens>,
@@ -83,8 +82,6 @@ pub(super) fn analysis_panel(
             })),
     );
     if let Some(history) = &analysis.history {
-        let (sample_label, sample_text) =
-            analysis_sample(history, last_seen, current, cores, scale);
         history_panel = history_panel.child(chart(
             cpu_columns(&history.columns, cores, ANALYSIS_HEIGHT),
             ANALYSIS_HEIGHT,
@@ -112,12 +109,19 @@ pub(super) fn analysis_panel(
                     .flex_row()
                     .justify_between()
                     .child(vfd::label("24 H AGO", tokens))
-                    .child(vfd::label(sample_label, tokens)),
+                    .child(vfd::label_of(
+                        move || {
+                            sample.with(|s| s.as_ref().map_or("", |(label, _)| label).to_owned())
+                        },
+                        tokens,
+                    )),
             )
             .child(
-                text(format!("{} {}", history.pattern, sample_text))
-                    .text_size(px(11.0))
-                    .text_color(rgb(t.ink_row)),
+                text(move || {
+                    sample.with(|s| s.as_ref().map(|(_, text)| text.clone()).unwrap_or_default())
+                })
+                .text_size(px(11.0))
+                .text_color(rgb(t.ink_row)),
             )
             .child(plain_line(
                 t,
@@ -158,45 +162,53 @@ pub(super) fn analysis_panel(
     view().flex_col().child(identity).child(history_panel)
 }
 
-/// Memory, GPU, disk rates, ports, start and run time.
+/// Memory, GPU, disk rates, ports, start and run time. The well and the lines are made
+/// once for a palette; a sample changes only the values that differ.
 pub(super) fn readouts_section(d: &Details) -> View {
     let (tokens, known, model) = (d.model.tokens, d.known, d.model.clone());
+    // What `show` makes of the process row, empty without one.
+    let shown = move |show: fn(&gtop_core::ProcessInfo) -> String| {
+        move || known.with(|k| k.as_ref().map(|k| show(&k.process)).unwrap_or_default())
+    };
+    let (settings, sample_seconds) = (model.settings, model.sample_seconds);
+    let memory = move || {
+        let mode = settings.with(|s| s.memory);
+        known.with(|k| {
+            k.as_ref()
+                .map(|k| bytes(mode.shown(&k.process)))
+                .unwrap_or_default()
+        })
+    };
+    let rate = move |pick: fn((u64, u64)) -> u64| {
+        move || {
+            known.with(|k| {
+                let Some(k) = k else { return String::new() };
+                let seconds = k
+                    .process
+                    .disk_sample_seconds
+                    .unwrap_or_else(|| sample_seconds.get());
+                let value = pick(k.process.disk_usage);
+                format!("{:.1} MB/s", value as f64 / seconds / 1e6)
+            })
+        }
+    };
     section(tokens)
         .test_id("detail-readouts")
         .child(dynamic(move || {
             let t = tokens.get();
-            let Some(known) = known.get() else {
-                return Vec::new();
-            };
-            let p = known.process;
-            let seconds = p
-                .disk_sample_seconds
-                .unwrap_or_else(|| model.sample_seconds.get());
-            let rate = |value: u64| format!("{:.1} MB/s", value as f64 / seconds / 1e6);
-            let ports = if p.ports.is_empty() {
-                "none".to_owned()
-            } else {
-                p.ports
-                    .iter()
-                    .map(u16::to_string)
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            };
             vec![
                 vfd::well(&t)
                     .child(
                         view()
                             .flex_row()
                             .gap(px(10.0))
-                            .child(readout(
-                                "MEMORY",
-                                bytes(model.settings.with(|s| s.memory).shown(&p)),
-                                tokens,
-                            ))
+                            .child(readout("MEMORY", memory, tokens))
                             .child(readout(
                                 "GPU",
-                                p.gpu_usage
-                                    .map_or_else(|| "N/A".into(), |v| format!("{v:.1}%")),
+                                shown(|p| {
+                                    p.gpu_usage
+                                        .map_or_else(|| "N/A".into(), |v| format!("{v:.1}%"))
+                                }),
                                 tokens,
                             )),
                     )
@@ -204,14 +216,26 @@ pub(super) fn readouts_section(d: &Details) -> View {
                         view()
                             .flex_col()
                             .gap(px(2.0))
-                            .child(readout("DISK READ", rate(p.disk_usage.0), tokens))
-                            .child(readout("DISK WRITE", rate(p.disk_usage.1), tokens)),
+                            .child(readout("DISK READ", rate(|usage| usage.0), tokens))
+                            .child(readout("DISK WRITE", rate(|usage| usage.1), tokens)),
                     ),
-                plain_line(&t, "Ports", ports).mt(px(14.0)),
-                plain_line(&t, "Started", timestamp(p.start_time, "%x %X")),
-                plain_line(&t, "Running for", duration(p.run_time)),
+                plain_line(&t, "Ports", shown(|p| ports_line(&p.ports))).mt(px(14.0)),
+                plain_line(&t, "Started", shown(|p| timestamp(p.start_time, "%x %X"))),
+                plain_line(&t, "Running for", shown(|p| duration(p.run_time))),
             ]
         }))
+}
+
+/// The ports of a process in one line; "none" without any.
+fn ports_line(ports: &[u16]) -> String {
+    if ports.is_empty() {
+        return "none".to_owned();
+    }
+    ports
+        .iter()
+        .map(u16::to_string)
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Environment: LOAD or HIDE, then the values when they are loaded and shown.

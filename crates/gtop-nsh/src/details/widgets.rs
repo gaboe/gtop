@@ -69,12 +69,19 @@ fn rack_button(tokens: Signal<Tokens>, face: &'static str, danger: bool) -> View
 
 /// A readout: its name above its lit value; a value ending in a percent sign
 /// gets the unit glyph.
-pub(super) fn readout(name: &'static str, value: String, tokens: Signal<Tokens>) -> View {
-    let t = &tokens.get();
-    let lit = match value.strip_suffix('%') {
-        Some(number) => vfd::lit_unit(number, '%', 22.0, false, t),
-        None => vfd::lit(value, 22.0, false, t),
-    };
+pub(super) fn readout(
+    name: &'static str,
+    value: impl Fn() -> String + 'static,
+    tokens: Signal<Tokens>,
+) -> View {
+    let value = computed(value);
+    let lit = dynamic(move || {
+        let (value, t) = (value.get(), &tokens.get());
+        match value.strip_suffix('%') {
+            Some(number) => vfd::lit_unit(number, '%', 22.0, false, t),
+            None => vfd::lit(value, 22.0, false, t),
+        }
+    });
     view()
         .test_id(&format!(
             "readout-{}",
