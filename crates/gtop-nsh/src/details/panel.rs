@@ -225,87 +225,113 @@ pub(super) fn body(
         .child(content)
 }
 
-/// The CPU of the last 90 s: the share now, and a bar per 1.5 s.
+/// The CPU of the last 90 s: the share now, and a bar per 1.5 s. The well and its dot
+/// mesh are made once for a palette; a sample changes the share and the bars in it.
 pub(super) fn cpu_section(d: &Details, key: ProcessKey) -> View {
     let (tokens, known, model, exited) = (d.model.tokens, d.known, d.model.clone(), d.exited);
+    let cores = core_count(&model);
+    let settings = model.settings;
+    let share = computed(move || {
+        known.with(|known| {
+            let cpu = known.as_ref().map_or(0.0, |known| known.process.cpu_usage);
+            let scale = settings.with(|s| s.cpu_scale);
+            (
+                format_cpu_share(f64::from(cpu), cores.get(), scale),
+                cpu > HOT_CPU,
+            )
+        })
+    });
     section_body().test_id("detail-cpu").child(dynamic(move || {
-        let t = tokens.get();
-        let _tick = model.ticks.get();
-        let Some(known) = known.get() else {
-            return Vec::new();
-        };
-        let cores = logical_cpu_count(model.snapshot.get_untracked().as_deref());
-        let scale = model.settings.with(|s| s.cpu_scale);
-        let share = format_cpu_share(f64::from(known.process.cpu_usage), cores, scale);
-        let now = if exited.get_untracked() {
-            model
-                .traces
-                .borrow()
-                .get(&key)
-                .and_then(|trace| trace.back().map(|(time, _)| *time))
-                .unwrap_or_else(format::now)
-        } else {
-            format::now()
-        };
-        let values = trace_bars(model.traces.borrow().get(&key), now);
-        let top = cores as f32 * 50.0;
-        let painter_tokens = t;
+        let model = model.clone();
         let bars = sized_canvas(move |size| {
-            cpu_bars_painter(&values, top, size.width.0, BAR_HEIGHT, &painter_tokens)
+            let _tick = model.ticks.get();
+            let traces = model.traces.borrow();
+            let trace = traces.get(&key);
+            let now = if exited.get() {
+                trace
+                    .and_then(|trace| trace.back().map(|(time, _)| *time))
+                    .unwrap_or_else(format::now)
+            } else {
+                format::now()
+            };
+            let top = cores.get() as f32 * 50.0;
+            cpu_bars_painter(
+                &trace_bars(trace, now),
+                top,
+                size.width.0,
+                BAR_HEIGHT,
+                &tokens.get(),
+            )
         })
         .test_id("detail-cpu-bars")
         .w_full()
         .h(px(BAR_HEIGHT));
-        vec![
-            vfd::well(&t)
-                .child(
-                    view()
-                        .flex_row()
-                        .justify_between()
-                        .child(vfd::label("CPU · LAST 90 S", tokens))
-                        .child(vfd::lit_unit(
-                            share,
-                            '%',
-                            22.0,
-                            known.process.cpu_usage > HOT_CPU,
-                            &t,
-                        )),
-                )
-                .child(bars),
-        ]
+        vfd::well(&tokens.get())
+            .child(
+                view()
+                    .flex_row()
+                    .justify_between()
+                    .child(vfd::label("CPU · LAST 90 S", tokens))
+                    .child(dynamic(move || {
+                        let (share, hot) = share.get();
+                        vfd::lit_unit(share, '%', 22.0, hot, &tokens.get())
+                    })),
+            )
+            .child(bars)
     }))
 }
 
-/// What the history knows of the process, over its last day.
+/// The logical cores of the newest sample.
+fn core_count(model: &AppModel) -> Memo<usize> {
+    let snapshot = model.snapshot;
+    computed(move || snapshot.with(|snapshot| logical_cpu_count(snapshot.as_deref())))
+}
+
+/// What the history knows of the process, over its last day. The panel is made again
+/// when an analysis arrives, once a minute; a sample changes one sentence in it.
 pub(super) fn analysis_section(d: &Details) -> View {
-    let (tokens, model, analysis, known, exited) = (
-        d.model.tokens,
-        d.model.clone(),
-        d.analysis,
-        d.known,
-        d.exited,
-    );
+    let (tokens, analysis, known, exited) = (d.model.tokens, d.analysis, d.known, d.exited);
+    let (settings, snapshot) = (d.model.settings, d.model.snapshot);
+    let cores = core_count(&d.model);
+    let scale = computed(move || settings.with(|s| s.cpu_scale));
+    let name = computed(move || {
+        known.with(|known| {
+            known
+                .as_ref()
+                .map(|known| known.process.name.clone())
+                .unwrap_or_default()
+        })
+    });
+    let sample = computed(move || {
+        analysis.with(|analysis| {
+            let history = analysis.as_ref()?.history.as_ref()?;
+            known.with(|known| {
+                let process = &known.as_ref()?.process;
+                let current = snapshot.with(|snapshot| {
+                    snapshot.as_deref().map_or(process.cpu_usage, |s| {
+                        current_cpu(&s.processes, &process.name)
+                    })
+                });
+                let last_seen = exited.get().then_some(process.cpu_usage);
+                let (label, sentence) =
+                    analysis_sample(history, last_seen, current, cores.get(), scale.get());
+                Some((label, format!("{} {sentence}", history.pattern)))
+            })
+        })
+    });
     section(tokens)
         .test_id("detail-analysis")
         .child(dynamic(move || {
-            let (scale, snapshot) = (model.settings.with(|s| s.cpu_scale), model.snapshot.get());
-            let Some(known) = known.get() else {
-                return Vec::new();
-            };
-            let cores = logical_cpu_count(snapshot.as_deref());
-            let current = snapshot.as_deref().map_or(known.process.cpu_usage, |s| {
-                current_cpu(&s.processes, &known.process.name)
-            });
-            let last_seen = exited.get_untracked().then_some(known.process.cpu_usage);
-            vec![analysis_panel(
-                analysis.get().as_ref(),
-                &known.process.name,
-                last_seen,
-                current,
-                cores,
-                scale,
-                tokens,
-            )]
+            analysis.with(|analysis| {
+                analysis_panel(
+                    analysis.as_ref(),
+                    &name.get(),
+                    sample,
+                    cores.get(),
+                    scale.get(),
+                    tokens,
+                )
+            })
         }))
 }
 
@@ -328,7 +354,7 @@ pub(super) fn analysis_sample(
     }
 }
 
-pub(super) fn plain_line(t: &Tokens, name: &str, value: String) -> View {
+pub(super) fn plain_line(t: &Tokens, name: &str, value: impl IntoReactive<SharedString>) -> View {
     let tokens = *t;
     view()
         .flex_row()

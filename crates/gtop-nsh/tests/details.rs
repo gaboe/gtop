@@ -11,7 +11,7 @@ use std::{
     path::Path,
     sync::{
         Arc, Mutex, MutexGuard,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -20,8 +20,8 @@ use gtop_core::Snapshot;
 use gtop_model::{
     details_width::{DETAIL_WIDTH_DEFAULT, DETAIL_WIDTH_MAX, DetailWidth},
     format::tracked,
-    model::ProcessKey,
-    palette::{Settings, presets},
+    model::{ProcessKey, format_cpu_share},
+    palette::{CpuScale, Settings, presets},
     test_data,
 };
 use gtop_nsh::{
@@ -32,7 +32,7 @@ use gtop_nsh::{
     },
 };
 use nsh_core::{
-    Point, Points, Size,
+    MountItem, Point, Points, Size,
     canvas::{CanvasOp, PathOp},
     element::Root,
     platform::{Idiom, Os},
@@ -50,7 +50,8 @@ fn worker() -> gtop_core::ProcessInfo {
     } else {
         "worker"
     };
-    let mut process = test_data::process(WORKER, name, 120.0);
+    let calm = WORKER_CALM.load(Ordering::SeqCst);
+    let mut process = test_data::process(WORKER, name, if calm { 40.0 } else { 120.0 });
     process.executable = EXECUTABLE.into();
     process.argv = vec![
         EXECUTABLE.into(),
@@ -74,6 +75,10 @@ fn key() -> ProcessKey {
 static WORKER_GONE: AtomicBool = AtomicBool::new(false);
 /// Set to give the worker a new name in the next samples.
 static WORKER_RENAMED: AtomicBool = AtomicBool::new(false);
+/// Set to give the worker less CPU in the next samples.
+static WORKER_CALM: AtomicBool = AtomicBool::new(false);
+/// Dot meshes the engine sent to the platform.
+static MESHES: AtomicU64 = AtomicU64::new(0);
 
 fn snapshot() -> Snapshot {
     let mut snapshot = test_data::snapshot();
@@ -309,6 +314,47 @@ fn a_renamed_process_shows_its_new_name_in_the_title() {
         shows(app.screen(), "WORKER-RENAMED"),
         "the title follows the process name"
     );
+}
+
+/// The wells of an open panel are made once: a sample changes the values in them, not
+/// the wells with their dot meshes (four of them were drawn again on every sample).
+#[test]
+fn a_sample_changes_the_values_of_the_panel_and_keeps_its_wells() {
+    let home = tempfile::tempdir().unwrap();
+    let (mut app, probe, _guard) = launch(&home.path().join("gtop-nsh"), Duration::from_secs(1));
+    WORKER_CALM.store(false, Ordering::SeqCst);
+    app.observe(|_, batch| {
+        for item in &batch.items {
+            if let MountItem::Canvas { .. } = item
+                && format!("{item:?}").contains("Dash")
+            {
+                MESHES.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+    });
+    select_worker(&mut app);
+    run_until(&mut app, "the analysis", |app| {
+        shows(app.screen(), &tracked("WHAT IT IS"))
+    });
+    app.wait(Duration::from_millis(300)).unwrap();
+    let cores = snapshot().stats.cpu_usage.len();
+    let share = |cpu| format_cpu_share(cpu, cores, CpuScale::default());
+    assert!(shows(app.screen(), &share(120.0)));
+    let drawn = MESHES.load(Ordering::SeqCst);
+    assert!(drawn > 0, "the panel has dot meshes");
+
+    WORKER_CALM.store(true, Ordering::SeqCst);
+    let seen = ticks(&probe);
+    run_until(&mut app, "six samples", |_| ticks(&probe) >= seen + 6);
+    app.wait(Duration::from_millis(300)).unwrap();
+    WORKER_CALM.store(false, Ordering::SeqCst);
+    let screen = app.screen();
+    let shown = screen.count("id:detail-cpu").unwrap();
+    assert_eq!(shown, 1);
+    assert!(shows(screen, &share(40.0)), "the new CPU share");
+    let again = MESHES.load(Ordering::SeqCst) - drawn;
+    // A new minute reads the analysis again, which makes its two wells again.
+    assert!(again <= 4, "{again} dot meshes drawn again in six samples");
 }
 
 #[test]
