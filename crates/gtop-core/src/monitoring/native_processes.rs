@@ -15,9 +15,14 @@ use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
 const PROC_PIDTBSDINFO: i32 = 3;
 const RUSAGE_INFO_V2: i32 = 2;
-/// How many samples read the metadata of a process that shows none. A new process
-/// may not have its arguments yet, and the kernel never gives those of some others.
-const METADATA_READS: u8 = 5;
+/// How many samples in a row read the metadata of a process that shows none: a new
+/// process may not have its arguments yet.
+const METADATA_READS: u32 = 5;
+/// After that, one sample in this many reads it. The kernel never gives the arguments
+/// of some processes, and their executable can still change.
+const METADATA_PAUSE: u32 = 20;
+/// The status of a process that ended and that its parent has not reaped.
+const SZOMB: u32 = 5;
 const ESRCH: i32 = 3;
 const ENOMEM: i32 = 12;
 
@@ -212,7 +217,8 @@ fn bsd_info(pid: u32) -> Result<proc_bsdinfo, std::io::Error> {
 struct Record {
     identity: (u64, u64),
     row: ProcessInfo,
-    metadata_reads: u8,
+    /// How many samples found this process without metadata.
+    bare_samples: u32,
     cpu_sample: Option<(u64, Instant)>,
     disk_sample: Option<((u64, u64), Instant)>,
 }
@@ -247,35 +253,36 @@ fn trusted_identity(
     }
 }
 
-/// Classifies one listed PID. `kernel` caches the process table, read by `load`
-/// at most once per collection, for PIDs whose own read fails. If the table is
-/// denied, `lookup` can still read that PID with KERN_PROC_PID.
-fn listed_identity(
-    pid: u32,
+/// Classifies a listed PID the process table gives nothing for, from its own `read`.
+/// With a table (`table_read`), a PID the kernel does not know has ended since the
+/// list. Without one, `lookup` can still read that PID with KERN_PROC_PID.
+fn unlisted_identity(
     read: Result<proc_bsdinfo, std::io::Error>,
-    kernel: &mut Option<Option<HashMap<u32, proc_bsdinfo>>>,
-    load: impl FnOnce() -> Option<HashMap<u32, proc_bsdinfo>>,
+    table_read: bool,
     lookup: impl FnOnce() -> Option<proc_bsdinfo>,
 ) -> IdentityRead {
     match read {
         Ok(bsd) => IdentityRead::Available(bsd),
         Err(error) if error.raw_os_error() == Some(ESRCH) || permission_denied(&error) => {
-            match kernel.get_or_insert_with(load) {
-                Some(processes) => {
-                    let missing = if error.raw_os_error() == Some(ESRCH) {
-                        IdentityRead::ConfirmedAbsent
-                    } else {
-                        IdentityRead::Unavailable
-                    };
-                    processes
-                        .remove(&pid)
-                        .map_or(missing, IdentityRead::Available)
-                }
-                None => lookup().map_or(IdentityRead::Unavailable, IdentityRead::Available),
+            if !table_read {
+                lookup().map_or(IdentityRead::Unavailable, IdentityRead::Available)
+            } else if error.raw_os_error() == Some(ESRCH) {
+                IdentityRead::ConfirmedAbsent
+            } else {
+                IdentityRead::Unavailable
             }
         }
         Err(_) => IdentityRead::Unavailable,
     }
+}
+
+/// Whether this sample reads the metadata of a process `bare_samples` samples showed
+/// without. `pid` spreads the late reads over the samples.
+fn reads_metadata(bare_samples: u32, pid: u32) -> bool {
+    bare_samples < METADATA_READS
+        || bare_samples
+            .wrapping_add(pid)
+            .is_multiple_of(METADATA_PAUSE)
 }
 
 fn nanos_per_unit(status: i32, timebase: &Timebase) -> Option<f64> {
@@ -448,7 +455,7 @@ impl Collector {
             },
         })
         .ok_or("macOS could not enumerate processes")?;
-        let mut kernel = Some(kernel_processes());
+        let mut table = kernel_processes();
         let mut live = HashSet::new();
         let mut metadata = Vec::new();
         let mut samples = Vec::new();
@@ -457,20 +464,21 @@ impl Collector {
                 continue;
             }
             let pid = pid as u32;
-            // The table holds every process at one read. A PID it misses came or went
-            // after the list, or the table is denied.
-            let listed = kernel
-                .as_mut()
-                .and_then(|table| table.as_mut()?.remove(&pid));
+            // The table is read after the list, so a PID it misses has ended, or the
+            // table is denied.
+            let table_read = table.is_some();
+            let listed = table.as_mut().and_then(|table| table.remove(&pid));
+            #[cfg(test)]
+            let (table_read, listed) = if self.denied_identity == Some(pid) {
+                (false, None)
+            } else {
+                (table_read, listed)
+            };
             let identity = match listed {
                 Some(bsd) => IdentityRead::Available(bsd),
-                None => listed_identity(
-                    pid,
-                    self.read_bsd_info(pid),
-                    &mut kernel,
-                    kernel_processes,
-                    || kernel_process(pid),
-                ),
+                None => {
+                    unlisted_identity(self.read_bsd_info(pid), table_read, || kernel_process(pid))
+                }
             };
             #[cfg(test)]
             let identity = if self.confirmed_absent_identity == Some(pid) {
@@ -502,7 +510,7 @@ impl Collector {
             if self
                 .records
                 .get(&pid)
-                .is_some_and(|r| needs_metadata(&r.row) && r.metadata_reads < METADATA_READS)
+                .is_some_and(|r| needs_metadata(&r.row) && reads_metadata(r.bare_samples, pid))
             {
                 metadata.push(Pid::from_u32(pid));
             }
@@ -562,7 +570,7 @@ impl Collector {
                     Record {
                         identity: (bsd.pbi_start_tvsec, bsd.pbi_start_tvusec),
                         row: process_row(pid, process, users, include_environ, ports, None, now),
-                        metadata_reads: 0,
+                        bare_samples: 0,
                         cpu_sample: None,
                         disk_sample: self
                             .last_collection
@@ -584,7 +592,7 @@ impl Collector {
             }
             let record = self.records.get_mut(&pid).unwrap();
             if needs_metadata(&record.row) {
-                record.metadata_reads = record.metadata_reads.saturating_add(1);
+                record.bare_samples = record.bare_samples.wrapping_add(1);
                 if let Some(process) = sys.process(Pid::from_u32(pid)) {
                     if record.row.name.is_empty() {
                         record.row.name = process.name().to_string_lossy().into_owned();
@@ -614,7 +622,11 @@ impl Collector {
             let mut row = record.row.clone();
             row.status =
                 ProcessMonitor::format_status(sysinfo::ProcessStatus::from(bsd.pbi_status));
-            row.memory_usage = usage.as_ref().map_or(0, |usage| usage.ri_resident_size);
+            // The kernel keeps the last resident size of a zombie, which holds no memory.
+            row.memory_usage = usage
+                .as_ref()
+                .filter(|_| bsd.pbi_status != SZOMB)
+                .map_or(0, |usage| usage.ri_resident_size);
             row.memory_footprint = usage.as_ref().map(|usage| usage.ri_phys_footprint);
             row.run_time = run_time(row.start_time, now);
             row.ports = ports.get(&pid).cloned().unwrap_or_default();
@@ -890,10 +902,9 @@ mod tests {
         assert_eq!(bsd_info(pid).unwrap_err().raw_os_error(), Some(ESRCH));
 
         let rows = collector.collect(&users, false, &HashMap::new()).unwrap();
-        assert_eq!(
-            rows.iter().find(|row| row.pid == pid).unwrap().status,
-            "Zombie"
-        );
+        let row = rows.iter().find(|row| row.pid == pid).unwrap();
+        assert_eq!(row.status, "Zombie");
+        assert_eq!(row.memory_usage, 0, "a zombie holds no memory");
 
         child.0.wait().unwrap();
         let rows = collector.collect(&users, false, &HashMap::new()).unwrap();
@@ -1077,88 +1088,43 @@ mod pure_tests {
     }
 
     #[test]
-    fn listed_pids_fall_back_to_the_kernel_table_by_failure_kind() {
-        let classify = |code: i32, table: Option<&[u32]>| {
-            let mut kernel =
-                Some(table.map(|pids| pids.iter().map(|&pid| (pid, bsd(pid))).collect()));
-            listed_identity(7, error(code), &mut kernel, || unreachable!(), || None)
-        };
-        let available =
-            |identity| matches!(identity, IdentityRead::Available(bsd) if bsd.pbi_pid == 7);
-        assert!(available(classify(ESRCH, Some(&[7]))));
-        assert!(matches!(
-            classify(ESRCH, Some(&[8])),
-            IdentityRead::ConfirmedAbsent
-        ));
-        assert!(matches!(classify(ESRCH, None), IdentityRead::Unavailable));
-        assert!(available(classify(1, Some(&[7]))));
-        assert!(available(classify(13, Some(&[7]))));
-        assert!(matches!(classify(1, Some(&[8])), IdentityRead::Unavailable));
-        assert!(matches!(classify(13, None), IdentityRead::Unavailable));
-        assert!(matches!(classify(5, Some(&[7])), IdentityRead::Unavailable));
-
-        let mut kernel = None;
-        let mut loads = 0;
-        for pid in [7, 8] {
-            listed_identity(
-                pid,
-                error(ESRCH),
-                &mut kernel,
-                || {
-                    loads += 1;
-                    Some([(7, bsd(7)), (8, bsd(8))].into())
-                },
-                || unreachable!(),
-            );
+    fn a_pid_the_table_misses_has_ended_or_cannot_be_read() {
+        let classify = |code| unlisted_identity(error(code), true, || unreachable!());
+        assert!(matches!(classify(ESRCH), IdentityRead::ConfirmedAbsent));
+        for code in [1, 13, 5] {
+            assert!(matches!(classify(code), IdentityRead::Unavailable));
         }
-        assert_eq!(loads, 1, "one table read per collection");
         assert!(matches!(
-            listed_identity(9, Ok(bsd(9)), &mut kernel, || unreachable!(), || unreachable!()),
+            unlisted_identity(Ok(bsd(9)), true, || unreachable!()),
             IdentityRead::Available(bsd) if bsd.pbi_pid == 9
         ));
     }
 
     #[test]
-    fn listed_pids_use_single_lookup_only_when_the_table_is_unavailable() {
+    fn a_pid_is_looked_up_alone_only_when_the_table_is_denied() {
         for code in [ESRCH, 1, 13] {
-            let mut kernel = None;
-            let mut loads = 0;
-            for pid in [7, 8] {
-                let identity = listed_identity(
-                    pid,
-                    error(code),
-                    &mut kernel,
-                    || {
-                        loads += 1;
-                        None
-                    },
-                    || Some(bsd(pid)),
-                );
-                assert!(matches!(identity, IdentityRead::Available(bsd) if bsd.pbi_pid == pid));
-            }
-            assert_eq!(loads, 1);
             assert!(matches!(
-                listed_identity(9, error(code), &mut kernel, || unreachable!(), || None),
+                unlisted_identity(error(code), false, || Some(bsd(7))),
+                IdentityRead::Available(bsd) if bsd.pbi_pid == 7
+            ));
+            assert!(matches!(
+                unlisted_identity(error(code), false, || None),
                 IdentityRead::Unavailable
             ));
-            let mut kernel = Some(Some(HashMap::new()));
-            let identity = listed_identity(
-                7,
-                error(code),
-                &mut kernel,
-                || unreachable!(),
-                || unreachable!(),
-            );
-            if code == ESRCH {
-                assert!(matches!(identity, IdentityRead::ConfirmedAbsent));
-            } else {
-                assert!(matches!(identity, IdentityRead::Unavailable));
-            }
         }
         assert!(matches!(
-            listed_identity(7, error(5), &mut None, || unreachable!(), || unreachable!()),
+            unlisted_identity(error(5), false, || unreachable!()),
             IdentityRead::Unavailable
         ));
+    }
+
+    #[test]
+    fn metadata_is_read_five_times_then_once_in_twenty_samples() {
+        for pid in [1, 7, 20] {
+            assert!((0..5).all(|sample| reads_metadata(sample, pid)));
+            let late = (100..200).filter(|&sample| reads_metadata(sample, pid));
+            assert_eq!(late.count(), 5);
+        }
     }
 
     #[test]
