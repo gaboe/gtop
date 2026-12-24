@@ -3,11 +3,11 @@
 //! This module handles collection and monitoring of system-wide statistics
 //! including CPU, memory, network, and disk usage.
 
-use super::{GpuMonitor, PowerSourceTimeRead, SystemStats, TemperatureMonitor};
+use super::{GpuMonitor, InterfaceBytes, PowerSourceTimeRead, SystemStats, TemperatureMonitor};
 use std::fmt::Debug;
 use std::path::Path;
 use std::time::{Duration, Instant};
-use sysinfo::{Disk, DiskRefreshKind, Disks, Networks, System};
+use sysinfo::{Disk, DiskRefreshKind, Disks, System};
 
 #[cfg(target_os = "macos")]
 use std::{collections::HashMap, ffi::CString, os::unix::ffi::OsStrExt, path::PathBuf};
@@ -88,13 +88,9 @@ impl SystemMonitor {
     ///
     /// # Arguments
     ///
-    /// * `sys` - System information provider for initial readings
-    pub fn new(networks: &Networks) -> Self {
-        let (initial_rx, initial_tx) = network_totals(
-            networks
-                .values()
-                .map(|data| (data.total_received(), data.total_transmitted())),
-        );
+    /// * `networks` - The interface counters the first rates are measured from
+    pub fn new(networks: &InterfaceBytes) -> Self {
+        let (initial_rx, initial_tx) = network_totals(networks.values().copied());
         Self {
             last_network_update: (Instant::now(), initial_rx, initial_tx),
             network_interfaces: networks.keys().cloned().collect(),
@@ -117,7 +113,7 @@ impl SystemMonitor {
     pub fn collect_stats(
         &mut self,
         sys: &System,
-        networks: &Networks,
+        networks: &InterfaceBytes,
         disks: &Disks,
     ) -> SystemStats {
         self.collect_stats_with_power_source_time_read(
@@ -131,17 +127,13 @@ impl SystemMonitor {
     pub(crate) fn collect_stats_with_power_source_time_read(
         &mut self,
         sys: &System,
-        networks: &Networks,
+        networks: &InterfaceBytes,
         disks: &Disks,
         _power_source_time_read: PowerSourceTimeRead,
     ) -> SystemStats {
         let (network_rx, network_tx) = self.network_rates(
             networks.keys().cloned().collect(),
-            network_totals(
-                networks
-                    .values()
-                    .map(|data| (data.total_received(), data.total_transmitted())),
-            ),
+            network_totals(networks.values().copied()),
             Instant::now(),
         );
         let disk_stats = self.calculate_disk_stats_with(disks, real_free_bytes);
@@ -385,7 +377,7 @@ mod tests {
     /// Tests creation of system monitor
     #[test]
     fn test_system_monitor_creation() {
-        let networks = Networks::new();
+        let networks = InterfaceBytes::new();
         let monitor = SystemMonitor::new(&networks);
         assert_eq!(monitor.last_network_update.1, 0);
         assert_eq!(monitor.last_network_update.2, 0);
@@ -393,7 +385,7 @@ mod tests {
 
     #[test]
     fn storage_refresh_reads_a_fresh_disk_list_once_the_last_one_is_old() {
-        let mut monitor = SystemMonitor::new(&Networks::new());
+        let mut monitor = SystemMonitor::new(&InterfaceBytes::new());
         let mut disks = Disks::new();
         let mut reads = 0;
         monitor.refresh_disks_with(
@@ -436,7 +428,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn storage_tick_uses_the_paired_purgeable_value_and_last_good_live_free() {
-        let mut monitor = SystemMonitor::new(&Networks::new());
+        let mut monitor = SystemMonitor::new(&InterfaceBytes::new());
         let mut disks = Disks::new();
         let important_free_bytes = std::cell::Cell::new(0);
 
@@ -597,7 +589,7 @@ mod tests {
         file.sync_all().unwrap();
         drop(file);
 
-        let mut monitor = SystemMonitor::new(&Networks::new());
+        let mut monitor = SystemMonitor::new(&InterfaceBytes::new());
         monitor.disks_refreshed_at = Some(Instant::now() - DISK_REFRESH);
         monitor.refresh_disks(&mut disks);
         let refreshed_available = disks
@@ -622,9 +614,8 @@ mod tests {
     /// Tests system statistics collection
     #[test]
     fn test_stats_collection() {
-        let mut networks = Networks::new();
+        let networks = InterfaceBytes::new();
         let mut monitor = SystemMonitor::new(&networks);
-        networks.refresh(true);
         let sys = System::new_all();
         let disks = Disks::new_with_refreshed_list();
 
@@ -645,7 +636,7 @@ mod tests {
 
     #[test]
     fn storage_refresh_fills_an_empty_disk_list_with_the_system_volume() {
-        let mut monitor = SystemMonitor::new(&Networks::new());
+        let mut monitor = SystemMonitor::new(&InterfaceBytes::new());
         let mut disks = Disks::new();
         monitor.refresh_disks(&mut disks);
         assert!(disks
@@ -661,7 +652,7 @@ mod tests {
 
     #[test]
     fn storage_refresh_is_due_a_full_interval_after_the_last_one_finished() {
-        let mut monitor = SystemMonitor::new(&Networks::new());
+        let mut monitor = SystemMonitor::new(&InterfaceBytes::new());
         let mut disks = Disks::new();
         let start = Instant::now();
         let clock = std::cell::Cell::new(start);
@@ -694,7 +685,7 @@ mod tests {
 
     #[test]
     fn network_rates_divide_new_bytes_by_elapsed_time() {
-        let mut monitor = SystemMonitor::new(&Networks::new());
+        let mut monitor = SystemMonitor::new(&InterfaceBytes::new());
         let start = Instant::now();
         let interfaces: std::collections::BTreeSet<String> =
             ["en0".to_string()].into_iter().collect();
@@ -736,7 +727,7 @@ mod network_validity_tests {
     use super::*;
     #[test]
     fn unavailable_and_returning_interfaces_are_unknown() {
-        let networks = Networks::new();
+        let networks = InterfaceBytes::new();
         let mut monitor = SystemMonitor::new(&networks);
         let stats = monitor.collect_stats(&System::new(), &networks, &Disks::new());
         assert_eq!(stats.network_totals, None);

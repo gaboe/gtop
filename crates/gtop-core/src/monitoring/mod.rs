@@ -16,6 +16,7 @@ mod memory;
 mod memory_macos;
 #[cfg(target_os = "macos")]
 mod native_processes;
+mod network;
 mod port_monitor;
 mod process_monitor;
 #[cfg(target_os = "macos")]
@@ -27,6 +28,7 @@ mod types;
 pub(crate) use battery::PowerSourceTimeRead;
 pub use gpu_monitor::GpuMonitor;
 pub use gpu_process_monitor::GpuProcessMonitor;
+pub use network::{InterfaceBytes, NetworkReader};
 pub use port_monitor::collect_ports_by_pid;
 pub use process_monitor::ProcessMonitor;
 pub use system_monitor::SystemMonitor;
