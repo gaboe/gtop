@@ -33,10 +33,6 @@ pub struct ProcessInfo {
     pub threads: Option<u32>,
     /// Environment variables
     pub environ: Vec<String>,
-    /// Root directory of the process
-    pub root: String,
-    /// Virtual memory usage in bytes
-    pub virtual_memory: u64,
     /// Process start time (Unix timestamp)
     pub start_time: u64,
     /// Process running time in seconds
@@ -45,8 +41,6 @@ pub struct ProcessInfo {
     pub disk_usage: (u64, u64),
     /// Seconds between the valid disk samples, when the collector can report them.
     pub disk_sample_seconds: Option<f64>,
-    /// Session ID of the process
-    pub session_id: Option<u32>,
     /// Local bound ports (TCP LISTEN + UDP). Empty when port collection is skipped.
     pub ports: Vec<u16>,
 }

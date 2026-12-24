@@ -137,8 +137,7 @@ impl ProcessMonitor {
             .with_disk_usage()
             .with_user(UpdateKind::OnlyIfNotSet)
             .with_cmd(UpdateKind::OnlyIfNotSet)
-            .with_exe(UpdateKind::OnlyIfNotSet)
-            .with_root(UpdateKind::OnlyIfNotSet);
+            .with_exe(UpdateKind::OnlyIfNotSet);
         if include_environ {
             kind = kind.with_environ(UpdateKind::OnlyIfNotSet);
         }
@@ -373,16 +372,10 @@ pub(super) fn process_row(
         } else {
             Vec::new()
         },
-        root: process
-            .root()
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_default(),
-        virtual_memory: process.virtual_memory(),
         start_time,
         run_time: run_time(start_time, current_time),
         disk_usage: (disk_usage.read_bytes, disk_usage.written_bytes),
         disk_sample_seconds: None,
-        session_id: process.session_id().map(|id| id.as_u32()),
         ports: ports_by_pid.get(&pid).cloned().unwrap_or_default(),
     }
 }
