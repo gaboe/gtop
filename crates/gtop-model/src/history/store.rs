@@ -710,7 +710,11 @@ fn compact(tx: &Transaction<'_>, now: u64) -> Result<bool> {
         [SqlU64(boundary_hour)],
     )?;
     rebuild_hour(tx, boundary_hour)?;
-    collect_names(tx)?;
+    // Finding the unused names reads the whole process table, millions of rows, while a
+    // compaction removes ten minutes. A name may wait for the first one of the next day.
+    if cutoff / 1440 != watermark / 1440 {
+        collect_names(tx)?;
+    }
     tx.execute("UPDATE meta SET compacted_before=?1", [SqlU64(cutoff)])?;
     Ok(true)
 }
@@ -1156,7 +1160,7 @@ mod tests {
             1
         );
         assert_eq!(s.view_data(60..120, &VecDeque::new()).unwrap().1.len(), 300);
-        s.append(std::iter::empty(), 7 * 1440 + 110).unwrap();
+        s.append(std::iter::empty(), 8 * 1440 + 110).unwrap();
         assert_eq!(
             s.connection
                 .query_row("SELECT COUNT(*) FROM names", [], |r| r.get::<_, i64>(0))
@@ -1796,6 +1800,33 @@ mod tests {
             )
             .unwrap();
         assert_eq!(count, 0);
+    }
+
+    #[test]
+    fn unused_names_go_with_the_first_compaction_of_a_day() {
+        let f = Fixture::new();
+        let mut store = f.open(100);
+        let day = 10 * 1440;
+        store.append(std::iter::empty(), day + 10).unwrap();
+        store
+            .connection
+            .execute("INSERT INTO names(name) VALUES('unused')", [])
+            .unwrap();
+        let unused = |store: &Store| -> i64 {
+            store
+                .connection
+                .query_row("SELECT COUNT(*) FROM names", [], |r| r.get(0))
+                .unwrap()
+        };
+        store.append(std::iter::empty(), day + 20).unwrap();
+        assert_eq!(unused(&store), 1, "the same day leaves the names alone");
+        let compacted: u64 = store
+            .connection
+            .query_row("SELECT compacted_before FROM meta", [], |r| unsigned(r, 0))
+            .unwrap();
+        assert_eq!(compacted, day + 20 - 7 * 1440, "the rows are compacted");
+        store.append(std::iter::empty(), day + 1440).unwrap();
+        assert_eq!(unused(&store), 0);
     }
 
     #[test]
