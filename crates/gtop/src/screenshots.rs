@@ -72,7 +72,6 @@ pub(super) fn snapshot() -> Snapshot {
             };
             p.argv = vec![p.executable.clone()];
             p.command = p.executable.clone();
-            p.root = "/Users/demo/Projects/hello-mac".into();
             p.environ = vec!["USER=demo".into(), "HOSTNAME=demo-mac".into()];
             p.threads = Some(4 + i as u32 % 20);
             p.start_time = 1_799_990_000;

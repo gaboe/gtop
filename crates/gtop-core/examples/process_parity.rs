@@ -54,18 +54,12 @@ fn main() {
                     n.executable == a.executable,
                 ),
                 ("argv", a.argv == b.argv, n.argv == a.argv),
-                ("root", a.root == b.root, n.root == a.root),
                 (
                     "start_time",
                     a.start_time == b.start_time,
                     n.start_time == a.start_time,
                 ),
                 ("threads", a.threads == b.threads, n.threads == a.threads),
-                (
-                    "session_id",
-                    a.session_id == b.session_id,
-                    n.session_id == a.session_id,
-                ),
                 ("environ", a.environ == b.environ, n.environ == a.environ),
                 ("ports", a.ports == b.ports, n.ports == a.ports),
             ];
@@ -82,7 +76,13 @@ fn main() {
                     static_skipped += 1;
                 }
             }
-            if tick > 0 && a.status == b.status && n.status != a.status {
+            // sysinfo also tells sleeping processes from running ones, by a thread
+            // that most processes do not have.
+            let zombie = |status: &str| status == "Zombie";
+            if tick > 0
+                && zombie(&a.status) == zombie(&b.status)
+                && zombie(&n.status) != zombie(&a.status)
+            {
                 status_errors += 1;
                 eprintln!(
                     "status tick={tick} pid={pid} before={} native={} after={}",

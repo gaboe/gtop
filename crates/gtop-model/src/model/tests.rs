@@ -17,13 +17,10 @@ fn process(pid: u32, name: &str, cpu: f32, ports: Vec<u16>) -> ProcessInfo {
         command: format!("/bin/{name} --server"),
         threads: None,
         environ: vec![],
-        root: "/".into(),
-        virtual_memory: 0,
         start_time: 10,
         run_time: 60,
         disk_usage: (0, 0),
         disk_sample_seconds: None,
-        session_id: None,
         ports,
     }
 }

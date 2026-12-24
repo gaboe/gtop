@@ -14,10 +14,10 @@ use std::{
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
 const PROC_PIDTBSDINFO: i32 = 3;
-const PROC_PIDTASKINFO: i32 = 4;
-const PROC_PIDTHREADINFO: i32 = 5;
-const PROC_PIDVNODEPATHINFO: i32 = 9;
 const RUSAGE_INFO_V2: i32 = 2;
+/// How many samples read the metadata of a process that shows none. A new process
+/// may not have its arguments yet, and the kernel never gives those of some others.
+const METADATA_READS: u8 = 5;
 const ESRCH: i32 = 3;
 const ENOMEM: i32 = 12;
 
@@ -49,43 +49,6 @@ struct proc_bsdinfo {
 }
 #[repr(C)]
 #[derive(Default, Debug)]
-struct proc_taskinfo {
-    pub pti_virtual_size: u64,
-    pub pti_resident_size: u64,
-    pub pti_total_user: u64,
-    pub pti_total_system: u64,
-    pub pti_threads_user: u64,
-    pub pti_threads_system: u64,
-    pub pti_policy: i32,
-    pub pti_faults: i32,
-    pub pti_pageins: i32,
-    pub pti_cow_faults: i32,
-    pub pti_messages_sent: i32,
-    pub pti_messages_received: i32,
-    pub pti_syscalls_mach: i32,
-    pub pti_syscalls_unix: i32,
-    pub pti_csw: i32,
-    pub pti_threadnum: i32,
-    pub pti_numrunning: i32,
-    pub pti_priority: i32,
-}
-#[repr(C)]
-#[derive(Debug)]
-struct proc_threadinfo {
-    pub pth_user_time: u64,
-    pub pth_system_time: u64,
-    pub pth_cpu_usage: i32,
-    pub pth_policy: i32,
-    pub pth_run_state: i32,
-    pub pth_flags: i32,
-    pub pth_sleep_time: i32,
-    pub pth_curpri: i32,
-    pub pth_priority: i32,
-    pub pth_maxpriority: i32,
-    pub pth_name: [i8; 64],
-}
-#[repr(C)]
-#[derive(Default, Debug)]
 struct rusage_info_v2 {
     pub ri_uuid: [u8; 16],
     pub ri_user_time: u64,
@@ -108,55 +71,12 @@ struct rusage_info_v2 {
     pub ri_diskio_byteswritten: u64,
 }
 
-#[repr(C)]
-struct vinfo_stat {
-    pub vst_dev: u32,
-    pub vst_mode: u16,
-    pub vst_nlink: u16,
-    pub vst_ino: u64,
-    pub vst_uid: u32,
-    pub vst_gid: u32,
-    pub vst_atime: i64,
-    pub vst_atimensec: i64,
-    pub vst_mtime: i64,
-    pub vst_mtimensec: i64,
-    pub vst_ctime: i64,
-    pub vst_ctimensec: i64,
-    pub vst_birthtime: i64,
-    pub vst_birthtimensec: i64,
-    pub vst_size: i64,
-    pub vst_blocks: i64,
-    pub vst_blksize: i32,
-    pub vst_flags: u32,
-    pub vst_gen: u32,
-    pub vst_rdev: u32,
-    pub vst_qspare: [i64; 2],
-}
-#[repr(C)]
-struct vnode_info {
-    pub vi_stat: vinfo_stat,
-    pub vi_type: i32,
-    pub vi_pad: i32,
-    pub vi_fsid: [i32; 2],
-}
-#[repr(C)]
-struct vnode_info_path {
-    pub vip_vi: vnode_info,
-    pub vip_path: [[u8; 32]; 32],
-}
-#[repr(C)]
-struct proc_vnodepathinfo {
-    pub pvi_cdir: vnode_info_path,
-    pub pvi_rdir: vnode_info_path,
-}
-
 #[link(name = "proc")]
 unsafe extern "C" {
     fn proc_listallpids(buffer: *mut c_void, bytes: i32) -> i32;
     fn proc_pidinfo(pid: i32, flavor: i32, arg: u64, buffer: *mut c_void, bytes: i32) -> i32;
     fn proc_pid_rusage(pid: i32, flavor: i32, buffer: *mut c_void) -> i32;
     fn mach_timebase_info(info: *mut Timebase) -> i32;
-    fn getsid(pid: i32) -> i32;
 }
 #[repr(C)]
 #[derive(Default)]
@@ -292,6 +212,7 @@ fn bsd_info(pid: u32) -> Result<proc_bsdinfo, std::io::Error> {
 struct Record {
     identity: (u64, u64),
     row: ProcessInfo,
+    metadata_reads: u8,
     cpu_sample: Option<(u64, Instant)>,
     disk_sample: Option<((u64, u64), Instant)>,
 }
@@ -404,16 +325,6 @@ fn unavailable_row(cached: &ProcessInfo, include_environ: bool) -> ProcessInfo {
     row
 }
 
-/// The root directory of a process that has one set, such as a chroot.
-fn root_path(vnodes: &proc_vnodepathinfo) -> Option<String> {
-    if vnodes.pvi_rdir.vip_vi.vi_stat.vst_dev == 0 {
-        return None;
-    }
-    let bytes = vnodes.pvi_rdir.vip_path.as_flattened();
-    let end = bytes.iter().position(|b| *b == 0).unwrap_or(bytes.len());
-    Some(String::from_utf8_lossy(&bytes[..end]).into_owned())
-}
-
 fn bsd_name(bsd: &proc_bsdinfo) -> String {
     let bytes: Vec<u8> = bsd
         .pbi_name
@@ -430,19 +341,6 @@ fn fill_user<'a>(user: &mut String, uid: u32, mut users: impl Iterator<Item = (u
         *user = users
             .find(|(id, _)| *id == uid)
             .map_or_else(|| uid.to_string(), |(_, name)| name.to_owned());
-    }
-}
-
-/// A runnable process is sleeping when its thread waits.
-fn run_status(bsd_status: u32, run_state: impl FnOnce() -> Option<i32>) -> sysinfo::ProcessStatus {
-    if bsd_status == 2 {
-        match run_state() {
-            Some(3) => sysinfo::ProcessStatus::Sleep,
-            Some(1) | None => sysinfo::ProcessStatus::Run,
-            _ => sysinfo::ProcessStatus::Unknown(0),
-        }
-    } else {
-        sysinfo::ProcessStatus::from(bsd_status)
     }
 }
 
@@ -550,7 +448,7 @@ impl Collector {
             },
         })
         .ok_or("macOS could not enumerate processes")?;
-        let mut kernel = None;
+        let mut kernel = Some(kernel_processes());
         let mut live = HashSet::new();
         let mut metadata = Vec::new();
         let mut samples = Vec::new();
@@ -559,13 +457,21 @@ impl Collector {
                 continue;
             }
             let pid = pid as u32;
-            let identity = listed_identity(
-                pid,
-                self.read_bsd_info(pid),
-                &mut kernel,
-                kernel_processes,
-                || kernel_process(pid),
-            );
+            // The table holds every process at one read. A PID it misses came or went
+            // after the list, or the table is denied.
+            let listed = kernel
+                .as_mut()
+                .and_then(|table| table.as_mut()?.remove(&pid));
+            let identity = match listed {
+                Some(bsd) => IdentityRead::Available(bsd),
+                None => listed_identity(
+                    pid,
+                    self.read_bsd_info(pid),
+                    &mut kernel,
+                    kernel_processes,
+                    || kernel_process(pid),
+                ),
+            };
             #[cfg(test)]
             let identity = if self.confirmed_absent_identity == Some(pid) {
                 self.confirmed_absent_identity = None;
@@ -596,7 +502,7 @@ impl Collector {
             if self
                 .records
                 .get(&pid)
-                .is_some_and(|r| needs_metadata(&r.row))
+                .is_some_and(|r| needs_metadata(&r.row) && r.metadata_reads < METADATA_READS)
             {
                 metadata.push(Pid::from_u32(pid));
             }
@@ -608,8 +514,7 @@ impl Collector {
             let mut kind = ProcessRefreshKind::nothing()
                 .with_user(UpdateKind::OnlyIfNotSet)
                 .with_cmd(UpdateKind::OnlyIfNotSet)
-                .with_exe(UpdateKind::OnlyIfNotSet)
-                .with_root(UpdateKind::OnlyIfNotSet);
+                .with_exe(UpdateKind::OnlyIfNotSet);
             if include_environ {
                 kind = kind.with_environ(UpdateKind::OnlyIfNotSet);
             }
@@ -624,13 +529,6 @@ impl Collector {
                 continue;
             };
             let sampled = Instant::now();
-            let task = info::<proc_taskinfo>(pid, PROC_PIDTASKINFO);
-            #[cfg(test)]
-            let task = task.filter(|_| self.unavailable_counters != Some(pid));
-            let cpu = task.as_ref().map(|task| {
-                (task.pti_total_user.saturating_add(task.pti_total_system) as f64 * nanos_per_unit)
-                    as u64
-            });
             let mut usage = rusage_info_v2::default();
             let read_ok = unsafe {
                 proc_pid_rusage(
@@ -639,15 +537,21 @@ impl Collector {
                     (&mut usage as *mut rusage_info_v2).cast(),
                 )
             } == 0;
-            let disk = read_ok.then_some((usage.ri_diskio_bytesread, usage.ri_diskio_byteswritten));
-            let footprint = read_ok.then_some(usage.ri_phys_footprint);
             #[cfg(test)]
-            let disk = if self.unavailable_counters == Some(pid) {
+            let read_ok = if self.unavailable_counters == Some(pid) {
                 self.unavailable_counters = None;
-                None
+                false
             } else {
-                disk
+                read_ok
             };
+            let usage = read_ok.then_some(usage);
+            let cpu = usage.as_ref().map(|usage| {
+                (usage.ri_user_time.saturating_add(usage.ri_system_time) as f64 * nanos_per_unit)
+                    as u64
+            });
+            let disk = usage
+                .as_ref()
+                .map(|usage| (usage.ri_diskio_bytesread, usage.ri_diskio_byteswritten));
             let existing = self.records.contains_key(&pid);
             if !existing {
                 let Some(process) = sys.process(Pid::from_u32(pid)) else {
@@ -658,6 +562,7 @@ impl Collector {
                     Record {
                         identity: (bsd.pbi_start_tvsec, bsd.pbi_start_tvusec),
                         row: process_row(pid, process, users, include_environ, ports, None, now),
+                        metadata_reads: 0,
                         cpu_sample: None,
                         disk_sample: self
                             .last_collection
@@ -679,6 +584,7 @@ impl Collector {
             }
             let record = self.records.get_mut(&pid).unwrap();
             if needs_metadata(&record.row) {
+                record.metadata_reads = record.metadata_reads.saturating_add(1);
                 if let Some(process) = sys.process(Pid::from_u32(pid)) {
                     if record.row.name.is_empty() {
                         record.row.name = process.name().to_string_lossy().into_owned();
@@ -695,14 +601,6 @@ impl Collector {
                         .unwrap_or_default();
                 }
             }
-            if record.row.root.is_empty() {
-                if let Some(root) = info::<proc_vnodepathinfo>(pid, PROC_PIDVNODEPATHINFO)
-                    .as_ref()
-                    .and_then(root_path)
-                {
-                    record.row.root = root;
-                }
-            }
             if record.row.name.is_empty() {
                 record.row.name = bsd_name(&bsd);
             }
@@ -714,19 +612,11 @@ impl Collector {
             record.row.start_time = bsd.pbi_start_tvsec;
             record.row.ppid = bsd.pbi_ppid;
             let mut row = record.row.clone();
-            {
-                row.ppid = bsd.pbi_ppid;
-                row.start_time = bsd.pbi_start_tvsec;
-                let status = run_status(bsd.pbi_status, || {
-                    info::<proc_threadinfo>(pid, PROC_PIDTHREADINFO).map(|t| t.pth_run_state)
-                });
-                row.status = ProcessMonitor::format_status(status);
-            }
-            row.memory_usage = task.as_ref().map_or(0, |task| task.pti_resident_size);
-            row.memory_footprint = footprint;
-            row.virtual_memory = task.as_ref().map_or(0, |task| task.pti_virtual_size);
+            row.status =
+                ProcessMonitor::format_status(sysinfo::ProcessStatus::from(bsd.pbi_status));
+            row.memory_usage = usage.as_ref().map_or(0, |usage| usage.ri_resident_size);
+            row.memory_footprint = usage.as_ref().map(|usage| usage.ri_phys_footprint);
             row.run_time = run_time(row.start_time, now);
-            row.session_id = u32::try_from(unsafe { getsid(pid as i32) }).ok();
             row.ports = ports.get(&pid).cloned().unwrap_or_default();
             if !include_environ {
                 row.environ.clear();
@@ -777,11 +667,7 @@ mod tests {
         assert_eq!(std::mem::size_of::<KernelProcess>(), 648);
         assert_eq!(std::mem::align_of::<KernelProcess>(), 8);
         assert_eq!(std::mem::size_of::<proc_bsdinfo>(), 136);
-        assert_eq!(std::mem::size_of::<proc_taskinfo>(), 96);
-        assert_eq!(std::mem::size_of::<proc_threadinfo>(), 112);
         assert_eq!(std::mem::size_of::<rusage_info_v2>(), 160);
-        assert_eq!(std::mem::size_of::<proc_vnodepathinfo>(), 2352);
-        assert_eq!(std::mem::offset_of!(proc_vnodepathinfo, pvi_rdir), 1176);
     }
 
     #[test]
@@ -840,7 +726,6 @@ mod tests {
         assert!(first.environ.is_empty());
         assert!(first.memory_usage >= 16 * 1024 * 1024);
         assert!(first.memory_footprint.is_some_and(|bytes| bytes > 0));
-        assert!(first.virtual_memory >= first.memory_usage);
         assert_eq!(first.ports, [12345]);
         collector.unavailable_identity = Some(child.0.id());
         let unavailable = collector.collect(&users, false, &ports).unwrap();
@@ -862,7 +747,6 @@ mod tests {
         assert_eq!(row.command, first.command);
         assert_eq!(row.executable, first.executable);
         assert_eq!(row.argv, first.argv);
-        assert_eq!(row.root, first.root);
         assert_eq!(row.start_time, first.start_time);
         assert_eq!(row.ppid, std::process::id());
         assert!(row
@@ -1352,20 +1236,6 @@ mod pure_tests {
     }
 
     #[test]
-    fn root_path_reads_a_set_root_directory() {
-        // SAFETY: the vnode path record holds only integers and byte arrays.
-        let mut vnodes: proc_vnodepathinfo = unsafe { std::mem::zeroed() };
-        vnodes.pvi_rdir.vip_path[0][..6].copy_from_slice(b"/jail\0");
-        assert_eq!(
-            root_path(&vnodes),
-            None,
-            "a zero device means no root is set"
-        );
-        vnodes.pvi_rdir.vip_vi.vi_stat.vst_dev = 1;
-        assert_eq!(root_path(&vnodes).as_deref(), Some("/jail"));
-    }
-
-    #[test]
     fn bsd_name_stops_at_the_first_nul() {
         let mut info = bsd(7);
         for (slot, byte) in info.pbi_name.iter_mut().zip(b"sleep\0junk") {
@@ -1388,16 +1258,6 @@ mod pure_tests {
         let mut user = "alice".to_string();
         fill_user(&mut user, 0, users.into_iter());
         assert_eq!(user, "alice");
-    }
-
-    #[test]
-    fn runnable_status_follows_the_thread_run_state() {
-        use sysinfo::ProcessStatus;
-        assert_eq!(run_status(2, || Some(3)), ProcessStatus::Sleep);
-        assert_eq!(run_status(2, || Some(1)), ProcessStatus::Run);
-        assert_eq!(run_status(2, || None), ProcessStatus::Run);
-        assert_eq!(run_status(2, || Some(5)), ProcessStatus::Unknown(0));
-        assert_eq!(run_status(5, || unreachable!()), ProcessStatus::Zombie);
     }
 
     #[test]
