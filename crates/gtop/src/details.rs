@@ -2330,8 +2330,8 @@ mod tests {
                     .child(crate::rack::screws(&self.0, "details"))
                     .child(detail_header(
                         74412,
-                        "user",
-                        "Rust test or build binary of mini_speed_is_a_long_process_name",
+                        "examplelogin",
+                        "Rust test or build binary of sensor_box_is_a_long_process_name",
                         Some("EXITED · last seen 12:34:56"),
                         &self.0,
                     ))

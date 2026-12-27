@@ -335,17 +335,17 @@ mod tests {
     #[test]
     fn build_and_test_names_resolve_before_path_fallback() {
         for name in [
-            "mini_speed_reader_firmware-d89a92ccf166f61b",
-            "mini_speed_reader_firmware-796e1d60ea54cad7",
-            "mini_speed_reader_firmware-5d351cac350b054f",
-            "mini_speed_reader_firmware-933c8b697cfdb27a",
-            "mini_speed_reader_firmware-54941cf2cd547ec6",
-            "mini_speed_reader_firmware-aff03edcda2a13be",
+            "sensor_board_firmware-d89a92ccf166f61b",
+            "sensor_board_firmware-796e1d60ea54cad7",
+            "sensor_board_firmware-5d351cac350b054f",
+            "sensor_board_firmware-933c8b697cfdb27a",
+            "sensor_board_firmware-54941cf2cd547ec6",
+            "sensor_board_firmware-aff03edcda2a13be",
             "account_tests-f7d829b1817a0b4a",
-            "readmaxer-d9b077a1e2074261",
+            "text_viewer-d9b077a1e2074261",
             "library_routes_tests-f724a15104d2ece7",
-            "acta-ef192c1ed6ad40e5",
-            "acta-568ba7485530c996",
+            "notes-ef192c1ed6ad40e5",
+            "notes-568ba7485530c996",
         ] {
             let found = identity(name, "/System/fixture");
             assert_eq!(
@@ -359,11 +359,11 @@ mod tests {
             assert_eq!(found.source, "from its name");
         }
         for name in [
-            "SabFx.Cqrs.Wolverine.Tests",
-            "AppFx.Workflows.Tests",
-            "Nexus.Roslyn.DomainLayer.Analyzers.Tests",
-            "Nexus.Roslyn.InfrastructureLayer.Analyzers.Tests",
-            "Nexus.Roslyn.Common.CodeFixes.Tests",
+            "Example.Messaging.Tests",
+            "Example.Workflows.Tests",
+            "Example.Roslyn.Domain.Analyzers.Tests",
+            "Example.Roslyn.Storage.Analyzers.Tests",
+            "Example.Roslyn.CodeFixes.Tests",
         ] {
             let found = identity(name, "/Applications/Runner.app/runner");
             assert_eq!(found.what, format!(".NET test project {name}"));
@@ -378,7 +378,7 @@ mod tests {
             ".Tests",
             "app.tests",
             "app.Tests.dll",
-            "acta-final",
+            "notes-final",
             "base-barrier",
         ] {
             assert_eq!(

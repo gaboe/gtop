@@ -52,7 +52,7 @@ components:
 The visual world is a VFD rack instrument. The app runs in Operate mode.
 Recessed readouts sit inside flat metal plates. Dense rows keep process names and resource values visible beside the system readings.
 
-This document describes the native GPUI app in `crates/gtop`.
+This document describes the design in `crates/gtop`, the GPUI build. The installed NSH app in `crates/gtop-nsh` follows it.
 The default palette is Amber. Palette changes preserve the same geometry and semantic color roles.
 
 ## Colors
@@ -200,11 +200,10 @@ The palette panel scrolls when saved copies exceed the available height.
 - Do retain exact units, fixed-width data, and separate printed labels.
 - Do reuse the authored unit glyphs and cached glow.
 - Do preserve square controls and the dense row geometry.
-- Don't replace the native table with the old HTML prototype styling.
 - Don't add glow to the light palette.
 - Don't communicate a warning through color alone.
 - Don't add effects that increase the monitor's per-tick work without measured evidence.
 
-Source files: [palette.rs](crates/gtop/src/palette.rs), [theme.rs](crates/gtop/src/theme.rs),
+Source files: [palette.rs](crates/gtop-model/src/palette.rs), [theme.rs](crates/gtop/src/theme.rs),
 [rack.rs](crates/gtop/src/rack.rs), [glow.rs](crates/gtop/src/glow.rs),
 [process_table.rs](crates/gtop/src/process_table.rs), and [main.rs](crates/gtop/src/main.rs).

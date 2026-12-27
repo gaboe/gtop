@@ -1,10 +1,7 @@
 //! Repository tasks for gtop. Run `cargo xtask <task> --help`.
-//! Each task replaces a script that used to live under crates/gtop, scripts,
-//! crates/gtop-core/benches or tools/history-bench.
 
 mod compare;
 mod draw_benchmark;
-mod history;
 mod nsh_compare;
 mod package_macos;
 mod perf_report;
@@ -17,7 +14,6 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{Context, Result};
-use clap::builder::PossibleValuesParser;
 use clap::{Arg, ArgMatches, Command};
 
 /// The parsed command line: one task.
@@ -43,43 +39,6 @@ enum Task {
     NshSampleBuckets(sample_buckets::Args),
     /// Run the full Monitor draw benchmark on a patched GPUI copy.
     DrawBenchmark(draw_benchmark::Args),
-    /// Alternate fresh-process JSON and SQLite trials.
-    HistoryRun {
-        /// Fixture JSON.
-        input: PathBuf,
-        /// Fresh output directory.
-        output: PathBuf,
-        trials: u64,
-    },
-    /// Sample one benchmark child with sample(1).
-    HistoryProfile {
-        /// Fixture JSON.
-        input: PathBuf,
-        /// Seed store directory.
-        store: PathBuf,
-        /// Output directory.
-        output: PathBuf,
-        /// Storage format to profile.
-        mode: String,
-    },
-    /// Check a replayed history database against its fixture.
-    HistoryAudit(history::audit::Args),
-    /// Repeat a day 30 times and measure sizes.
-    HistorySize {
-        /// Fixture JSON.
-        input: PathBuf,
-        /// Seed directory that holds history.sqlite.
-        seed: PathBuf,
-        /// Fresh output directory.
-        output: PathBuf,
-    },
-    /// Measure storage layout variants of a history database.
-    HistorySizeLevers {
-        /// Source history.sqlite.
-        source: PathBuf,
-        /// Fresh output directory.
-        output: PathBuf,
-    },
 }
 
 impl Cli {
@@ -110,49 +69,6 @@ impl Cli {
             .subcommand(draw_benchmark::Args::augment(
                 Command::new("draw-benchmark").about("Run the full Monitor draw benchmark on a patched GPUI copy"),
             ))
-            .subcommand(
-                Command::new("history-run")
-                    .about("Alternate fresh-process JSON and SQLite trials")
-                    .arg(positional_path("input", "INPUT", "Fixture JSON"))
-                    .arg(positional_path("output", "OUTPUT", "Fresh output directory"))
-                    .arg(
-                        Arg::new("trials")
-                            .long("trials")
-                            .value_name("TRIALS")
-                            .default_value("5")
-                            .value_parser(clap::value_parser!(u64)),
-                    ),
-            )
-            .subcommand(
-                Command::new("history-profile")
-                    .about("Sample one benchmark child with sample(1)")
-                    .arg(positional_path("input", "INPUT", "Fixture JSON"))
-                    .arg(positional_path("store", "STORE", "Seed store directory"))
-                    .arg(positional_path("output", "OUTPUT", "Output directory"))
-                    .arg(
-                        Arg::new("mode")
-                            .value_name("MODE")
-                            .help("Storage format to profile")
-                            .required(true)
-                            .value_parser(PossibleValuesParser::new(["json", "sqlite"])),
-                    ),
-            )
-            .subcommand(history::audit::Args::augment(
-                Command::new("history-audit").about("Check a replayed history database against its fixture"),
-            ))
-            .subcommand(
-                Command::new("history-size")
-                    .about("Repeat a day 30 times and measure sizes")
-                    .arg(positional_path("input", "INPUT", "Fixture JSON"))
-                    .arg(positional_path("seed", "SEED", "Seed directory that holds history.sqlite"))
-                    .arg(positional_path("output", "OUTPUT", "Fresh output directory")),
-            )
-            .subcommand(
-                Command::new("history-size-levers")
-                    .about("Measure storage layout variants of a history database")
-                    .arg(positional_path("source", "SOURCE", "Source history.sqlite"))
-                    .arg(positional_path("output", "OUTPUT", "Fresh output directory")),
-            )
     }
 
     /// Reads the parsed command line back into the task it names.
@@ -170,27 +86,6 @@ impl Cli {
             "nsh-compare" => Task::NshCompare(nsh_compare::Args::from_matches(sub)),
             "nsh-sample-buckets" => Task::NshSampleBuckets(sample_buckets::Args::from_matches(sub)),
             "draw-benchmark" => Task::DrawBenchmark(draw_benchmark::Args::from_matches(sub)),
-            "history-run" => Task::HistoryRun {
-                input: arg_value(sub, "input"),
-                output: arg_value(sub, "output"),
-                trials: arg_value(sub, "trials"),
-            },
-            "history-profile" => Task::HistoryProfile {
-                input: arg_value(sub, "input"),
-                store: arg_value(sub, "store"),
-                output: arg_value(sub, "output"),
-                mode: arg_value(sub, "mode"),
-            },
-            "history-audit" => Task::HistoryAudit(history::audit::Args::from_matches(sub)),
-            "history-size" => Task::HistorySize {
-                input: arg_value(sub, "input"),
-                seed: arg_value(sub, "seed"),
-                output: arg_value(sub, "output"),
-            },
-            "history-size-levers" => Task::HistorySizeLevers {
-                source: arg_value(sub, "source"),
-                output: arg_value(sub, "output"),
-            },
             other => unreachable!("clap rejects the unknown task {other}"),
         };
         Self { task }
@@ -255,27 +150,5 @@ fn real_main() -> Result<ExitCode> {
         Task::NshCompare(args) => nsh_compare::run(&root, &args),
         Task::NshSampleBuckets(args) => sample_buckets::run(&args),
         Task::DrawBenchmark(args) => draw_benchmark::run(&root, &args),
-        Task::HistoryRun {
-            input,
-            output,
-            trials,
-        } => history::run::run(&root, &input, &output, trials).map(|()| ExitCode::SUCCESS),
-        Task::HistoryProfile {
-            input,
-            store,
-            output,
-            mode,
-        } => {
-            history::profile::run(&root, &input, &store, &output, &mode).map(|()| ExitCode::SUCCESS)
-        }
-        Task::HistoryAudit(args) => history::audit::run(&args).map(|()| ExitCode::SUCCESS),
-        Task::HistorySize {
-            input,
-            seed,
-            output,
-        } => history::size::run(&root, &input, &seed, &output).map(|()| ExitCode::SUCCESS),
-        Task::HistorySizeLevers { source, output } => {
-            history::levers::run(&source, &output).map(|()| ExitCode::SUCCESS)
-        }
     }
 }

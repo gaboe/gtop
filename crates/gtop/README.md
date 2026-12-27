@@ -1,4 +1,6 @@
-# Run gtop with a native GPUI window
+# Run the earlier GPUI build
+
+The installed app is `crates/gtop-nsh`. This crate is the GPUI build before it, kept to compare the two.
 
 From the repository root, run:
 
@@ -7,14 +9,6 @@ cargo run --release -p gtop
 ```
 
 The app uses `gtop-core` for system monitoring. It does not start a webview.
-
-To create an ad hoc signed macOS bundle, run:
-
-```sh
-cargo xtask package-macos
-```
-
-The bundle is `target/gtop-native/gtop.app`. Packaging does not install it in `/Applications`.
 
 Click a table header to sort. Click it again to reverse the order. Search accepts names, commands, PID substrings, and comma-separated alternatives. Use `:3000` or `port:3000` to find a local bound port. While the window is visible and not paused, gtop refreshes its port cache every 10 seconds. A valid port search also collects ports on each sample.
 

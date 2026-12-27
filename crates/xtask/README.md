@@ -11,8 +11,8 @@ Run these as `cargo xtask <task>` from the repository root. The Python and shell
 Run the performance telemetry report with a copy of the app database.
 
 ```sh
-rtk proxy cargo xtask perf-report "$HOME/Library/Application Support/gtop/perf.sqlite"
-rtk proxy cargo test -p xtask perf_report -- --nocapture
+cargo xtask perf-report "$HOME/Library/Application Support/gtop/perf.sqlite"
+cargo test -p xtask perf_report -- --nocapture
 ```
 
 The report opens the source database read-only, copies it to a temporary SQLite file, and reads the copy. It prints median, p90, and p95 CPU use of one core for each UTC hour, app version, window state, and mean-load bucket. It also prints draws per minute, mean draw time, sampler runs per minute, mean sampler time, and mean whole-machine CPU busy percent. Rows without load data use the `unknown` bucket.
@@ -22,10 +22,10 @@ The report opens the source database read-only, copies it to a temporary SQLite 
 Run on macOS from the repository root. Fetch pinned dependencies before the first run.
 
 ```sh
-rtk proxy cargo fetch --locked
-rtk proxy cargo xtask draw-benchmark --mode validate
-rtk proxy cargo xtask draw-benchmark --mode clean
-rtk proxy cargo xtask draw-benchmark --mode clean --interactions
+cargo fetch --locked
+cargo xtask draw-benchmark --mode validate
+cargo xtask draw-benchmark --mode clean
+cargo xtask draw-benchmark --mode clean --interactions
 ```
 
 No native window opens. The release profile stays at opt-level 3, fat LTO, one codegen unit, and no incremental compilation. Each state gets five warmup draws and 31 measured draws. Use `--samples 5` for a short run. Use `--debug` only to check the tool.
@@ -35,7 +35,7 @@ The fixture has 1000 processes, 14 cores, a 1480x960 viewport, populated history
 Select the realistic smaller control with these variables.
 
 ```sh
-rtk proxy env GTOP_DRAW_PROCESSES=100 GTOP_DRAW_CORES=4 GTOP_DRAW_WIDTH=1200 GTOP_DRAW_HEIGHT=720 \
+env GTOP_DRAW_PROCESSES=100 GTOP_DRAW_CORES=4 GTOP_DRAW_WIDTH=1200 GTOP_DRAW_HEIGHT=720 \
   cargo xtask draw-benchmark --samples 5 --mode clean
 ```
 
@@ -64,7 +64,7 @@ Save complete validation output as a reference before optimization. Compare `sce
 Run isolated state probes with this command.
 
 ```sh
-rtk proxy cargo test -p xtask draw_benchmark -- --nocapture
+cargo test -p xtask draw_benchmark -- --nocapture
 ```
 
 For a separate symbolized profile, use `--symbols`. This adds debuginfo and retains symbols through `RUSTFLAGS`, including dependency symbols. All optimization settings stay unchanged. Sample only the owned test process. Discard profiled timings.

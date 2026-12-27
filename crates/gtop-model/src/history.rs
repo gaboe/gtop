@@ -504,13 +504,6 @@ impl History {
         })
     }
 
-    #[cfg(feature = "history-benchmark")]
-    pub fn benchmark_minute(&mut self, bucket: Bucket) {
-        self.dirty.insert(bucket.minute);
-        self.buckets.retain(|b| b.minute != bucket.minute);
-        self.buckets.push_back(bucket);
-    }
-
     pub fn persist(&mut self, now: u64) -> store::Result<()> {
         let store = self
             .store

@@ -6,7 +6,7 @@
 
 macos
 
-Native macOS desktop app drawn with GPUI (Metal). Not a web view. Linux and Windows builds are out of scope for now.
+Native macOS desktop app on NSH (AppKit). Not a web view. Linux and Windows builds are out of scope for now.
 
 ## Users
 
@@ -18,7 +18,7 @@ Show what the Mac is doing right now, and which process is responsible, at a cos
 
 ## Positioning
 
-Speed is the product. gtop aims to be the fastest process monitor there is: the lowest CPU and memory cost per refresh, the shortest time from launch to the first full table, and no dropped frames while scrolling and sorting hundreds of processes. GPUI draws the window on the GPU (Metal), and the data layer refreshes only what changed. Confirmed by the user on 2026-10-23 as the most important product feature.
+Speed is the product. gtop aims to be the fastest process monitor there is: the lowest CPU and memory cost per refresh, the shortest time from launch to the first full table, and no dropped frames while scrolling and sorting hundreds of processes. NSH draws the window with AppKit, and the data layer refreshes only what changed. Confirmed by the user on 2026-10-23 as the most important product feature.
 
 "Fastest in the world" is a goal, not yet a claim. Publish it only next to a reproducible benchmark against named monitors (Activity Monitor, btop, htop). Until then, show the monitor's own measured cost instead of the slogan.
 
@@ -47,7 +47,7 @@ Second: per-process GPU time, GPU memory and temperatures read from IOKit withou
 
 ## Brand Commitments
 
-- Name: gtop. Native GPUI system monitor, MIT license.
+- Name: gtop. Native macOS system monitor, MIT license.
 - The user asked for a modern brutalist, cypherpunk or cyberpunk direction for the redesign (2026-10-23).
 
 ## Evidence on Hand

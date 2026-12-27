@@ -438,14 +438,14 @@ fn cargo_target_is_cleanable_only_with_a_plain_readable_manifest() {
 fn data_home_overlap_requires_a_data_root_and_overlapping_paths() {
     assert!(data_home_overlaps(
         Path::new("/System/Volumes/Data/Users"),
-        Path::new("/System/Volumes/Data/Users/gabo")
+        Path::new("/System/Volumes/Data/Users/demo")
     ));
     assert!(!data_home_overlaps(
-        Path::new("/Users/gabo"),
-        Path::new("/Users/gabo")
+        Path::new("/Users/demo"),
+        Path::new("/Users/demo")
     ));
     assert!(data_home_overlaps(
-        Path::new("/System/Volumes/Data/Users/gabo"),
-        Path::new("/System/Volumes/Data/Users/gabo/.cargo")
+        Path::new("/System/Volumes/Data/Users/demo"),
+        Path::new("/System/Volumes/Data/Users/demo/.cargo")
     ));
 }

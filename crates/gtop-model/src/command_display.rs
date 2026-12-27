@@ -351,14 +351,14 @@ mod tests {
             &[
                 "claude",
                 "--resume",
-                "2190b188-3119-4a5e-847d-132ee388692f",
-                "Herdr",
+                "0a1b2c3d-1111-4222-8333-444455556666",
+                "Viewer",
             ],
             "",
         );
         assert_eq!(shown.program.as_deref(), Some("claude"));
         assert_eq!(shown.origin, None);
-        assert_eq!(shown.args, "--resume 2190b188… Herdr");
+        assert_eq!(shown.args, "--resume 0a1b2c3d… Viewer");
     }
 
     #[test]
@@ -479,15 +479,19 @@ mod tests {
             CommandDisplay::new(&argv, "", name, "/Users/u").plain()
         };
         assert_eq!(
-            shown("/Users/u/.local/opt/acta/bin/acta", &["serve"], "acta"),
-            "serve · ~/.local/opt/acta/bin"
+            shown("/Users/u/.local/opt/notes/bin/notes", &["serve"], "notes"),
+            "serve · ~/.local/opt/notes/bin"
         );
         assert_eq!(
-            shown("/Users/u/.local/opt/acta/bin/acta", &[], "acta"),
-            "~/.local/opt/acta/bin"
+            shown("/Users/u/.local/opt/notes/bin/notes", &[], "notes"),
+            "~/.local/opt/notes/bin"
         );
         assert_eq!(
-            shown("/Applications/Herdr.app/Contents/MacOS/Herdr", &[], "Herdr"),
+            shown(
+                "/Applications/Viewer.app/Contents/MacOS/Viewer",
+                &[],
+                "Viewer"
+            ),
             ""
         );
         assert_eq!(

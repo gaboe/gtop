@@ -3,16 +3,12 @@ name = "gtop"
 version = "2.0.0"
 edition = "2021"
 license = "MIT"
-description = "Native GPUI system monitor for macOS"
+description = "The earlier GPUI build of gtop, kept to compare against the NSH app"
 repository = "https://github.com/gaboe/gtop"
 readme = "README.md"
 keywords = ["macos", "monitor", "process", "system"]
 categories = ["os::macos-apis", "visualization"]
 rust-version = "1.99.1"
-
-[features]
-history-benchmark = ["gtop-model/history-benchmark"]
-history-profile = ["gtop-model/history-profile"]
 
 [dependencies]
 gtop-core = { path = "../gtop-core", version = "2.0.0" }

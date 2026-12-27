@@ -1212,7 +1212,7 @@ mod pure_tests {
 
     #[test]
     fn unknown_owner_is_named_from_the_users_or_by_uid() {
-        let users = [(501, "gabriel"), (0, "root")];
+        let users = [(501, "demo"), (0, "root")];
         for unknown in ["", "-"] {
             let mut user = unknown.to_string();
             fill_user(&mut user, 0, users.into_iter());

@@ -1,10 +1,12 @@
 # gtop
 
-gtop is a native macOS system monitor built with Rust and GPUI. It puts process activity and system resources in one window so you can find what makes your Mac busy. Native rendering keeps the interface fast without a browser engine.
+gtop is a native macOS system monitor written in Rust. It shows processes and system resources in one window, so you can find what makes your Mac busy. The window is AppKit, drawn through [NSH](https://github.com/longbridge/nsh). There is no browser engine.
 
 ![Live monitor with demo data](docs/screenshots/live.png)
 ![Process detail with demo data](docs/screenshots/detail.png)
 ![24-hour history with demo data](docs/screenshots/history24h.png)
+
+The screenshots use demo data and come from the earlier GPUI build, whose design the current app follows.
 
 ## What it shows
 
@@ -18,20 +20,16 @@ Some sensors depend on your Mac and its permissions.
 
 ## Install
 
-Use macOS 14 or later, Apple Silicon or Intel, with the Xcode Command Line Tools and stable Rust. The current build uses Rust 1.99.1. Each build targets the architecture of the build machine.
+You need macOS 14 or later on Apple Silicon or Intel, the Xcode Command Line Tools, and Rust through rustup. The repository pins its Rust version, and rustup installs it on the first build. Each build targets the architecture of the build machine.
 
 ```sh
-cargo install --locked --git https://github.com/gaboe/gtop gtop
-```
-
-Run `gtop` from your terminal. To build an app bundle instead, clone this repository and run:
-
-```sh
+git clone https://github.com/gaboe/gtop
+cd gtop
 cargo xtask package-macos
-cp -R target/gtop-native/gtop.app /Applications/
+ditto target/gtop-native/gtop.app /Applications/gtop.app
 ```
 
-Open gtop from Applications. The bundle holds the NSH app (`gtop-nsh`) and uses an ad hoc code signature. It keeps its data in `~/Library/Application Support/gtop`, the folder of the earlier GPUI build.
+Open gtop from Applications. The bundle has an ad hoc code signature. To update, quit gtop, delete `/Applications/gtop.app`, and run the last two commands again after `git pull`.
 
 ## Use
 
@@ -39,7 +37,25 @@ Click a column header to sort. Click again to reverse it. Select a process to op
 
 Use Tab and Shift-Tab to change views. Press / to search, J or K to move between processes, D for the disk browser, and Space to pause. Refresh intervals range from 1 to 10 seconds. The kill action asks for confirmation.
 
-History and settings live in `~/Library/Application Support/gtop`. The app also writes its latest metrics to `now.json` there. See the [native app notes](crates/gtop/README.md) for details and screenshot generation.
+History and settings live in `~/Library/Application Support/gtop`. The app also writes its latest metrics to [`now.json`](crates/gtop/README.md#current-metrics-file) there.
+
+## What gtop itself costs
+
+gtop records its own CPU use every minute. These are averages from daily use on one Apple Silicon Mac, with a sample every three seconds. 100 % is one core.
+
+| Build | Window visible | Window hidden or covered | Time with a visible window |
+| --- | --- | --- | --- |
+| First GPUI build with telemetry | 2.6 % | 1.6 % | 62 h |
+| Last GPUI build | 1.7 % | 1.6 % | 18 h |
+| NSH build of 24 December 2026 | 1.5 % | 0.8 % | 13 h |
+
+The NSH builds just before that one, from 23 and 24 December, averaged 2.7 % with a visible window over 13 h. The builds ran on different days under different load, so this is not a controlled benchmark. gtop has not been measured against other monitors.
+
+To see hourly medians and percentiles from your own Mac, run:
+
+```sh
+cargo xtask perf-report "$HOME/Library/Application Support/gtop/perf.sqlite"
+```
 
 ## Check
 
@@ -48,6 +64,10 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
+
+## Origin
+
+gtop began as a fork of [NeoHtop](https://github.com/Abdenasser/neohtop) by Abdenasser, a Tauri and Svelte app. The interface and the data collection were then rewritten in native Rust, first on GPUI and then on NSH. `crates/gtop` still holds the GPUI build.
 
 ## License
 

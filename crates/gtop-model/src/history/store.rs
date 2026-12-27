@@ -362,8 +362,6 @@ impl Store {
         }
         let excluded = serde_json::to_string(excluded)?;
         let mut statement=self.connection.prepare_cached("SELECT n.name,p.cpu_seconds,p.gpu_seconds,p.peak_memory,p.peak_cpu,p.disk_read_bytes,p.disk_write_bytes FROM (SELECT name_id,TOTAL(cpu_seconds) AS cpu_seconds,TOTAL(gpu_seconds) AS gpu_seconds,MAX(peak_memory) AS peak_memory,MAX(peak_cpu) AS peak_cpu,TOTAL(disk_read_bytes) AS disk_read_bytes,TOTAL(disk_write_bytes) AS disk_write_bytes FROM process INDEXED BY sqlite_autoindex_process_1 WHERE resolution=?1 AND minute>=?2 AND minute<?3 AND minute NOT IN (SELECT value FROM json_each(?4)) GROUP BY name_id) p JOIN names n ON n.id=p.name_id")?;
-        #[cfg(feature = "history-profile")]
-        let profile_start = std::time::Instant::now();
         let mut rows = statement.query(params![
             resolution,
             SqlU64(range.start),
@@ -375,11 +373,6 @@ impl Store {
                 .entry(row.get(0)?)
                 .or_default()
                 .merge(&process_total(row, 1)?);
-        }
-        #[cfg(feature = "history-profile")]
-        {
-            drop(rows);
-            eprintln!("aggregate resolution={} minutes={} elapsed_us={} vm_steps={} sorts={} fullscan_steps={}",resolution,range.end-range.start,profile_start.elapsed().as_micros(),statement.reset_status(rusqlite::StatementStatus::VmStep),statement.reset_status(rusqlite::StatementStatus::Sort),statement.reset_status(rusqlite::StatementStatus::FullscanStep));
         }
         Ok(())
     }
