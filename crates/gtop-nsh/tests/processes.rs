@@ -26,7 +26,12 @@ use gtop_nsh::{
     AppConfig, AppModel, Probe, Source,
     processes::{self, NO_MATCH, PRIORITY_HEIGHT, ROW_HEIGHT, SEARCH_PLACEHOLDER},
 };
-use nsh_core::{Point, Points, Size, element::Root, prelude::*};
+use nsh_core::{
+    Point, Points, Size,
+    element::Root,
+    platform::{Idiom, Os},
+    prelude::*,
+};
 use nsh_engine::EngineConfig;
 use nsh_testing::{DragOptions, Headless, Screen, windowed_root};
 
@@ -71,6 +76,20 @@ fn long_program_snapshot() -> Snapshot {
     let process = &mut Arc::make_mut(&mut snapshot.processes)[0];
     process.cpu_usage = 99.5;
     process.argv = vec![format!("/usr/bin/{LONG_PROGRAM}"), "--serve".into()];
+    process.command = process.argv.join(" ");
+    snapshot
+}
+
+/// A folder that is wider than any COMMAND cell.
+const LONG_FOLDER: &str = "a-folder-with-a-name-so-long-that-no-command-column-of-the-table-can-hold-it-whole-not-even-the-widest-one";
+
+/// The two busiest processes have COMMAND cells that are cut: proc001 in its
+/// program's name, proc002 in its folder.
+fn cut_commands_snapshot() -> Snapshot {
+    let mut snapshot = long_program_snapshot();
+    let process = &mut Arc::make_mut(&mut snapshot.processes)[1];
+    process.cpu_usage = 99.4;
+    process.argv = vec![format!("/opt/{LONG_FOLDER}/tool"), "--serve".into()];
     process.command = process.argv.join(" ");
     snapshot
 }
@@ -735,4 +754,76 @@ fn the_memory_column_shows_the_footprint_until_the_setting_is_rss() {
     app.press("id:close-settings").unwrap();
     app.wait_for(&resident).unwrap();
     assert_eq!(app.screen().count(&footprint).unwrap(), 0);
+}
+
+/// Where the mouse goes in [`TableUnderMouse`].
+static MOUSE: Mutex<Point<Points>> = Mutex::new(Point {
+    x: px(0.0),
+    y: px(0.0),
+});
+
+/// The table with the point `mouse` over it, which takes no pointer itself.
+/// `Headless::hover` on a text reaches it even where the text takes no pointer; on
+/// this point it reaches what a real mouse there does.
+#[component]
+fn TableUnderMouse() -> impl IntoElement {
+    let at = *MOUSE.lock().unwrap();
+    view().child(table()).child(
+        view()
+            .test_id("mouse")
+            .absolute()
+            .left(at.x - px(1.0))
+            .top(at.y - px(1.0))
+            .w(px(2.0))
+            .h(px(2.0))
+            .pointer_events(PointerEvents::None),
+    )
+}
+
+#[test]
+fn a_cut_command_shows_no_tooltip_and_still_takes_the_press() {
+    let home = tempfile::tempdir().unwrap();
+    for (pid, cut) in [(1, LONG_PROGRAM), (2, LONG_FOLDER)] {
+        let shown = |app: &Headless| -> Vec<String> {
+            let screen = app.screen();
+            let texts = screen.texts().into_iter();
+            texts
+                .filter(|text| text.contains(cut))
+                .map(str::to_owned)
+                .collect()
+        };
+        let (app, guard) = launch_table_of(home.path(), cut_commands_snapshot);
+        let before = shown(&app);
+        assert_eq!(before.len(), 1, "one cell shows it: {before:?}");
+        let cell = format!("text:{}", before[0]);
+        let bounds = app.screen().layout(&cell).unwrap().unwrap().bounds;
+        *MOUSE.lock().unwrap() = bounds.center();
+        drop(app);
+        drop(guard);
+
+        let guard = ONE_APP.lock().unwrap_or_else(|e| e.into_inner());
+        *CONFIG.lock().unwrap() = Some(config(
+            home.path(),
+            cut_commands_snapshot,
+            Duration::from_secs(60),
+        ));
+        let mut engine = EngineConfig {
+            viewport: Size::new(px(1100.0), px(700.0)),
+            ..EngineConfig::new(windowed_root::<TableUnderMouse>())
+        };
+        // Only a desktop shows the tooltip of a cut text.
+        engine.environment.os = Os::MacOs;
+        engine.environment.idiom = Idiom::Desktop;
+        let mut app = Headless::start(engine).unwrap();
+        app.first_render().unwrap();
+        app.hover("id:mouse").unwrap();
+        // NSH shows a hint after half a second.
+        app.wait(Duration::from_secs(1)).unwrap();
+        assert_eq!(shown(&app), before, "no tooltip repeats the text");
+        app.press(&cell).unwrap();
+        app.wait(Duration::from_millis(50)).unwrap();
+        assert_eq!(SELECTED.lock().unwrap().map(|key| key.pid), Some(pid));
+        drop(app);
+        drop(guard);
+    }
 }

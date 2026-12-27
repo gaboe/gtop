@@ -146,7 +146,8 @@ impl RowCell {
     }
 
     /// The COMMAND cell: what the process runs in the name column's ink, then where
-    /// its program lives in the dim ink. Its tooltip is the full command line.
+    /// its program lives in the dim ink. The pointer goes through it to the row,
+    /// because NSH shows a tooltip over a cut text that hears the pointer.
     pub(super) fn command(self) -> View {
         // The lead keeps its width until the cell is narrower than it: then the
         // folder gives way first, and the lead is cut with an ellipsis itself.
@@ -178,20 +179,13 @@ impl RowCell {
         .flex_1()
         .min_w(px(0.0));
         let tail = self.style(tail, false, |t| t.silk_dim);
-        let full = text(move || {
-            self.data.with(|d| {
-                d.as_ref()
-                    .map(|d| d.text(ProcessColumn::Command).to_owned())
-                    .unwrap_or_default()
-            })
-        });
         view()
             .flex_1()
             .min_w(px(0.0))
             .flex_row()
             .items_center()
             .h_full()
-            .tooltip(full)
+            .pointer_events(PointerEvents::None)
             .child(lead)
             .child(tail)
     }
