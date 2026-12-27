@@ -365,8 +365,8 @@ impl Details {
         });
     }
 
-    /// A new process starts with nothing loaded; the analysis is read again
-    /// with the first sample of each minute (the GPUI app's rule).
+    /// A new process starts with nothing loaded. Each sample retries the
+    /// analysis until a read lands for this minute.
     fn follow_the_key(&self) {
         let details = self.clone();
         let (previous, minute) = (Rc::new(Cell::new(None)), Rc::new(Cell::new(None)));
@@ -391,7 +391,6 @@ impl Details {
             if minute.get() == Some(now) {
                 return;
             }
-            minute.set(Some(now));
             let (name, command) = details
                 .known
                 .with_untracked(|k| {
@@ -405,7 +404,7 @@ impl Details {
                 details.model.status,
             );
             let current = details.key;
-            let rewind = minute.clone();
+            let completed_minute = minute.clone();
             let history_error = details.history_error.clone();
             spawn(async move {
                 let read = blocking(move || {
@@ -420,16 +419,16 @@ impl Details {
                 }
                 match read {
                     Ok(Ok(read)) => {
+                        completed_minute.set(Some(now));
                         analysis.set(Some(read));
                         clear_history_error(&status, &history_error);
                     }
                     Ok(Err(error)) => {
-                        rewind.set(None);
                         let message = format!("History could not be read: {error}");
                         *history_error.borrow_mut() = Some(message.clone());
                         status.set(message);
                     }
-                    Err(_) => rewind.set(None),
+                    Err(_) => {}
                 }
             });
         });

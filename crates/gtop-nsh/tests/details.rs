@@ -20,6 +20,7 @@ use gtop_core::Snapshot;
 use gtop_model::{
     details_width::{DETAIL_WIDTH_DEFAULT, DETAIL_WIDTH_MAX, DetailWidth},
     format::tracked,
+    history::History,
     model::{ProcessKey, format_cpu_share},
     palette::{CpuScale, Settings, presets},
     test_data,
@@ -94,6 +95,7 @@ static ONE_APP: Mutex<()> = Mutex::new(());
 /// What the panel harness publishes.
 static STATUS: Mutex<String> = Mutex::new(String::new());
 static SELECTION: Mutex<String> = Mutex::new(String::new());
+static HELD: Mutex<Option<Arc<Mutex<History>>>> = Mutex::new(None);
 
 #[component]
 fn Shell() -> impl IntoElement {
@@ -117,6 +119,37 @@ fn Panel() -> impl IntoElement {
         .h(px(900.0))
         .flex_row()
         .justify_end()
+        .child(panel.view())
+}
+
+#[component]
+fn HeldPanel() -> impl IntoElement {
+    let config = CONFIG.lock().unwrap().clone().expect("a config to mount");
+    let (model, _wake, _settings) = AppModel::new(&config);
+    model.snapshot.set(Some(Arc::new(snapshot())));
+    *HELD.lock().unwrap() = Some(model.history.clone());
+    let panel = Details::new(&model, ProcessControl::for_source(config.source));
+    let (selected, ticks) = (model.selected, model.ticks);
+    view()
+        .w(px(1480.0))
+        .h(px(900.0))
+        .flex_row()
+        .child(
+            view()
+                .w(px(100.0))
+                .h(px(32.0))
+                .test_id("select-worker")
+                .child(text("Select worker"))
+                .on_press(move || selected.set(Some(key()))),
+        )
+        .child(
+            view()
+                .w(px(100.0))
+                .h(px(32.0))
+                .test_id("publish-sample")
+                .child(text("Publish sample"))
+                .on_press(move || ticks.update(|value| *value += 1)),
+        )
         .child(panel.view())
 }
 
@@ -278,6 +311,41 @@ fn the_analysis_names_the_process_and_says_when_the_history_has_none() {
         shows(app.screen(), &tracked("WHAT IT IS"))
     });
     assert!(shows(app.screen(), &tracked("HISTORY · 24 H")));
+}
+
+#[test]
+fn an_analysis_cut_short_by_a_sample_is_read_again() {
+    let home = tempfile::tempdir().unwrap();
+    let (mut app, _probe, _guard) = start(
+        config(home.path(), Duration::from_millis(250)),
+        windowed_root::<HeldPanel>(),
+        Size::new(px(1480.0), px(900.0)),
+    );
+    let second = gtop_model::format::now() as u64 % 60;
+    if second > 30 {
+        app.wait(Duration::from_secs(61 - second)).unwrap();
+    }
+    let minute = gtop_model::format::now() as u64 / 60;
+    let store = HELD.lock().unwrap().take().expect("the mounted store");
+    let busy = store.lock().unwrap();
+    app.press("id:select-worker").unwrap();
+    app.wait(Duration::from_millis(250)).unwrap();
+
+    // The real sampler needs the store lock before it can publish a tick.
+    let sample = |app: &mut Headless| {
+        app.press("id:publish-sample").unwrap();
+        app.wait(Duration::from_millis(250)).unwrap();
+    };
+    sample(&mut app);
+    sample(&mut app);
+    assert!(!shows(app.screen(), &tracked("WHAT IT IS")));
+    drop(busy);
+    // One sample asks for the read again. No other sample comes, so nothing cuts it short.
+    sample(&mut app);
+    run_until(&mut app, "the analysis after one more sample", |app| {
+        shows(app.screen(), &tracked("WHAT IT IS"))
+    });
+    assert_eq!(gtop_model::format::now() as u64 / 60, minute);
 }
 
 #[test]
