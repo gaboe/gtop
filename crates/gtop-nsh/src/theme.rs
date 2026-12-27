@@ -12,7 +12,7 @@ pub const JETBRAINS_MONO: &str = "JetBrains Mono";
 pub const ARCHIVO_LABELS: &str = "Archivo Labels";
 pub const SILKSCREEN: &str = "Silkscreen";
 
-/// The bundled faces, the same files the GPUI app registers.
+/// The bundled faces.
 const FONTS: [&[u8]; 5] = [
     include_bytes!("../../../assets/fonts/DotoDisplay.ttf"),
     include_bytes!("../../../assets/fonts/ArchivoDisplay.ttf"),

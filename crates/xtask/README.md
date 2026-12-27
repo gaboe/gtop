@@ -15,7 +15,7 @@ cargo xtask perf-report "$HOME/Library/Application Support/gtop/perf.sqlite"
 cargo test -p xtask perf_report -- --nocapture
 ```
 
-The report opens the source database read-only, copies it to a temporary SQLite file, and reads the copy. It prints median, p90, and p95 CPU use of one core for each UTC hour, app version, window state, and mean-load bucket. It also prints draws per minute, mean draw time, sampler runs per minute, mean sampler time, and mean whole-machine CPU busy percent. Rows without load data use the `unknown` bucket. Only the GPUI builds of gtop recorded draws, so the draw columns stay empty for current data.
+The report opens the source database read-only, copies it to a temporary SQLite file, and reads the copy. It prints median, p90, and p95 CPU use of one core for each UTC hour, app version, window state, and mean-load bucket. It also prints draws per minute, mean draw time, sampler runs per minute, mean sampler time, and mean whole-machine CPU busy percent. Rows without load data use the `unknown` bucket. Only the GPUI builds of gtop recorded draws, so current data shows 0.000 draws per minute and NA as the mean draw time.
 
 ## NSH comparison
 

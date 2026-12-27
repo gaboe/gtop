@@ -1,5 +1,5 @@
-//! The in-window confirmation strip of the kill and of the move to Trash, as the
-//! GPUI app draws them: one bordered strip with the question and two buttons,
+//! The in-window confirmation strip of the kill and of the move to Trash:
+//! one bordered strip with the question and two buttons,
 //! not the system's alert. The caller owns the keys (`y` and Enter confirm,
 //! `n` and Escape keep: `keys.rs`, and the explorer's own key map) and adds the
 //! buttons ([`answer`]) as children.
@@ -9,7 +9,7 @@ use nsh_core::prelude::*;
 
 use crate::vfd;
 
-/// The red of the kill confirmation's border (the GPUI app's `theme::RED`).
+/// The red of the kill confirmation's border.
 pub const RED: u32 = 0xff3b1f;
 
 /// The strip `id` with `message` and no buttons yet: a row, on the

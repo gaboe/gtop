@@ -7,7 +7,7 @@
 //! Glow comes from [`crate::glow`]; light palettes get none and no ghost digits.
 //!
 //! The unit glyph geometry and the segment arithmetic come from
-//! `gtop_model::rack_model`, which the GPUI app shares.
+//! `gtop_model::rack_model`.
 
 use std::f32::consts::TAU;
 

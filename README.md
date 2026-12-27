@@ -76,6 +76,7 @@ cargo test --workspace
 ## Origin
 
 gtop began as a fork of [NeoHtop](https://github.com/Abdenasser/neohtop) by Abdenasser, a Tauri and Svelte app. The interface and the data collection were then rewritten in native Rust, first on GPUI and then on NSH.
+
 ## License
 
 [MIT](LICENSE).

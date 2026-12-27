@@ -173,7 +173,7 @@ The table well and header use `table` and `table_head`. Dark palettes retain the
 ### Buttons and inputs
 
 Rack buttons are outlined, square, and use bold printed labels.
-Each control takes its colors from the palette's tokens. Primary actions and the focus ring use `led`.
+Each control takes its colors from the palette's tokens. Primary actions use `led`.
 Dangerous actions use `hot`. Secondary controls use `plate` and `plate2`.
 
 ### Navigation and side panels

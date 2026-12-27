@@ -1,10 +1,7 @@
-//! S11: the key map. It ports `rack.rs` `key()` of the GPUI app: the same keys do the
-//! same things in the same order.
-//!
-//! GPUI hands one handler every key that reaches the root. NSH has an app keymap
-//! instead ([`on_key_with`]): one binding per keystroke. [`BINDINGS`] is the table
-//! from a keymap keystroke to the GPUI name of the key (`"shift-tab"`, `"down"`),
-//! and [`Keys::handle`] is the one handler, taking the GPUI name.
+//! The key map. NSH has an app keymap ([`on_key_with`]) with one binding per
+//! keystroke. [`BINDINGS`] is the table from a keymap keystroke to the name gtop
+//! uses for the key (`"shift-tab"`, `"down"`), and [`Keys::handle`] is the one
+//! handler, taking that name.
 //!
 //! No binding fires while a text input has the keyboard focus: the search, the
 //! hex inputs and the mix name keep their keys (`When::NotEditing`). Escape and

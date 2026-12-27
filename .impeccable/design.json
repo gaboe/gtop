@@ -7,7 +7,7 @@
       {
         "name": "display-glow",
         "value": "0 0 8px rgba(255,176,0,0.60)",
-        "purpose": "Cached Doto glyph halo in dark palettes."
+        "purpose": "Doto glyph halo in dark palettes."
       },
       {
         "name": "segment-glow",
@@ -20,12 +20,12 @@
       "ground": "#e8e9e5",
       "plate": "#f5f5f0",
       "silk": "#252a2b",
-      "led": "#923d18",
-      "hot": "#ac292a",
+      "led": "#2b2f33",
+      "hot": "#ad3a0a",
       "ok": "#236344",
       "mode": "Operate",
       "glow": false,
-      "description": "Warm silver ground, pale enamel wells, charcoal labels and crisp burnt-orange data. Shared semantic tokens cover tables, history, disk and details."
+      "description": "Warm silver ground, pale enamel wells, charcoal labels and data, burnt orange for high load. Shared semantic tokens cover tables, history, disk and details."
     }
   },
   "components": [
@@ -77,7 +77,7 @@
     "keyCharacteristics": [
       "Square panels",
       "Exact data",
-      "Cached glyph glow",
+      "Glyph glow",
       "Crisp ink in Aluminium light mode"
     ],
     "rules": [],

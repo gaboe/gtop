@@ -1,7 +1,6 @@
-//! The refresh loop of the NSH app: when a sample is due, how it is taken, and
+//! The refresh loop of the app: when a sample is due, how it is taken, and
 //! what each tick feeds (history, now.json, the process traces, the perf
-//! recorder). The rules come from `gtop_model::refresh`; the loop is the NSH
-//! twin of `Monitor::start_refresh` in the GPUI app.
+//! recorder). The rules come from `gtop_model::refresh`.
 
 use std::{
     collections::{HashMap, VecDeque},

@@ -909,3 +909,17 @@ fn fix3_partial_other_reports_only_matched_tail_bytes() {
         .expect("the 97th matching directory is in Other");
     assert_eq!(other.label, "Other · 1 items · 4.1 KB");
 }
+
+#[test]
+fn fix1_reopening_filter_keeps_preview_geometry() {
+    let mut disk = snapshot_disk();
+    disk.key("/");
+    disk.key("t");
+    disk.key("enter");
+    disk.key("/");
+    disk.key("z");
+    assert!(disk.map.filtering);
+    assert!(disk.map.applied);
+    assert_eq!(disk.map.committed_filter, "t");
+    assert_eq!(disk.map.filter, "tz");
+}
