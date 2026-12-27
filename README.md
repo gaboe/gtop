@@ -2,11 +2,19 @@
 
 gtop is a native macOS system monitor written in Rust. It shows processes and system resources in one window, so you can find what makes your Mac busy. The window is AppKit, drawn through [NSH](https://github.com/longbridge/nsh). There is no browser engine.
 
-![Live monitor with demo data](docs/screenshots/live.png)
-![Process detail with demo data](docs/screenshots/detail.png)
-![24-hour history with demo data](docs/screenshots/history24h.png)
+![gtop during a release build: load, the last hour, processes, and the details of rustc](docs/screenshots/detail.png)
 
-The screenshots use demo data and come from the earlier GPUI build, whose design the current app follows.
+| Live | Last 24 hours |
+| --- | --- |
+| ![All processes with user, age, GPU, ports, and command](docs/screenshots/live.png) | ![CPU of one day in ten-minute columns, with totals for each process](docs/screenshots/history24h.png) |
+
+Five palettes are built in, and you can mix your own. These are Ice, Phosphor, and Aluminium.
+
+| Ice | Phosphor | Aluminium |
+| --- | --- | --- |
+| ![gtop in the Ice palette](docs/screenshots/ice.png) | ![gtop in the Phosphor palette](docs/screenshots/phosphor.png) | ![gtop in the Aluminium palette](docs/screenshots/aluminium.png) |
+
+The processes in the pictures are made up. The pictures are drawn by the earlier GPUI build, whose design the current app follows.
 
 ## What it shows
 

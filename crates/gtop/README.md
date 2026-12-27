@@ -52,4 +52,4 @@ From the repository root on macOS, run:
 cargo test -p gtop --bin gtop readme_screenshots -- --ignored --nocapture
 ```
 
-This writes `docs/screenshots/live.png`, `detail.png`, and `history24h.png` using a fixed clock and 40 fake processes. It uses GPUI TestPlatform with Apple text and the headless Metal renderer. It opens no native window and reads no live monitoring data or saved settings. The disk screenshot is omitted because the existing disk fixture starts a real filesystem scan.
+This writes the pictures of the README to `docs/screenshots/`: `detail.png`, `live.png`, `history24h.png`, and the palettes `ice.png`, `phosphor.png`, and `aluminium.png`. They use a fixed clock and made-up processes. The test uses GPUI TestPlatform with Apple text and the headless Metal renderer. It opens no native window and reads no live monitoring data or saved settings. Reduce the files to 256 colors before you commit them, for example with `magick live.png +dither -colors 256 PNG8:live.png`.

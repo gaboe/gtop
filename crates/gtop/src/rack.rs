@@ -1785,9 +1785,9 @@ impl Monitor {
                             ))
                             .child(cost("TICK", format!("{:.1}", self.tick_ms), "MS")),
                     )
-                    .child(
-                        label(draw_readout_text(self.draw_metrics), t).text_color(rgb(t.silk_dim)),
-                    ),
+                    .children(self.draw_metrics.mean_ms.map(|_| {
+                        label(draw_readout_text(self.draw_metrics), t).text_color(rgb(t.silk_dim))
+                    })),
             )
             .child(div().flex_1())
             .child(label(format!("UP {}", duration(stats.uptime)), t).whitespace_nowrap())
