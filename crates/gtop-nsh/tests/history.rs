@@ -313,6 +313,57 @@ fn the_live_strip_reads_the_store_once_a_minute() {
     );
 }
 
+fn span_core_times(app: &Headless) -> Vec<String> {
+    app.screen()
+        .match_texts("id:history-cell-core_time >> text:/./")
+        .unwrap()
+}
+
+#[test]
+fn a_span_reads_the_store_once_a_minute() {
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path());
+    let (mut app, probe, _one) = launch(dir.path());
+    app.press(&format!("text:{}", tracked("1 H"))).unwrap();
+    settle_in_a_minute(&mut app, &probe);
+    let shown = span_core_times(&app);
+    assert!(!shown.is_empty(), "the table shows core time");
+    alter_store(
+        dir.path(),
+        "UPDATE process SET cpu_seconds = cpu_seconds * 100;",
+    );
+    two_samples(&mut app, &probe);
+    assert_eq!(
+        span_core_times(&app),
+        shown,
+        "a sample read the store again"
+    );
+
+    settle_in_a_minute(&mut app, &probe);
+    assert_ne!(
+        span_core_times(&app),
+        shown,
+        "the next minute did not read the store"
+    );
+}
+
+#[test]
+fn a_span_picked_again_in_the_same_minute_is_read_again() {
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path());
+    let (mut app, probe, _one) = launch(dir.path());
+    settle_in_a_minute(&mut app, &probe);
+    let minute = format::now() as u64 / 60;
+    let row = "id:history-table >> text:rustc >> nth=0";
+    for span in ["1 H", "8 H", "1 H", "LIVE", "1 H"] {
+        app.press(&format!("text:{}", tracked(span))).unwrap();
+        run_until(&mut app, span, |app| {
+            app.screen().count(row).unwrap() == usize::from(span != "LIVE")
+        });
+        assert_eq!(format::now() as u64 / 60, minute, "{span}");
+    }
+}
+
 #[test]
 fn a_read_of_the_live_strip_cut_short_by_a_span_is_made_again() {
     let dir = tempfile::tempdir().unwrap();
@@ -663,7 +714,7 @@ fn a_moment_picked_on_one_step_does_not_outlive_a_span_with_another_step() {
 fn a_press_on_a_history_row_closes_the_moment_panel_and_it_stays_closed() {
     let dir = tempfile::tempdir().unwrap();
     seed(dir.path());
-    let (mut app, _probe, _one) = launch(dir.path());
+    let (mut app, probe, _one) = launch(dir.path());
     app.press(&format!("text:{}", tracked("1 H"))).unwrap();
     run_until(&mut app, "the moment panel", |app| {
         app.screen().count("id:moment-panel").unwrap_or(0) == 1
@@ -681,8 +732,8 @@ fn a_press_on_a_history_row_closes_the_moment_panel_and_it_stays_closed() {
         0,
         "the moment panel stays beside the details"
     );
-    // A sample later the span reads again: it does not bring the panel back.
-    app.wait(DEFAULT_INTERVAL + Duration::from_secs(2)).unwrap();
+    // The next minute reads the span again: it does not bring the panel back.
+    settle_in_a_minute(&mut app, &probe);
     assert_eq!(app.screen().count("id:moment-panel").unwrap(), 0);
 }
 
@@ -700,7 +751,7 @@ fn alter_store(dir: &Path, script: &str) {
 fn a_moment_the_user_closed_stays_closed_after_a_failed_read() {
     let dir = tempfile::tempdir().unwrap();
     seed(dir.path());
-    let (mut app, _probe, _one) = launch(dir.path());
+    let (mut app, probe, _one) = launch(dir.path());
     app.press(&format!("text:{}", tracked("1 H"))).unwrap();
     run_until(&mut app, "the moment panel", |app| {
         app.screen().count("id:moment-panel").unwrap_or(0) == 1
@@ -718,6 +769,7 @@ fn a_moment_the_user_closed_stays_closed_after_a_failed_read() {
     // A read fails, then the next one works: the span is the same, so the newest
     // moment is not picked again.
     alter_store(dir.path(), "ALTER TABLE process RENAME TO held_aside;");
+    settle_in_a_minute(&mut app, &probe);
     run_until(&mut app, "the failed read", failed);
     alter_store(dir.path(), "ALTER TABLE held_aside RENAME TO process;");
     run_until(&mut app, "the read to work again", |app| !failed(app));

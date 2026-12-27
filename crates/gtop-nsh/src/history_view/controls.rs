@@ -135,18 +135,29 @@ pub(super) fn button(
         .child(vfd::label(name, tokens))
 }
 
-/// Reads the store for the span, on a blocking thread, whenever a sample lands.
+/// Reads the span on a blocking thread when picked and with the first sample of
+/// each minute. A failed read is made again with the next sample.
 pub(super) fn follow_store(model: &AppModel, state: HistoryState) {
     let model = model.clone();
+    let read = Rc::new(Cell::new(None::<(usize, u64)>));
+    let shown = Cell::new(None::<usize>);
     effect(move || {
-        let Some(hours) = state.span.get() else {
+        let span = state.span.get();
+        if span != shown.get() {
+            shown.set(span);
+            read.set(None);
+        }
+        let Some(hours) = span else {
             return;
         };
         let _ = model.ticks.get();
-        let (model, history) = (model.clone(), model.history.clone());
+        let now = format::now() as u64;
+        if read.get() == Some((hours, now / 60)) {
+            return;
+        }
+        let (model, history, read) = (model.clone(), model.history.clone(), read.clone());
         spawn(async move {
             let answer = blocking(move || {
-                let now = format::now() as u64;
                 history
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
@@ -158,6 +169,9 @@ pub(super) fn follow_store(model: &AppModel, state: HistoryState) {
             }
             match answer {
                 Ok(Ok(view)) => {
+                    if view.columns.last().is_some_and(Option::is_some) {
+                        read.set(Some((hours, now / 60)));
+                    }
                     let end = view.start_minute + view.columns.len() as u64;
                     let picked = state.moment.get_untracked();
                     let kept = picked.is_some_and(|selection| {

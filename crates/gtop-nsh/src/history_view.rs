@@ -3,9 +3,10 @@
 //! the history table. LIVE shows the element the caller gives: the process table
 //! (S6) goes there.
 //!
-//! The store is read on blocking threads. A sample (the model's `ticks`) reads it
-//! again, and so does a change of span or of the selected moment. The strip under
-//! LIVE reads it once a minute.
+//! The store is read on blocking threads. A span is read when picked and with the
+//! first sample of each minute. A failed span read is made again with the next sample.
+//! The selected moment is read when picked and with each sample. The strip under
+//! LIVE reads the store once a minute.
 
 use std::{
     cell::Cell,
