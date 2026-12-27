@@ -68,7 +68,7 @@ The other shipped palettes use the same roles, in this order:
 | Ice | #07090c | #0f141a | #dfe8f0 | #43d6ff | #ff3b6b | #b4ff39 |
 | Phosphor | #050805 | #0c120d | #d6f5d9 | #39ff6a | #ff4a2e | #d8ff5a |
 | Neon | #0a0710 | #130e1c | #f1e6ff | #ff2bd6 | #ffe600 | #00f0ff |
-| Aluminium | #e8e9e5 | #f5f5f0 | #252a2b | #923d18 | #ac292a | #236344 |
+| Aluminium | #e8e9e5 | #f5f5f0 | #252a2b | #2b2f33 | #ad3a0a | #236344 |
 
 `Base::tokens` derives secondary colors in OKLab. `mix(a, b, p)` gives `a` weight `p`.
 In dark palettes, `silk_dim` mixes silk and plate at 0.58. `ink_row` uses 0.78.
@@ -79,7 +79,7 @@ Use these derived roles when a palette changes. Fixed gray replacements lose the
 ### Aluminium light mode
 
 Aluminium uses a warm silver ground and pale enamel plates. Charcoal labels and
-burnt-orange readings keep the rack legible in daylight. Red marks high load;
+readings keep the rack legible in daylight. Burnt orange marks high load;
 forest green marks positive status. Values and labels retain the same geometry.
 
 Light readout and table wells use `well`; table headings use `table_head`.
@@ -108,7 +108,7 @@ The percent and degree signs use authored 5 by 7 canvas paths, not font glyphs.
 The canvas box uses a top offset of 0.155, a height of 0.69 times the readout size, and a width-to-height ratio of 10:14.
 These values describe the canvas box, not the ink bounds of both signs.
 The percent ink spans 13.64 canvas units. The degree sign lights dots only in its first four rows.
-`UNIT_GLYPHS`, `unit_glyph_bounds`, and `unit_paths` own this geometry.
+`UNIT_GLYPHS`, `unit_glyph_bounds`, and `unit_glyph_painter` own this geometry.
 Other characters remain real font text.
 
 ## Layout
@@ -147,7 +147,7 @@ The percent and degree glyphs keep their authored dot geometry at each readout s
 
 ### Readouts and meters
 
-`lit` layers a dim ghost value behind sharp Doto text and cached glow in dark
+`lit` layers a dim ghost value behind sharp Doto text and glow in dark
 palettes. Light palettes omit the ghost value and retain the same text width.
 `lit_unit` adds the authored unit glyph on the same baseline.
 Horizontal meters have 2 px gaps and an 8 px height. Priority process rows use 12 px meter height.
@@ -173,8 +173,7 @@ The table well and header use `table` and `table_head`. Dark palettes retain the
 ### Buttons and inputs
 
 Rack buttons are outlined, square, and use bold printed labels.
-Input wells, focus rings, primary actions, and dangerous actions receive their colors through `theme::apply`.
-The theme accent uses `plate2`. Primary actions and the focus ring use `led`.
+Each control takes its colors from the palette's tokens. Primary actions and the focus ring use `led`.
 Dangerous actions use `hot`. Secondary controls use `plate` and `plate2`.
 
 ### Navigation and side panels
@@ -195,7 +194,7 @@ The palette panel scrolls when saved copies exceed the available height.
 
 - Do use semantic base and derived palette roles.
 - Do retain exact units, fixed-width data, and separate printed labels.
-- Do reuse the authored unit glyphs and cached glow.
+- Do reuse the authored unit glyphs and the shared glow.
 - Do preserve square controls and the dense row geometry.
 - Don't add glow to the light palette.
 - Don't communicate a warning through color alone.

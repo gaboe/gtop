@@ -33,7 +33,7 @@
       "name": "Rack button",
       "kind": "button",
       "refersTo": "rack-button",
-      "description": "Square outlined control with printed lettering. Native GPUI remains the source.",
+      "description": "Square outlined control with printed lettering.",
       "html": "<button class=\"ds-rack\">PAUSE</button>",
       "css": ".ds-rack{background:color-mix(in oklab,#020303 30%,transparent);color:#e8e6df;border:1px solid #434545;border-radius:0;font:700 10px \"Archivo Labels\",sans-serif;padding:4px 8px}.ds-rack:hover{background:color-mix(in oklab,#020303 50%,transparent)}.ds-rack:active{background:color-mix(in oklab,#020303 70%,transparent)}.ds-rack:focus-visible{outline:2px solid #ffb000;outline-offset:2px}"
     },
@@ -68,7 +68,7 @@
     {
       "name": "Palette color editor",
       "kind": "custom",
-      "description": "Native gpui-component ColorPicker plus hex input for each of six base roles. Shows the lowest text contrast ratio and Below AA warning. First preset edit creates a persisted custom copy; subsequent edits update that copy live."
+      "description": "Native color picker plus hex input for each of six base roles. Shows the lowest text contrast ratio and Below AA warning. First preset edit creates a persisted custom copy; subsequent edits update that copy live."
     }
   ],
   "narrative": {

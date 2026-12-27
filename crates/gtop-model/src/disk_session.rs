@@ -1,5 +1,5 @@
 //! The disk explorer session: scan worker, cache, navigation and cleanup
-//! requests. It holds no view handle; the GPUI app wraps it in its own view.
+//! requests. It holds no view handle.
 
 use crate::{
     disk_map,
@@ -24,9 +24,11 @@ pub use publish::*;
 mod worker;
 use worker::*;
 #[cfg(test)]
+mod map_tests;
+#[cfg(test)]
 mod tests;
 
-/// The scroll a list asks for after a selection change. The GPUI view applies it.
+/// The scroll a list asks for after a selection change. The view applies it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScrollIntent {
     Top,

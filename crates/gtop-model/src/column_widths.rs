@@ -161,12 +161,6 @@ impl Widths {
     }
 }
 
-#[derive(Clone, Copy)]
-pub struct Drag {
-    pub column: Column,
-    pub start_x: f32,
-    pub start_width: f32,
-}
 impl From<ProcessColumn> for Column {
     fn from(column: ProcessColumn) -> Self {
         match column {

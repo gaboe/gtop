@@ -1,5 +1,5 @@
 //! The disk explorer's control shelf model: which disclosure is open and the
-//! rows of each menu. The GPUI view draws it.
+//! rows of each menu. The view draws it.
 
 use crate::{
     disk_scan::{self, Folder, ScanState},

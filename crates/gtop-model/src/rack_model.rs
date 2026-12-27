@@ -1,5 +1,5 @@
 //! Pure rack readouts: the numbers, labels and glyph geometry that the
-//! GPUI tower draws. Nothing here builds a view.
+//! tower draws. Nothing here builds a view.
 
 use crate::palette;
 use gtop_core::monitoring::{BatteryState, MemoryBreakdown, Power};

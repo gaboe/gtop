@@ -732,7 +732,7 @@ impl Details {
 }
 
 /// Clears the status once a history read succeeds, when the status still shows
-/// the error that read set (the GPUI app's `HistoryReadErrors`).
+/// the error that read set.
 fn clear_history_error(status: &Signal<String>, owned: &RefCell<Option<String>>) {
     let Some(message) = owned.borrow_mut().take() else {
         return;

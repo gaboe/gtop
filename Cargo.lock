@@ -3688,7 +3688,6 @@ dependencies = [
  "clap",
  "hex",
  "libc",
- "regex",
  "rusqlite",
  "rustc-demangle",
  "serde_json",

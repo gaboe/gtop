@@ -6,7 +6,7 @@ The gtop app: AppKit windows drawn through NSH. From the repository root, run:
 cargo run --release -p gtop-nsh
 ```
 
-Set `GTOP_PERF=1` to log each sample and each visible UI tick to stderr.
+Set `GTOP_PERF=1` to log each sample and each UI tick to stderr. A tick line says whether the window was visible.
 
 ## Current metrics file
 

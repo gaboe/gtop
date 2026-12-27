@@ -187,17 +187,6 @@ impl HistorySort {
         });
         order
     }
-
-    pub fn selected_index_in_order(
-        self,
-        rows: &[(String, ProcessTotal)],
-        order: &[usize],
-        selected: Option<&str>,
-    ) -> usize {
-        selected
-            .and_then(|name| order.iter().position(|&index| rows[index].0 == name))
-            .unwrap_or(0)
-    }
 }
 
 /// Byte totals and observed sample peaks. Order matches the four I/O metrics.
@@ -1335,7 +1324,7 @@ mod tests {
     }
 
     #[test]
-    fn history_sort_breaks_ties_by_name_and_keeps_selection_after_resort() {
+    fn history_sort_goes_by_core_time_first_and_by_name_after_a_click() {
         let rows = vec![
             (
                 "zulu".into(),
@@ -1361,14 +1350,8 @@ mod tests {
         ];
         let mut sort = HistorySort::default();
         assert_eq!(sorted_names(sort, &rows), ["zulu", "mike", "alpha"]);
-        let first_order = sort.order(&rows);
-        let selected_before = sort.selected_index_in_order(&rows, &first_order, Some("zulu"));
         sort.click(HistorySortColumn::Name);
-        let sorted_order = sort.order(&rows);
-        let selected_after = sort.selected_index_in_order(&rows, &sorted_order, Some("zulu"));
-        assert_eq!(selected_before, 0);
-        assert_eq!(selected_after, 2);
-        assert_eq!(rows[sorted_order[selected_after]].0, "zulu");
+        assert_eq!(sorted_names(sort, &rows), ["alpha", "mike", "zulu"]);
     }
 
     #[test]

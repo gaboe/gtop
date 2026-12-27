@@ -93,34 +93,6 @@ pub fn sampled_metrics(
     }
 }
 
-#[derive(Clone, Copy)]
-pub enum HistoryRead {
-    Moment,
-    Process,
-}
-
-#[derive(Default)]
-pub struct HistoryReadErrors([Option<String>; 2]);
-
-impl HistoryReadErrors {
-    pub fn update(&mut self, status: &mut String, read: HistoryRead, error: Option<String>) {
-        let owns_status = self.0.iter().flatten().any(|message| message == status);
-        let message = error.map(|error| format!("History could not be read: {error}"));
-        self.0[read as usize] = message.clone();
-        if let Some(message) = message {
-            *status = message;
-        } else if owns_status {
-            *status = self
-                .0
-                .iter()
-                .flatten()
-                .next()
-                .cloned()
-                .unwrap_or_else(|| "Select a process for details".into());
-        }
-    }
-}
-
 pub fn update_process_status(status: &mut String, data: &gtop_core::ProcessData) {
     match data {
         gtop_core::ProcessData::Stale { since, reason } => {
@@ -149,52 +121,6 @@ mod wake_tests {
         sender.try_send(()).unwrap();
         sender.close_channel();
         assert!(super::refresh_stopped(&mut receiver));
-    }
-
-    #[test]
-    fn recovered_history_read_clears_its_warning() {
-        for read in [super::HistoryRead::Moment, super::HistoryRead::Process] {
-            let mut errors = super::HistoryReadErrors::default();
-            let mut status = "Select a process for details".into();
-            errors.update(&mut status, read, Some("database busy".into()));
-            assert_eq!(status, "History could not be read: database busy");
-            errors.update(&mut status, read, None);
-            assert_eq!(status, "Select a process for details");
-        }
-    }
-
-    #[test]
-    fn recovered_history_read_preserves_other_read_failure() {
-        let mut errors = super::HistoryReadErrors::default();
-        let mut status = String::new();
-        errors.update(
-            &mut status,
-            super::HistoryRead::Moment,
-            Some("moment busy".into()),
-        );
-        errors.update(
-            &mut status,
-            super::HistoryRead::Process,
-            Some("process busy".into()),
-        );
-        errors.update(&mut status, super::HistoryRead::Process, None);
-        assert_eq!(status, "History could not be read: moment busy");
-        errors.update(&mut status, super::HistoryRead::Moment, None);
-        assert_eq!(status, "Select a process for details");
-    }
-
-    #[test]
-    fn recovered_history_read_preserves_unrelated_status() {
-        let mut errors = super::HistoryReadErrors::default();
-        let mut status = String::new();
-        errors.update(
-            &mut status,
-            super::HistoryRead::Moment,
-            Some("database busy".into()),
-        );
-        status = "Settings could not be saved: disk full".into();
-        errors.update(&mut status, super::HistoryRead::Moment, None);
-        assert_eq!(status, "Settings could not be saved: disk full");
     }
 
     #[test]

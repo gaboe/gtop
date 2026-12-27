@@ -1,6 +1,6 @@
 //! The disk map model: the treemap's selection, navigation, filter, caches and
-//! key map. It holds no view handle. The GPUI view draws it and applies its
-//! scroll requests.
+//! key map. It holds no view handle. The view draws it and applies its scroll
+//! requests.
 
 use crate::{
     disk_controls as controls,
@@ -24,7 +24,7 @@ use std::{
 mod session;
 
 /// What the last paint laid out. The model reads the tiles and the size for
-/// keyboard moves and zoom. The GPUI view writes them on each paint.
+/// keyboard moves and zoom. The view writes them on each paint.
 #[derive(Default)]
 pub struct MapLayout {
     pub size: (f32, f32),
@@ -64,8 +64,6 @@ pub struct MapModel {
     pub pending_selection: Option<disk_scan::Row>,
     #[cfg(test)]
     pub clock: Option<i64>,
-    #[cfg(test)]
-    pub filter_searches: std::cell::Cell<usize>,
 }
 
 pub struct InsightCache {
@@ -162,8 +160,6 @@ impl MapModel {
                 return cached.matches.clone();
             }
         }
-        #[cfg(test)]
-        self.filter_searches.set(self.filter_searches.get() + 1);
         let matches = gtop_disk::filter::filter(root, &[], query).map(Rc::new);
         *cache = Some(FilterCache {
             root: root.clone(),
@@ -228,15 +224,6 @@ pub fn finding_locations(
         }
     }
     rows
-}
-
-#[cfg(test)]
-pub fn entries(root: &Node) -> Vec<Entry> {
-    entries_with(root, Metric::Bytes, 4)
-}
-#[cfg(test)]
-pub fn entries_with(root: &Node, metric: Metric, depth: u32) -> Vec<Entry> {
-    entries_filtered(root, metric, depth, None)
 }
 
 pub fn entries_filtered(

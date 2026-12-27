@@ -78,25 +78,6 @@ pub fn command_is_duplicate(executable: &str, argv: &[String], command: &str) ->
         || (argv_starts_with_executable && command == argv.join(" "))
 }
 
-#[derive(Clone, Copy)]
-pub enum DetailTextSection {
-    Executable,
-    Arguments,
-    Command,
-    Environment,
-}
-
-impl DetailTextSection {
-    pub fn index(self) -> usize {
-        match self {
-            Self::Executable => 0,
-            Self::Arguments => 1,
-            Self::Command => 2,
-            Self::Environment => 3,
-        }
-    }
-}
-
 #[cfg(test)]
 mod pure_tests {
     use super::*;
