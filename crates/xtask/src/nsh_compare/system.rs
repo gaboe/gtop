@@ -180,7 +180,7 @@ mod window_list {
         unsafe { CGDisplayIsAsleep(CGMainDisplayID()) != 0 }
     }
 
-    /// Whether the screen is locked: GPUI stops drawing behind the lock screen while NSH does not, so the run compares no drawing.
+    /// Whether the screen is locked: a run behind the lock screen is not a visible one.
     pub fn screen_locked() -> bool {
         // SAFETY: the call takes no arguments and returns a retained dictionary or null.
         let session = unsafe { CGSessionCopyCurrentDictionary() };

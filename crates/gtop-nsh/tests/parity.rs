@@ -1,6 +1,6 @@
-//! The GPUI app's two gui_check scripts (crates/gtop/tests/gui_check/main-screen.json
-//! and scroll-table.json), step by step in the NSH app, headless on the fixture
-//! source. Each step names the GPUI selector and the NSH one it maps to.
+//! Two walks through the main screen, step by step and headless on the fixture
+//! source. They come from the check scripts of the earlier GPUI app. Each step
+//! names the selector there and the one here.
 //!
 //! | GPUI step | NSH step |
 //! | --- | --- |

@@ -53,33 +53,3 @@ Do not combine its noise estimate with sequential-run controls.
 Keep the host awake for the comparison, for example with a temporary `caffeinate -i` wrapper on macOS.
 This mode measures each collector beside one other idle-between-ticks collector.
 It does not measure visible UI cost.
-
-## Measure the visible window later
-
-Do this only after the operator permits the visible measurement.
-Start the release app with `GTOP_PERF=1` and redirect stderr to a new log file.
-Keep its window frontmost and exposed for the full measurement.
-Do not interact with it during the 60 seconds.
-
-```sh
-cargo xtask visible-idle GTOP_PID /absolute/new-frame.log /absolute/visible.json
-```
-
-The script checks the frontmost PID before each of 60 `ps` samples.
-It fails if the PID differs, sampling fails, frame telemetry is absent, no drawn frame is recorded, or tick telemetry is absent.
-The host may require Automation permission for the frontmost check.
-The script never changes focus.
-A frontmost check does not prove that every pixel was exposed.
-Check window exposure independently before interpreting the result.
-
-CPU is the average reported by macOS `ps`, not a calculated one-second CPU delta.
-RSS is resident memory in KiB.
-The frame telemetry uses GPUI's completed `Window::draw` histogram.
-It reports mean CPU draw time and the draw count divided by the actual sampling interval.
-The interval is approximately one second.
-No frame is requested to obtain a measurement.
-The UI retains the mean from the last interval that contained a draw.
-An idle window can report zero FPS.
-Neither GPU execution nor display presentation completion is measured.
-The GPUI profiler feature is enabled, but trace retention is not enabled.
-Its runtime overhead still needs a visible-window comparison.

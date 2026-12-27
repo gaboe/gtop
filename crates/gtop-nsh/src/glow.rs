@@ -1,9 +1,7 @@
 //! Glow, the halo of the VFD world, with the radii and opacities of DESIGN.md.
 //!
-//! GPUI had no text shadow, so the GPUI app rasterizes and caches blurred font
-//! outlines (`crates/gtop/src/glow.rs`). NSH has the native effect, so none of
-//! that cache exists here. Text takes `text_shadow`, canvases take
-//! `Painter::shadow` (plan E1: the windowed cost and look are the user's step).
+//! NSH has the native effect: text takes `text_shadow`, canvases take
+//! `Painter::shadow`.
 //!
 //! Light palettes have no glow at all: every function answers `None` or the
 //! plain element for them.
@@ -45,7 +43,7 @@ pub struct Glow {
 }
 
 impl Glow {
-    /// The color with its opacity as alpha, as the GPUI app's `glow::shadow`
+    /// The color with its opacity as alpha, as one
     /// byte: 0.60 is 153, 0.65 is 166 and 0.45 is 115.
     pub fn rgba(self) -> Color {
         let alpha = (self.opacity.clamp(0.0, 1.0) * 255.0).round() as u32;

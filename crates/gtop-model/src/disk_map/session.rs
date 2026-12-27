@@ -324,22 +324,6 @@ impl DiskSession {
             }
         }
     }
-    #[cfg(any(test, feature = "test-hooks"))]
-    pub fn select_map_entry_for_test(&mut self, index: usize) {
-        let root = self.folder.as_ref().unwrap().hierarchy.as_ref().unwrap();
-        let kind = self.map.entries(root)[index].kind.clone();
-        self.map_select(kind);
-    }
-
-    #[cfg(any(test, feature = "test-hooks"))]
-    pub fn selected_map_entry_for_test(&self) -> usize {
-        let root = self.folder.as_ref().unwrap().hierarchy.as_ref().unwrap();
-        self.map
-            .entries(root)
-            .iter()
-            .position(|entry| Some(&entry.kind) == self.map.selected.as_ref())
-            .unwrap()
-    }
 
     pub fn map_select(&mut self, kind: TileKind) {
         self.release_map_keyboard();

@@ -69,10 +69,6 @@ pub struct PanelResize {
 }
 
 impl PanelResize {
-    pub fn is_dragging(&self) -> bool {
-        self.drag.is_some()
-    }
-
     pub fn begin(&mut self, reset: bool, start_x: f32, width: DetailWidth) -> Option<DetailWidth> {
         if reset {
             self.drag = None;

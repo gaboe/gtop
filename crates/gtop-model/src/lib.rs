@@ -1,6 +1,5 @@
 //! The pure logic of gtop: process and disk models, history, palette, and
-//! settings. The GPUI app (crates/gtop) and the NSH app (crates/gtop-nsh) share
-//! it. Nothing in this crate draws.
+//! settings. The app (crates/gtop-nsh) draws them. Nothing in this crate draws.
 
 pub mod analysis;
 pub mod column_widths;

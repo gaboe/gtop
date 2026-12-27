@@ -1,5 +1,4 @@
-//! gtop on NSH (AppKit backend): the same app as the GPUI one, rebuilt on NSH 0.9.0
-//! to measure both side by side.
+//! The gtop app on NSH (AppKit backend).
 //!
 //! `lib.rs` owns the module list. Every later slice fills its own file and adds
 //! one line at its slot marker in `app.rs`.

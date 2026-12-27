@@ -13,7 +13,7 @@ impl DiskSession {
         let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_else(|| "/".into()));
         Self::with_home_and_visibility(home, visible)
     }
-    #[cfg(any(test, feature = "test-hooks"))]
+    #[cfg(test)]
     pub fn with_home(home: PathBuf) -> Self {
         Self::with_home_and_visibility(home, false)
     }

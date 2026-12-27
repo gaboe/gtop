@@ -130,7 +130,7 @@ pub enum Command {
 pub struct Mailbox {
     pub proposal: Option<(u64, u64, Result<Confirmation, String>)>,
     pub expired: Option<u64>,
-    #[cfg(any(test, feature = "test-hooks"))]
+    #[cfg(test)]
     pub scan_gate: Option<(mpsc::SyncSender<()>, mpsc::Receiver<()>)>,
     pub outcome: VecDeque<(u64, u64, ScanReply)>,
     pub scan_bytes: Option<(u64, u64)>,

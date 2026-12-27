@@ -1,6 +1,5 @@
 //! Build gtop.app for macOS from the NSH app (`gtop-nsh`), sign it ad hoc, and
-//! print its path. The bundle keeps the name, the bundle id and the executable
-//! name `gtop`, so it replaces an installed GPUI build.
+//! print its path. The bundle, its id and its executable are named `gtop`.
 
 use std::env;
 use std::fs;
@@ -116,11 +115,11 @@ pub fn run(root: &Path) -> Result<ExitCode> {
     fs::copy(&executable, macos.join("gtop.new")).context("copying the app executable")?;
     fs::rename(macos.join("gtop.new"), macos.join("gtop"))?;
     fs::copy(
-        root.join("crates/gtop/Info.plist"),
+        root.join("assets/Info.plist"),
         bundle.join("Contents/Info.plist"),
     )?;
     fs::copy(
-        root.join("crates/gtop/assets/icon.icns"),
+        root.join("assets/icon.icns"),
         bundle.join("Contents/Resources/icon.icns"),
     )?;
     fs::copy(root.join("LICENSE"), licenses.join("gtop-LICENSE"))?;
@@ -140,7 +139,7 @@ pub fn run(root: &Path) -> Result<ExitCode> {
     };
     fs::copy(&nsh_license, licenses.join("NSH-LICENSE-APACHE"))?;
 
-    for entry in fs::read_dir(root.join("crates/gtop/assets/fonts"))? {
+    for entry in fs::read_dir(root.join("assets/fonts"))? {
         let entry = entry?;
         let name = entry.file_name();
         let name = name.to_string_lossy();

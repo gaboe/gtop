@@ -19,9 +19,7 @@ On the host, also run `cargo test -p gtop-core kernel_table_and_pid_lookup_agree
 
 ## UI checks
 
-The installed app is `gtop-nsh`. Prove a change to its UI with a headless test in `crates/gtop-nsh/tests/` (`nsh_testing::Headless`; `ui_layout.rs` shows the pattern): `cargo test -p gtop-nsh --test <file>`. A headless NSH run gives no PNG, so assert layout frames, texts and ids.
-
-Prove a change to the GPUI app in `crates/gtop` with the `rust-gui-testing` skill. Run a script headless with `GTOP_GUI_CHECK_SCRIPT=<script.json> GTOP_GUI_CHECK_OUT=<dir> cargo test -p gtop gui_check -- --nocapture`. Scripts live in `crates/gtop/tests/gui_check/`; start from `main-screen.json`.
+The app is `gtop-nsh`. Prove a change to its UI with a headless test in `crates/gtop-nsh/tests/` (`nsh_testing::Headless`; `ui_layout.rs` shows the pattern): `cargo test -p gtop-nsh --test <file>`. A headless NSH run gives no PNG, so assert layout frames, texts and ids.
 
 ## Kill safety
 
@@ -41,14 +39,12 @@ Prove a change to the GPUI app in `crates/gtop` with the `rust-gui-testing` skil
 ## Screen
 
 - Never draw on the user's displays. No full-screen covers, and no visible, activated, moved, hidden, or captured windows. The user has one monitor and works on it.
-- Measure the NSH app with `nsh_testing::Headless` tests, `cargo run --release -p gtop-nsh --example engine_cost -- --seconds 60`, the telemetry of the installed app (`perf.sqlite` and `cargo xtask perf-report`), or passive `proc_pid_rusage` of the running gtop.
-- Use headless GPUI test contexts and `cargo xtask draw-benchmark` only for the GPUI app in `crates/gtop`.
+- Measure the app with `nsh_testing::Headless` tests, `cargo run --release -p gtop-nsh --example engine_cost -- --seconds 60`, the telemetry of the installed app (`perf.sqlite` and `cargo xtask perf-report`), or passive `proc_pid_rusage` of the running gtop.
 - Put this rule in every brief.
 
 ## Dependencies
 
-- Stay on the official `gpui`, `gpui_platform` and `gpui_platform_apple` crates at `=0.3.0` and on GPUI Kit (`gpui-component`, `gpui-base`, `gpui-kit-assets`) at `=1.0.0`, the set that `rust-gui-testing` pins (rev a20157c). All GPUI apps in `~/op` share this GPUI Kit version.
-- Do not add experimental dependencies, such as the `gpui-fast` backend, even for speed. Look for speed in gtop's own code first.
+- Do not add experimental dependencies, even for speed. Look for speed in gtop's own code first.
 
 ## Delivery
 

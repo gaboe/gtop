@@ -236,7 +236,7 @@ struct CatalogEntry {
 fn catalog() -> &'static HashMap<String, CatalogEntry> {
     static CATALOG: OnceLock<HashMap<String, CatalogEntry>> = OnceLock::new();
     CATALOG.get_or_init(|| {
-        serde_json::from_str::<Vec<CatalogEntry>>(include_str!("../../gtop/assets/catalog.json"))
+        serde_json::from_str::<Vec<CatalogEntry>>(include_str!("../../../assets/catalog.json"))
             .expect("embedded process catalog is valid")
             .into_iter()
             .map(|entry| (entry.name.clone(), entry))

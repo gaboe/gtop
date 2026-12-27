@@ -1,13 +1,11 @@
 //! Repository tasks for gtop. Run `cargo xtask <task> --help`.
 
 mod compare;
-mod draw_benchmark;
 mod nsh_compare;
 mod package_macos;
 mod perf_report;
 mod proc;
 mod sample_buckets;
-mod visible_idle;
 
 use std::any::Any;
 use std::path::{Path, PathBuf};
@@ -31,14 +29,10 @@ enum Task {
     },
     /// Alternate release tick_cost binaries and compare CPU cost.
     Compare(compare::Args),
-    /// Sample a running, frontmost gtop for one minute.
-    VisibleIdle(visible_idle::Args),
-    /// Alternate gtop and gtop-nsh in ABBA order and summarize their cost. Opens windows: run at the desk only.
+    /// Alternate gtop-nsh built on two NSH checkouts in ABBA order and summarize their cost. Opens windows: run at the desk only.
     NshCompare(nsh_compare::Args),
     /// Sort the busy samples of a macOS sample profile into one bucket per NSH fix.
     NshSampleBuckets(sample_buckets::Args),
-    /// Run the full Monitor draw benchmark on a patched GPUI copy.
-    DrawBenchmark(draw_benchmark::Args),
 }
 
 impl Cli {
@@ -57,17 +51,11 @@ impl Cli {
             .subcommand(compare::Args::augment(
                 Command::new("compare").about("Alternate release tick_cost binaries and compare CPU cost"),
             ))
-            .subcommand(visible_idle::Args::augment(
-                Command::new("visible-idle").about("Sample a running, frontmost gtop for one minute"),
-            ))
             .subcommand(nsh_compare::Args::augment(
-                Command::new("nsh-compare").about("Alternate gtop and gtop-nsh in ABBA order and summarize their cost. Opens windows: run at the desk only"),
+                Command::new("nsh-compare").about("Alternate gtop-nsh built on two NSH checkouts in ABBA order and summarize their cost. Opens windows: run at the desk only"),
             ))
             .subcommand(sample_buckets::Args::augment(
                 Command::new("nsh-sample-buckets").about("Sort the busy samples of a macOS sample profile into one bucket per NSH fix"),
-            ))
-            .subcommand(draw_benchmark::Args::augment(
-                Command::new("draw-benchmark").about("Run the full Monitor draw benchmark on a patched GPUI copy"),
             ))
     }
 
@@ -82,10 +70,8 @@ impl Cli {
                 database: arg_value(sub, "database"),
             },
             "compare" => Task::Compare(compare::Args::from_matches(sub)),
-            "visible-idle" => Task::VisibleIdle(visible_idle::Args::from_matches(sub)),
             "nsh-compare" => Task::NshCompare(nsh_compare::Args::from_matches(sub)),
             "nsh-sample-buckets" => Task::NshSampleBuckets(sample_buckets::Args::from_matches(sub)),
-            "draw-benchmark" => Task::DrawBenchmark(draw_benchmark::Args::from_matches(sub)),
             other => unreachable!("clap rejects the unknown task {other}"),
         };
         Self { task }
@@ -146,9 +132,7 @@ fn real_main() -> Result<ExitCode> {
         Task::PackageMacos => package_macos::run(&root),
         Task::PerfReport { database } => perf_report::run(&database),
         Task::Compare(args) => compare::run(&args),
-        Task::VisibleIdle(args) => visible_idle::run(&args),
         Task::NshCompare(args) => nsh_compare::run(&root, &args),
         Task::NshSampleBuckets(args) => sample_buckets::run(&args),
-        Task::DrawBenchmark(args) => draw_benchmark::run(&root, &args),
     }
 }

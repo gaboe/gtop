@@ -93,10 +93,6 @@ pub fn sampled_metrics(
     }
 }
 
-pub fn clamp_moment_row(selected: usize, row_count: usize) -> usize {
-    selected.min(row_count.saturating_sub(1))
-}
-
 #[derive(Clone, Copy)]
 pub enum HistoryRead {
     Moment,
@@ -199,13 +195,6 @@ mod wake_tests {
         status = "Settings could not be saved: disk full".into();
         errors.update(&mut status, super::HistoryRead::Moment, None);
         assert_eq!(status, "Settings could not be saved: disk full");
-    }
-
-    #[test]
-    fn moment_row_selection_stays_within_replacement_ranking() {
-        assert_eq!(super::clamp_moment_row(7, 1), 0);
-        assert_eq!(super::clamp_moment_row(7, 8), 7);
-        assert_eq!(super::clamp_moment_row(7, 0), 0);
     }
 
     #[test]

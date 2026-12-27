@@ -1,5 +1,5 @@
-//! A kill confirmed while the sampler is paused follows the process out, as the
-//! GPUI app does (`crates/gtop/src/main.rs`): the one sample comes when the process
+//! A kill confirmed while the sampler is paused follows the process
+//! out: the one sample comes when the process
 //! is gone, however long that takes. Each kill follows only its own process.
 
 use std::{

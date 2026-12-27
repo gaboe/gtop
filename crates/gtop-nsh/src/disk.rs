@@ -1,5 +1,4 @@
-//! The disk explorer: the NSH twin of the GPUI explorer in `crates/gtop/src/disk.rs`,
-//! `disk/treemap.rs` and `disk/controls.rs`.
+//! The disk explorer.
 //!
 //! All state lives in `gtop_model::disk_session::DiskSession` (scan worker, cache,
 //! navigation, cleanup requests) and its `MapModel`. An [`Explorer`] holds that
@@ -9,9 +8,9 @@
 //! through [`Explorer::act`], which runs it, then handles what the model asked for:
 //! the folder picker and the scroll of a list.
 //!
-//! The explorer covers the whole window while it is open (an `overlay`), as the
-//! GPUI workspace replaces the tower. The move-to-Trash confirmation is a strip in
-//! the inspector, above the status ([`confirm`](crate::confirm)), as in the GPUI app.
+//! The explorer covers the whole window while it is open (an `overlay`).
+//! The move-to-Trash confirmation is a strip in the inspector, above the status
+//! ([`confirm`](crate::confirm)).
 //!
 //! `app.rs` calls [`disk`] at its main slot. S11 binds the keys to
 //! [`Explorer::key`] and the `d` key to [`Explorer::open`].

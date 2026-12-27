@@ -167,12 +167,6 @@ pub struct Drag {
     pub start_x: f32,
     pub start_width: f32,
 }
-#[derive(Default)]
-pub struct TableState {
-    pub viewport: f32,
-    pub drag: Option<Drag>,
-}
-
 impl From<ProcessColumn> for Column {
     fn from(column: ProcessColumn) -> Self {
         match column {
@@ -196,11 +190,9 @@ mod tests {
 
     #[test]
     fn age_minimum_fits_999_day_label_in_priority_rows() {
-        let font = ttf_parser::Face::parse(
-            include_bytes!("../../gtop/assets/fonts/JetBrainsMono.ttf"),
-            0,
-        )
-        .expect("bundled JetBrains Mono font");
+        let font =
+            ttf_parser::Face::parse(include_bytes!("../../../assets/fonts/JetBrainsMono.ttf"), 0)
+                .expect("bundled JetBrains Mono font");
         let label = "999d 00h";
         let units_per_em = f32::from(font.units_per_em());
         let text_width = label

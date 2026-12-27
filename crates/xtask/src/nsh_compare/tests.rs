@@ -34,7 +34,7 @@ fn the_tick_count_is_the_window_over_the_interval_plus_or_minus_one() {
 
 #[test]
 fn the_runs_alternate_in_abba_order() {
-    use App::{Gpui as A, Nsh as B};
+    use App::{NshA as A, NshB as B};
     assert_eq!(schedule(5, A, B), vec![A, B, B, A, A, B, B, A, A, B]);
     assert_eq!(schedule(1, A, B), vec![A, B]);
     assert_eq!(
@@ -54,26 +54,20 @@ fn ps_cputime_parses_minutes_hours_and_days() {
 #[test]
 fn the_summary_takes_medians_of_valid_runs_only() {
     let runs = vec![
-        json!({"app": "gtop", "valid": true, "cpu_ms_per_s": 10.0, "binary_bytes": 100}),
-        json!({"app": "gtop", "valid": true, "cpu_ms_per_s": 20.0, "binary_bytes": 100}),
-        json!({"app": "gtop", "valid": false, "cpu_ms_per_s": 1000.0, "binary_bytes": 100}),
-        json!({"app": "gtop-nsh", "valid": true, "cpu_ms_per_s": 5.0, "binary_bytes": 50}),
+        json!({"app": "nsh-a", "valid": true, "cpu_ms_per_s": 10.0, "binary_bytes": 100}),
+        json!({"app": "nsh-a", "valid": true, "cpu_ms_per_s": 20.0, "binary_bytes": 100}),
+        json!({"app": "nsh-a", "valid": false, "cpu_ms_per_s": 1000.0, "binary_bytes": 100}),
+        json!({"app": "nsh-b", "valid": true, "cpu_ms_per_s": 5.0, "binary_bytes": 50}),
     ];
-    let summary = summarize(&runs, &[App::Gpui, App::Nsh]);
-    assert_eq!(summary["gtop"]["valid_runs"], 2);
-    assert_eq!(summary["gtop"]["invalid_runs"], 1);
-    assert_eq!(summary["gtop"]["metrics"]["cpu_ms_per_s"]["median"], 15.0);
-    assert_eq!(summary["gtop"]["metrics"]["cpu_ms_per_s"]["max"], 20.0);
+    let summary = summarize(&runs, &COMPARED);
+    assert_eq!(summary["nsh-a"]["valid_runs"], 2);
+    assert_eq!(summary["nsh-a"]["invalid_runs"], 1);
+    assert_eq!(summary["nsh-a"]["metrics"]["cpu_ms_per_s"]["median"], 15.0);
+    assert_eq!(summary["nsh-a"]["metrics"]["cpu_ms_per_s"]["max"], 20.0);
+    assert_eq!(summary["nsh-b"]["metrics"]["cpu_ms_per_s"]["median"], 5.0);
+    assert_eq!(summary["nsh-b"]["metrics"]["binary_bytes"]["median"], 50.0);
     assert_eq!(
-        summary["gtop-nsh"]["metrics"]["cpu_ms_per_s"]["median"],
-        5.0
-    );
-    assert_eq!(
-        summary["gtop-nsh"]["metrics"]["binary_bytes"]["median"],
-        50.0
-    );
-    assert_eq!(
-        summary["gtop-nsh"]["metrics"]["wakeups_per_s"]["median"],
+        summary["nsh-b"]["metrics"]["wakeups_per_s"]["median"],
         Value::Null
     );
 }

@@ -7,7 +7,7 @@
 //! app and a monospace stub in the unit tests (plan E9: the headless text engine
 //! only approximates the bundled faces).
 //!
-//! The drawing follows the GPUI painter in `crates/gtop/src/disk/treemap.rs`:
+//! The drawing:
 //! one filled rect per tile with a 1 point inner border, hatch lines over
 //! reclaimable tiles, a 3 point kind strip on a directory's header band, the
 //! name clipped to the band and the size right-aligned, and a 2 point selection

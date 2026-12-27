@@ -23,7 +23,7 @@ pub(super) fn invalidate(run: &mut Value, problem: String) {
     }
 }
 
-/// In an A/B run both checkouts must log the window at one content size, the size of the first run.
+/// Both checkouts must log the window at one content size, the size of the first run.
 pub(super) fn check_sizes(runs: &mut [Value]) {
     let Some(reference) = runs
         .first()
@@ -113,10 +113,8 @@ pub(super) fn plan_text(root: &Path, output: &Path, order: &[App], args: &Args) 
     }
     let build_text = if args.no_build {
         "skipped (--no-build)"
-    } else if args.nsh_a.is_some() {
-        "gtop-nsh from each checkout, patched to its crates; Cargo.lock restored after each build"
     } else {
-        "cargo build --release -p gtop -p gtop-nsh"
+        "gtop-nsh from each checkout, patched to its crates; Cargo.lock restored after each build"
     };
     text += &format!("build: {build_text}\n");
     text += &format!(
@@ -171,8 +169,9 @@ pub(super) fn stamp() -> Result<String> {
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
 }
 
-/// Starts one app, waits the warm-up and prints the profiler commands for it.
-pub(super) fn profile(root: &Path, app: App, args: &Args) -> Result<ExitCode> {
+/// Starts gtop-nsh, waits the warm-up and prints the profiler commands for it.
+pub(super) fn profile(root: &Path, args: &Args) -> Result<ExitCode> {
+    let app = App::Nsh;
     let folder = root
         .join("target/nsh-compare")
         .join(format!("profile-{}", app.name()));
@@ -208,11 +207,10 @@ pub(super) fn profile(root: &Path, app: App, args: &Args) -> Result<ExitCode> {
 
 /// Runs the task: the plan with --dry-run, one profile with --profile, else every run and the summary.
 pub fn run(root: &Path, args: &Args) -> Result<ExitCode> {
-    if let Some(app) = args.profile {
-        return profile(root, app, args);
+    if args.profile {
+        return profile(root, args);
     }
-    let apps = compared(args);
-    let order = schedule(args.pairs, apps[0], apps[1]);
+    let order = schedule(args.pairs, COMPARED[0], COMPARED[1]);
     let output = match &args.output {
         Some(path) => path.clone(),
         None => root.join("target/nsh-compare").join(stamp()?),
@@ -236,22 +234,20 @@ pub fn run(root: &Path, args: &Args) -> Result<ExitCode> {
         println!("run {} of {}: {}", index + 1, order.len(), app.name());
         runs.push(run_once(root, &runs_dir, index, *app, args)?);
     }
-    if args.nsh_a.is_some() {
-        check_sizes(&mut runs);
-    }
+    check_sizes(&mut runs);
     for (index, (app, run)) in order.iter().zip(&runs).enumerate() {
         let file = runs_dir.join(format!("{:02}-{}.json", index + 1, app.name()));
         fs::write(&file, serde_json::to_string_pretty(run)?)
             .with_context(|| format!("writing {}", file.display()))?;
     }
-    let summary = summarize(&runs, &apps);
+    let summary = summarize(&runs, &COMPARED);
     let machine = machine(root);
     let document = json!({ "machine": machine, "summary": summary, "runs": runs });
     fs::write(
         output.join("summary.json"),
         serde_json::to_string_pretty(&document)?,
     )?;
-    let markdown = render_markdown(&summary, &machine, &runs, &apps);
+    let markdown = render_markdown(&summary, &machine, &runs, &COMPARED);
     fs::write(output.join("summary.md"), &markdown)?;
     print!("{markdown}");
     println!("wrote {}", output.display());

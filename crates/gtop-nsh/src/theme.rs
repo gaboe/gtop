@@ -14,11 +14,11 @@ pub const SILKSCREEN: &str = "Silkscreen";
 
 /// The bundled faces, the same files the GPUI app registers.
 const FONTS: [&[u8]; 5] = [
-    include_bytes!("../../gtop/assets/fonts/DotoDisplay.ttf"),
-    include_bytes!("../../gtop/assets/fonts/ArchivoDisplay.ttf"),
-    include_bytes!("../../gtop/assets/fonts/JetBrainsMono.ttf"),
-    include_bytes!("../../gtop/assets/fonts/ArchivoLabels.ttf"),
-    include_bytes!("../../gtop/assets/fonts/Silkscreen.ttf"),
+    include_bytes!("../../../assets/fonts/DotoDisplay.ttf"),
+    include_bytes!("../../../assets/fonts/ArchivoDisplay.ttf"),
+    include_bytes!("../../../assets/fonts/JetBrainsMono.ttf"),
+    include_bytes!("../../../assets/fonts/ArchivoLabels.ttf"),
+    include_bytes!("../../../assets/fonts/Silkscreen.ttf"),
 ];
 
 /// The palette a fresh install starts with.

@@ -62,9 +62,9 @@ pub struct MapModel {
     pub finding_scroll: Option<ScrollIntent>,
     pub previous_result: bool,
     pub pending_selection: Option<disk_scan::Row>,
-    #[cfg(any(test, feature = "test-hooks"))]
+    #[cfg(test)]
     pub clock: Option<i64>,
-    #[cfg(any(test, feature = "test-hooks"))]
+    #[cfg(test)]
     pub filter_searches: std::cell::Cell<usize>,
 }
 
@@ -104,7 +104,7 @@ impl MapModel {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs() as i64;
-        #[cfg(any(test, feature = "test-hooks"))]
+        #[cfg(test)]
         let now = self.clock.unwrap_or(now);
         let mut cache = self.insights.borrow_mut();
         if let Some(cached) = cache.as_ref() {
@@ -162,7 +162,7 @@ impl MapModel {
                 return cached.matches.clone();
             }
         }
-        #[cfg(any(test, feature = "test-hooks"))]
+        #[cfg(test)]
         self.filter_searches.set(self.filter_searches.get() + 1);
         let matches = gtop_disk::filter::filter(root, &[], query).map(Rc::new);
         *cache = Some(FilterCache {
@@ -230,11 +230,11 @@ pub fn finding_locations(
     rows
 }
 
-#[cfg(any(test, feature = "test-hooks"))]
+#[cfg(test)]
 pub fn entries(root: &Node) -> Vec<Entry> {
     entries_with(root, Metric::Bytes, 4)
 }
-#[cfg(any(test, feature = "test-hooks"))]
+#[cfg(test)]
 pub fn entries_with(root: &Node, metric: Metric, depth: u32) -> Vec<Entry> {
     entries_filtered(root, metric, depth, None)
 }

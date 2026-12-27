@@ -1,4 +1,4 @@
-//! The windowed comparison of gtop (GPUI) and gtop-nsh (NSH): `cargo xtask nsh-compare`.
+//! The windowed comparison of gtop-nsh built on two NSH checkouts: `cargo xtask nsh-compare`.
 //!
 //! Every run opens one app window, so only the user runs this, at the desk. The
 //! apps alternate in ABBA order with the same settings and a fresh HOME per run.
@@ -12,7 +12,7 @@ use std::process::{Child, Command, ExitCode, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Map, Value, json};
 
 use crate::arg_value;
@@ -30,9 +30,9 @@ const WARM_UP: Duration = Duration::from_secs(30);
 const WINDOW_S: u64 = 120;
 const COOL_DOWN: Duration = Duration::from_secs(10);
 const SAMPLE_EVERY: Duration = Duration::from_secs(5);
-/// The apps sample every 3 s, so a window holds window / interval ticks, give or take one.
+/// The app samples every 3 s, so a window holds window / interval ticks, give or take one.
 const TICK_INTERVAL_S: u64 = 3;
-/// The prefix of the line both apps log under GTOP_PERF once the window has its content size,
+/// The prefix of the line the app logs under GTOP_PERF once the window has its content size,
 /// for example `perf window content=1480x916`.
 const CONTENT_PREFIX: &str = "perf window content=";
 /// Where an A/B run builds gtop-nsh from each checkout: target/nsh-ab/a and target/nsh-ab/b.
@@ -62,11 +62,11 @@ pub struct Args {
     pub dry_run: bool,
     /// Skips the release build.
     pub no_build: bool,
-    /// Starts one app, waits the warm-up and prints the profiler commands with its pid.
-    pub profile: Option<App>,
-    /// An NSH checkout whose gtop-nsh runs against the one at --nsh-b, in place of gtop.
+    /// Starts gtop-nsh, waits the warm-up and prints the profiler commands with its pid.
+    pub profile: bool,
+    /// The NSH checkout whose gtop-nsh runs against the one at --nsh-b.
     pub nsh_a: Option<PathBuf>,
-    /// The second NSH checkout of an A/B run.
+    /// The second NSH checkout.
     pub nsh_b: Option<PathBuf>,
 }
 
@@ -111,15 +111,13 @@ impl Args {
             .arg(
                 clap::Arg::new("profile")
                     .long("profile")
-                    .value_name("APP")
-                    .value_parser(clap::builder::PossibleValuesParser::new([
-                        "gtop", "gtop-nsh",
-                    ])),
+                    .action(clap::ArgAction::SetTrue),
             )
             .arg(
                 clap::Arg::new("nsh-a")
                     .long("nsh-a")
                     .value_name("DIR")
+                    .required_unless_present("profile")
                     .requires("nsh-b")
                     .conflicts_with("profile")
                     .value_parser(clap::value_parser!(PathBuf)),
@@ -142,22 +140,17 @@ impl Args {
             background: matches.get_flag("background"),
             dry_run: matches.get_flag("dry-run"),
             no_build: matches.get_flag("no-build"),
-            profile: matches
-                .get_one::<String>("profile")
-                .map(String::as_str)
-                .map(App::from_name),
+            profile: matches.get_flag("profile"),
             nsh_a: matches.get_one::<PathBuf>("nsh-a").cloned(),
             nsh_b: matches.get_one::<PathBuf>("nsh-b").cloned(),
         }
     }
 }
 
-/// One of the two apps under test.
+/// The build of gtop-nsh that a run starts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum App {
-    /// The GPUI app, the baseline.
-    Gpui,
-    /// The NSH app.
+    /// The build of this checkout, for a profile.
     Nsh,
     /// gtop-nsh built from the first NSH checkout (`--nsh-a`).
     NshA,
@@ -168,18 +161,9 @@ pub enum App {
 impl App {
     fn name(self) -> &'static str {
         match self {
-            Self::Gpui => "gtop",
             Self::Nsh => "gtop-nsh",
             Self::NshA => "nsh-a",
             Self::NshB => "nsh-b",
-        }
-    }
-
-    fn from_name(name: &str) -> Self {
-        if name == "gtop-nsh" {
-            Self::Nsh
-        } else {
-            Self::Gpui
         }
     }
 
@@ -187,13 +171,13 @@ impl App {
         match self {
             Self::NshA => root.join(AB_DIR).join("a").join("gtop-nsh"),
             Self::NshB => root.join(AB_DIR).join("b").join("gtop-nsh"),
-            Self::Gpui | Self::Nsh => root.join("target/release").join(self.name()),
+            Self::Nsh => root.join("target/release").join(self.name()),
         }
     }
 }
 
 /// The runs in order: pair 0 is first second, pair 1 is second first, and so on
-/// (for five pairs and gtop first: A B B A A B B A A B).
+/// (for five pairs: A B B A A B B A A B).
 pub fn schedule(pairs: u64, first: App, second: App) -> Vec<App> {
     (0..pairs)
         .flat_map(|pair| {
@@ -206,14 +190,8 @@ pub fn schedule(pairs: u64, first: App, second: App) -> Vec<App> {
         .collect()
 }
 
-/// The two apps a run compares: gtop and gtop-nsh, or the two NSH checkouts.
-pub fn compared(args: &Args) -> [App; 2] {
-    if args.nsh_a.is_some() {
-        [App::NshA, App::NshB]
-    } else {
-        [App::Gpui, App::Nsh]
-    }
-}
+/// The two builds that a comparison alternates.
+const COMPARED: [App; 2] = [App::NshA, App::NshB];
 
 /// The middle value; the mean of the two middle values for an even count.
 pub fn median(values: &[f64]) -> Option<f64> {

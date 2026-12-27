@@ -3,14 +3,13 @@ name = "gtop-model"
 version = "2.0.0"
 edition = "2021"
 license = "MIT"
-description = "Pure gtop logic shared by the GPUI and NSH apps"
+description = "Pure gtop logic of the gtop app"
 repository = "https://github.com/gaboe/gtop"
 publish = false
 rust-version = "1.99.1"
 
 [features]
 test-data = []
-test-hooks = []
 
 [dependencies]
 gtop-core = { path = "../gtop-core", version = "2.0.0" }

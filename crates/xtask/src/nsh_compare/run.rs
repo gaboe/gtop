@@ -324,7 +324,7 @@ pub(super) fn build_checkout(root: &Path, checkout: &Path, slot: &str) -> Result
     Ok(())
 }
 
-/// Builds what the run measures: gtop and gtop-nsh, or gtop-nsh from each NSH checkout.
+/// Builds gtop-nsh from each NSH checkout.
 pub(super) fn build(root: &Path, args: &Args) -> Result<()> {
     if let (Some(first), Some(second)) = (&args.nsh_a, &args.nsh_b) {
         let first = fs::canonicalize(first).context("the --nsh-a checkout")?;
@@ -332,11 +332,5 @@ pub(super) fn build(root: &Path, args: &Args) -> Result<()> {
         let second = fs::canonicalize(second).context("the --nsh-b checkout")?;
         return build_checkout(root, &second, "b");
     }
-    let status = Command::new("cargo")
-        .current_dir(root)
-        .args(["build", "--release", "-p", "gtop", "-p", "gtop-nsh"])
-        .status()
-        .context("starting cargo build")?;
-    ensure!(status.success(), "cargo build --release failed");
-    Ok(())
+    bail!("the comparison needs --nsh-a and --nsh-b")
 }

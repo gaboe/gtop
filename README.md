@@ -14,7 +14,7 @@ Five palettes are built in, and you can mix your own. These are Ice, Phosphor, a
 | --- | --- | --- |
 | ![gtop in the Ice palette](docs/screenshots/ice.png) | ![gtop in the Phosphor palette](docs/screenshots/phosphor.png) | ![gtop in the Aluminium palette](docs/screenshots/aluminium.png) |
 
-The processes in the pictures are made up. The pictures are drawn by the earlier GPUI build, whose design the current app follows.
+The processes in the pictures are made up. The last GPUI build of gtop drew them, and the current app follows its design.
 
 ## What it shows
 
@@ -45,7 +45,7 @@ Click a column header to sort. Click again to reverse it. Select a process to op
 
 Use Tab and Shift-Tab to change views. Press / to search, J or K to move between processes, D for the disk browser, and Space to pause. Refresh intervals range from 1 to 10 seconds. The kill action asks for confirmation.
 
-History and settings live in `~/Library/Application Support/gtop`. The app also writes its latest metrics to [`now.json`](crates/gtop/README.md#current-metrics-file) there.
+History and settings live in `~/Library/Application Support/gtop`. The app also writes its latest metrics to [`now.json`](crates/gtop-nsh/README.md#current-metrics-file) there.
 
 ## What gtop itself costs
 

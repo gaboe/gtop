@@ -52,7 +52,7 @@ components:
 The visual world is a VFD rack instrument. The app runs in Operate mode.
 Recessed readouts sit inside flat metal plates. Dense rows keep process names and resource values visible beside the system readings.
 
-This document describes the design in `crates/gtop`, the GPUI build. The installed NSH app in `crates/gtop-nsh` follows it.
+This document describes the design of the app in `crates/gtop-nsh`.
 The default palette is Amber. Palette changes preserve the same geometry and semantic color roles.
 
 ## Colors
@@ -94,9 +94,6 @@ and readout dot grids because their unlit pixels reduce text contrast.
 Light mode disables glyph, lamp, unit, and segment glow. Dark palettes retain
 all existing colors and mixes. The contrast test in `palette.rs` checks text,
 control outlines, status, selections, and meter ink against their real surfaces.
-The ignored `aluminium_offscreen_review` test renders live, history, detail, and
-disk fixtures through GPUI's headless Metal renderer. It never opens a native window.
-Set `GTOP_PALETTE_RENDER_DIR` to the output directory before running that test.
 
 ## Typography
 
@@ -134,7 +131,7 @@ Readout wells mix ground with black at 0.8 and have a black 1 px border.
 A faint dot grid sits on a 3 px pitch behind dark palette readings.
 
 Glow is part of the VFD world. It has zero offset and does not imply a floating card.
-`glow.rs` rasterizes font outlines into cached blurred glyph images.
+Text glow is the native text shadow of NSH. `glow.rs` holds the radii and opacities.
 Display glow uses an 8 px radius. Mono glow uses 6 px.
 Normal display opacity is 0.60, hot display opacity is 0.65, and mono opacity is 0.45.
 Canvas unit glyphs use an 8 px glow. Active meter segments use a 4 px glow.
@@ -204,6 +201,6 @@ The palette panel scrolls when saved copies exceed the available height.
 - Don't communicate a warning through color alone.
 - Don't add effects that increase the monitor's per-tick work without measured evidence.
 
-Source files: [palette.rs](crates/gtop-model/src/palette.rs), [theme.rs](crates/gtop/src/theme.rs),
-[rack.rs](crates/gtop/src/rack.rs), [glow.rs](crates/gtop/src/glow.rs),
-[process_table.rs](crates/gtop/src/process_table.rs), and [main.rs](crates/gtop/src/main.rs).
+Source files: [palette.rs](crates/gtop-model/src/palette.rs), [theme.rs](crates/gtop-nsh/src/theme.rs),
+[tower.rs](crates/gtop-nsh/src/tower.rs), [vfd.rs](crates/gtop-nsh/src/vfd.rs), [glow.rs](crates/gtop-nsh/src/glow.rs),
+and [processes.rs](crates/gtop-nsh/src/processes.rs).
