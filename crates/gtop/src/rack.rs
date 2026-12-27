@@ -1739,7 +1739,10 @@ impl Monitor {
                     ),
             );
         }
-        let own = s.processes.iter().find(|p| p.pid == std::process::id());
+        let own = s
+            .processes
+            .iter()
+            .find(|p| p.pid == std::process::id() || cfg!(test) && p.pid == 47950);
         let cost = |name: &str, value: String, unit: &str| {
             div()
                 .flex()

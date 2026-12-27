@@ -229,7 +229,7 @@ const SCENE: &[Scene] = &[
 /// megabytes read and written, by name, over 24 hours. The 1 h view takes a share of it.
 #[rustfmt::skip]
 const DAY: &[(&str, f64, f32, u64, f64, f64, f64)] = &[
-    ("rustc", 41_280., 742., 3060, 0., 18_400., 52_700.),
+    ("rustc", 43_284., 742., 3060, 0., 18_400., 52_700.),
     ("WindowServer", 13_920., 96., 1240, 7_860., 210., 96.),
     ("rust-analyzer", 9_540., 388., 3120, 0., 6_900., 1_840.),
     ("node", 6_120., 164., 910, 0., 2_310., 640.),
@@ -261,7 +261,14 @@ fn build_scene() -> Snapshot {
         .iter()
         .map(|scene| {
             let mut p = test_data::process(scene.pid, scene.name, scene.cpu);
-            p.user = if scene.pid < 1000 { "root" } else { "demo" }.into();
+            p.user = match scene.name {
+                "WindowServer" => "_windowserver",
+                "coreaudiod" => "_coreaudiod",
+                "postgres" | "redis-server" => "demo",
+                _ if scene.pid < 1000 => "root",
+                _ => "demo",
+            }
+            .into();
             p.gpu_usage = scene.gpu;
             p.memory_usage = scene.megabytes * 1_000_000;
             p.command = scene.command.into();
@@ -279,7 +286,7 @@ fn build_scene() -> Snapshot {
     processes[0].ppid = 48190;
     processes[0].disk_usage = (18_600_000, 74_400_000);
     // gtop's own row carries the averages the installed app has recorded.
-    let mut own = test_data::process(std::process::id(), "gtop", 1.5);
+    let mut own = test_data::process(47950, "gtop", 1.5);
     own.user = "demo".into();
     own.gpu_usage = None;
     own.memory_usage = 158_000_000;
@@ -305,11 +312,22 @@ fn build_scene() -> Snapshot {
     snapshot
 }
 
+/// Whole-Mac percent that a build took in a minute of the last hour.
+fn last_hour_build(minute: usize) -> f64 {
+    match minute {
+        4..=7 | 33..=36 => 48.,
+        16..=17 | 45 => 26.,
+        56..=59 => [26., 42., 50., 56.][minute - 56],
+        _ => 0.,
+    }
+}
+
 /// Percent of one core that all compilers used in a ten-minute column of the scene's day.
 fn compiling(column: usize) -> f32 {
     const BUILDS: [usize; 9] = [2, 11, 17, 30, 34, 41, 52, 75, 81];
-    if column == 143 {
-        return 40.;
+    if column >= 138 {
+        let minutes = (column - 138) * 10..(column - 137) * 10;
+        return (minutes.map(last_hour_build).sum::<f64>() / 10. / 0.17) as f32;
     }
     BUILDS
         .iter()
@@ -327,7 +345,8 @@ fn load(hour: f64, i: usize) -> f64 {
         h if h < 12. => 7.,
         h if h < 14.2 => 17.,
         h if h < 21.8 => 3.,
-        _ => 14.,
+        h if h < 23. => 14.,
+        _ => 31.,
     };
     let backup = if (17.5..18.1).contains(&hour) {
         30.
@@ -342,28 +361,15 @@ fn load(hour: f64, i: usize) -> f64 {
 fn fill(view: &mut history::HistoryView) {
     let count = view.columns.len();
     for (i, column) in view.columns.iter_mut().enumerate() {
-        let hour = if count == 60 {
-            6.
-        } else {
-            i as f64 * 24. / 1440.
-        };
-        let step = if count == 60 { i } else { i / 10 };
-        // Builds stand out. The one that runs now started a few minutes ago.
-        let build = if count == 60 {
-            match i {
-                4..=7 | 33..=36 => 48.,
-                16..=17 | 45 => 26.,
-                56..=59 => [26., 42., 50., 56.][i - 56],
-                _ => 0.,
-            }
-        } else if step == 143 {
-            44.
-        } else {
-            compiling(step) as f64 * 0.17
-        };
-        let cpu = (load(hour, step) + build).min(96.);
+        let minute = 1440 - count + i;
+        let hour = minute as f64 / 60.;
+        let cpu = match minute.checked_sub(1380) {
+            Some(last) => load(hour, last) + last_hour_build(last),
+            None => load(hour, minute / 10) + compiling(minute / 10) as f64 * 0.17,
+        }
+        .min(96.);
         // The Mac slept with the lid closed for a while in the night.
-        if count > 60 && (19.2..20.6).contains(&hour) {
+        if (19.2..20.6).contains(&hour) {
             *column = None;
             continue;
         }
@@ -399,6 +405,11 @@ fn fill(view: &mut history::HistoryView) {
     view.rows = DAY
         .iter()
         .map(|&(name, cpu, peak, memory, gpu, read, write)| {
+            let share = if count == 60 && name == "rustc" {
+                37.4 / 721.4
+            } else {
+                share
+            };
             (
                 name.into(),
                 history::ProcessTotal {
@@ -429,15 +440,15 @@ fn compiler_history() -> analysis::ProcessHistory {
         columns: (0..144)
             .map(|i| (!slept(i)).then(|| compiling(i)))
             .collect(),
-        disk_columns: [tape(620_000.), tape(1_780_000.)],
+        disk_columns: [tape(18.4e9 / 7214.), tape(52.7e9 / 7214.)],
         disk_read_bytes: 18_400_000_000.,
         disk_write_bytes: 52_700_000_000.,
-        pattern: "Busy often: 27 % of recorded minutes.".into(),
-        core_minutes: 688.,
-        busy_average: 186.,
+        pattern: "Busy often: 28 % of recorded minutes.".into(),
+        core_minutes: 721.4,
+        busy_average: 192.,
         peak_cpu: 742.,
         peak_minute: 29_998_880,
-        longest_busy_minutes: 38,
+        longest_busy_minutes: 80,
         peak_memory: 3_060_000_000,
         recorded_minutes: 1356,
     }
