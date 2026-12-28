@@ -9,12 +9,19 @@ use crate::monitoring::{
 use crate::{perf_enabled, CpuTopology, ProcessData, Snapshot};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
-use sysinfo::{DiskRefreshKind, Disks, System};
+use sysinfo::{Disks, System};
 
 /// Locks `mutex`, also after a panic under it: every sample reads its counters again, so
 /// one that panicked must not stop the ones after it.
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The answer of a scoped thread. Its panic goes on in the caller.
+fn joined<T>(thread: std::thread::ScopedJoinHandle<'_, T>) -> T {
+    thread
+        .join()
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
 }
 
 /// Global application state
@@ -56,23 +63,32 @@ impl AppState {
         sys.refresh_memory();
         #[cfg(not(target_os = "macos"))]
         ProcessMonitor::refresh(&mut sys, false);
-        let disks =
-            Disks::new_with_refreshed_list_specifics(DiskRefreshKind::nothing().with_storage());
         let mut networks = NetworkReader::default();
+        let interfaces = networks.read();
 
         #[cfg(target_os = "macos")]
-        let process_monitor = {
-            let mut monitor = process_monitor;
-            let _ = monitor.collect_native_processes(false, &Default::default());
-            monitor
-        };
+        let mut process_monitor = process_monitor;
+        // The sensors, the disks and the core banks are slow questions to the system
+        // that need nothing from each other.
+        let (system_monitor, disks, cpu_topology) = std::thread::scope(|scope| {
+            let disks = scope.spawn(SystemMonitor::list_disks);
+            let cpu_topology = scope.spawn(CpuTopology::detect);
+            let system_monitor = scope.spawn(|| SystemMonitor::new(&interfaces));
+            #[cfg(target_os = "macos")]
+            let _ = process_monitor.collect_native_processes(false, &Default::default());
+            let listed = joined(disks);
+            let mut system_monitor = joined(system_monitor);
+            let mut disks = Disks::new();
+            system_monitor.take_disks(&mut disks, listed);
+            (system_monitor, disks, joined(cpu_topology))
+        });
         Self {
             process_monitor: Mutex::new(process_monitor),
-            system_monitor: Mutex::new(SystemMonitor::new(&networks.read())),
+            system_monitor: Mutex::new(system_monitor),
             sys: Mutex::new(sys),
             disks: Mutex::new(disks),
             networks: Mutex::new(networks),
-            cpu_topology: CpuTopology::detect(),
+            cpu_topology,
             #[cfg(target_os = "macos")]
             process_rows: Mutex::new((Arc::new(Vec::new()), ProcessData::Fresh, 0)),
         }

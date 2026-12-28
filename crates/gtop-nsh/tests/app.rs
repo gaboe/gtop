@@ -34,6 +34,8 @@ struct Setup {
     config: AppConfig,
     /// The folder the explorer scans.
     scan_root: PathBuf,
+    /// Whether the history is busy from the start, until the test clears [`HISTORY_BUSY`].
+    history_busy: bool,
 }
 
 static SETUP: Mutex<Option<Setup>> = Mutex::new(None);
@@ -41,14 +43,39 @@ static ONE_APP: Mutex<()> = Mutex::new(());
 /// Set by a test to open the palette while the explorer covers the window's buttons.
 static OPEN_PALETTE: AtomicBool = AtomicBool::new(false);
 
+/// While it is set, the history of an app started with `history_busy` is locked.
+static HISTORY_BUSY: AtomicBool = AtomicBool::new(false);
+
+/// Holds the history of `model` on a thread until a test clears [`HISTORY_BUSY`].
+fn keep_history_busy(model: &AppModel) {
+    HISTORY_BUSY.store(true, Ordering::SeqCst);
+    let history = model.history.clone();
+    let (held, holds) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _history = history.lock().unwrap();
+        held.send(()).unwrap();
+        while HISTORY_BUSY.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    });
+    holds.recv().unwrap();
+}
+
 #[component]
 fn Shell() -> impl IntoElement {
-    let (config, scan_root) = {
+    let (config, scan_root, history_busy) = {
         let setup = SETUP.lock().unwrap();
         let setup = setup.as_ref().expect("a setup to mount");
-        (setup.config.clone(), setup.scan_root.clone())
+        (
+            setup.config.clone(),
+            setup.scan_root.clone(),
+            setup.history_busy,
+        )
     };
     let (model, events, settings_events) = AppModel::new(&config);
+    if history_busy {
+        keep_history_busy(&model);
+    }
     refresh::start(&config, &model, events);
     refresh::start_settings_writer(config.support_dir.clone(), settings_events, &model);
     install(Owner::detached().run(|| Explorer::new(scan_root, Arc::default())));
@@ -117,11 +144,16 @@ fn launch(support: &Path, scan_root: &Path) -> Run {
 }
 
 fn launch_with(config: AppConfig, scan_root: &Path) -> Run {
-    let guard = ONE_APP.lock().unwrap_or_else(|e| e.into_inner());
-    *SETUP.lock().unwrap() = Some(Setup {
+    launch_setup(Setup {
         config,
         scan_root: scan_root.to_path_buf(),
-    });
+        history_busy: false,
+    })
+}
+
+fn launch_setup(setup: Setup) -> Run {
+    let guard = ONE_APP.lock().unwrap_or_else(|e| e.into_inner());
+    *SETUP.lock().unwrap() = Some(setup);
     let engine = EngineConfig {
         viewport: Size::new(px(1480.0), px(930.0)),
         ..EngineConfig::new(windowed_root::<Shell>())
@@ -206,6 +238,36 @@ fn the_samples_go_on_after_one_that_panicked() {
         probe.ticks.load(Ordering::Acquire) >= 3
     });
     assert!(SAMPLES.load(Ordering::SeqCst) >= 4);
+}
+
+/// The first process list does not wait for the history, and it counts as a sample once
+/// the history holds it.
+#[test]
+fn the_first_processes_show_before_the_history_opens() {
+    let home = tempfile::tempdir().unwrap();
+    let config = AppConfig {
+        source: Source::Fixture {
+            snapshot: test_data::snapshot,
+        },
+        support_dir: home.path().join("gtop-nsh"),
+        interval: Duration::from_secs(60),
+        probe: Default::default(),
+    };
+    let probe = config.probe.clone();
+    let mut run = launch_setup(Setup {
+        config,
+        scan_root: home.path().to_path_buf(),
+        history_busy: true,
+    });
+    let shown = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        run.until_row("cargo");
+        probe.ticks.load(Ordering::Acquire)
+    }));
+    HISTORY_BUSY.store(false, Ordering::SeqCst);
+    assert_eq!(shown.expect("the rows"), 0, "the history is still busy");
+    run.until("the first tick", |_| {
+        probe.ticks.load(Ordering::Acquire) == 1
+    });
 }
 
 #[test]

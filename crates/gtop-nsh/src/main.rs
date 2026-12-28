@@ -19,6 +19,7 @@ fn main() -> std::process::ExitCode {
             });
         }
     }
+    gtop_nsh::refresh::read_system_early();
     let support_dir = gtop_nsh::refresh::default_support_dir();
     let tokens = Settings::load_from(&support_dir.join("palette.json"))
         .base()

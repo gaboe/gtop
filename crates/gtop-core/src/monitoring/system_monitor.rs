@@ -180,12 +180,17 @@ impl SystemMonitor {
 
     /// Rebuilds the disk entries every [`DISK_REFRESH`] to read fresh capacity values.
     pub fn refresh_disks(&mut self, disks: &mut Disks) {
-        self.refresh_disks_with(
-            disks,
-            Instant::now,
-            || Disks::new_with_refreshed_list_specifics(DiskRefreshKind::nothing().with_storage()),
-            real_free_bytes,
-        );
+        self.refresh_disks_with(disks, Instant::now, Self::list_disks, real_free_bytes);
+    }
+
+    /// Lists the disks with their capacity.
+    pub fn list_disks() -> Disks {
+        Disks::new_with_refreshed_list_specifics(DiskRefreshKind::nothing().with_storage())
+    }
+
+    /// Starts with disks that were just listed, so the first sample does not list them again.
+    pub fn take_disks(&mut self, disks: &mut Disks, listed: Disks) {
+        self.refresh_disks_with(disks, Instant::now, || listed, real_free_bytes);
     }
 
     fn refresh_disks_with(

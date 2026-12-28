@@ -42,14 +42,15 @@ impl Default for TemperatureMonitor {
 }
 
 impl TemperatureMonitor {
-    /// Lists the sensors once; they do not change while the application runs
+    /// Lists the sensors once; they do not change while the application runs. Reads
+    /// them too, so the first sample does not wait for them.
     pub fn new() -> Self {
         let components = Components::new_with_refreshed_list();
         let groups = components
             .iter()
             .map(|component| group_of(component.label()))
             .collect();
-        Self {
+        let mut monitor = Self {
             components,
             groups,
             refreshed_at: None,
@@ -57,7 +58,9 @@ impl TemperatureMonitor {
             fans: Vec::new(),
             #[cfg(target_os = "macos")]
             gpu: super::smc::GpuTemperature::new(),
-        }
+        };
+        monitor.collect();
+        monitor
     }
 
     /// Returns the hottest reading of every group that has a sensor

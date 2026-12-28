@@ -10,11 +10,12 @@ use std::{
         Arc, Mutex, OnceLock, PoisonError,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
+    thread::JoinHandle,
     time::{Duration, Instant},
 };
 
 use futures::{FutureExt, StreamExt, channel::mpsc};
-use gtop_core::Snapshot;
+use gtop_core::{AppState, Snapshot};
 use gtop_model::{
     format,
     history::{self, History},
@@ -205,9 +206,34 @@ pub fn start(config: &AppConfig, model: &AppModel, events: mpsc::Receiver<()>) {
     });
 }
 
+/// The machine's state, being read since before the window was made.
+static EARLY: Mutex<Option<JoinHandle<AppState>>> = Mutex::new(None);
+
+/// Starts to read the machine's state on a thread. `main` calls it before it makes the
+/// window, so that the first process list is there with the window.
+pub fn read_system_early() {
+    *locked(&EARLY) = Some(std::thread::spawn(AppState::new));
+}
+
+/// The state [`read_system_early`] reads, or a new one.
+fn system_state() -> AppState {
+    let early = locked(&EARLY).take();
+    early
+        .and_then(|thread| thread.join().ok())
+        .unwrap_or_default()
+}
+
+/// A snapshot as it was read.
+struct Taken {
+    snapshot: Result<Arc<Snapshot>, String>,
+    sampled_at: Instant,
+    /// How long taking the snapshot lasted.
+    sample_time: Duration,
+}
+
 /// A sample, and what recording it into the history said.
 struct Sampled {
-    snapshot: Result<Snapshot, String>,
+    snapshot: Result<Arc<Snapshot>, String>,
     sampled_at: Instant,
     /// How long taking the snapshot lasted.
     sample_time: Duration,
@@ -224,7 +250,7 @@ async fn sample_loop(
 ) {
     let source = config.source;
     if matches!(source, Source::System) {
-        match blocking(gtop_core::AppState::new).await {
+        match blocking(system_state).await {
             Ok(state) => drop(model.core.set(state)),
             Err(error) => {
                 model
@@ -233,6 +259,19 @@ async fn sample_loop(
                 return;
             }
         }
+    }
+    // The first process list shows before the history opens. Its tick follows once the
+    // history holds it, because the history views read the store with each tick.
+    let mut first = {
+        let (core, ports, counters) = (model.core.clone(), ports.clone(), counters.clone());
+        blocking(move || read_snapshot(source, &core, &ports, &counters, false, false))
+            .await
+            .ok()
+    };
+    if let Some(Ok(snapshot)) = first.as_ref().map(|taken| &taken.snapshot)
+        && untracked(|| lifecycle() != Lifecycle::Background)
+    {
+        model.snapshot.set(Some(snapshot.clone()));
     }
     let history = model.history.clone();
     let (history_path, legacy_path) = (
@@ -290,6 +329,7 @@ async fn sample_loop(
             paused,
             interval,
             cached_minute,
+            taken: first.take().filter(|_| !forced),
         };
         let sampled = match blocking(move || take_sample(job)).await {
             Ok(sampled) => sampled,
@@ -334,7 +374,7 @@ async fn wait(interval: Duration, events: &mut mpsc::Receiver<()>) -> bool {
 /// What one sample needs, moved to a blocking thread.
 struct Job {
     source: Source,
-    core: Arc<OnceLock<gtop_core::AppState>>,
+    core: Arc<OnceLock<AppState>>,
     ports: Ports,
     history: Arc<Mutex<History>>,
     counters: Arc<perf::PerfCounters>,
@@ -344,22 +384,19 @@ struct Job {
     interval: Duration,
     /// The minute the history last persisted.
     cached_minute: Option<u64>,
+    /// The snapshot to record when it is already read: the first one.
+    taken: Option<Taken>,
 }
 
-fn take_sample(job: Job) -> Sampled {
-    let Job {
-        source,
-        core,
-        ports,
-        history,
-        counters,
-        forced,
-        ports_wanted,
-        paused,
-        interval,
-        cached_minute,
-    } = job;
-    let history = &*history;
+/// Reads one snapshot from `source`.
+fn read_snapshot(
+    source: Source,
+    core: &OnceLock<AppState>,
+    ports: &Ports,
+    counters: &perf::PerfCounters,
+    forced: bool,
+    ports_wanted: bool,
+) -> Taken {
     let start = Instant::now();
     let snapshot = match (source, core.get()) {
         (Source::Fixture { snapshot }, _) => Ok(snapshot()),
@@ -381,6 +418,34 @@ fn take_sample(job: Job) -> Sampled {
     let sampled_at = Instant::now();
     let sample_time = sampled_at.duration_since(start);
     counters.add_sampler(sample_time);
+    Taken {
+        snapshot: snapshot.map(Arc::new),
+        sampled_at,
+        sample_time,
+    }
+}
+
+fn take_sample(job: Job) -> Sampled {
+    let Job {
+        source,
+        core,
+        ports,
+        history,
+        counters,
+        forced,
+        ports_wanted,
+        paused,
+        interval,
+        cached_minute,
+        taken,
+    } = job;
+    let history = &*history;
+    let Taken {
+        snapshot,
+        sampled_at,
+        sample_time,
+    } = taken
+        .unwrap_or_else(|| read_snapshot(source, &core, &ports, &counters, forced, ports_wanted));
     let mut history_save = None;
     let mut minute = None;
     if let Ok(snapshot) = &snapshot {
@@ -479,7 +544,7 @@ fn publish(
                 }
                 let (rows, total) = (snapshot.processes.len(), snapshot.processes.len());
                 let held = Held {
-                    snapshot: Arc::new(snapshot),
+                    snapshot,
                     tick_ms: sample_time.as_secs_f64() * 1000.0,
                     sample_seconds,
                 };
@@ -692,6 +757,7 @@ mod tests {
             paused: false,
             interval: DEFAULT_INTERVAL,
             cached_minute,
+            taken: None,
         }
     }
 
