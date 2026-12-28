@@ -14,7 +14,7 @@ Five palettes are built in, and you can mix your own. These are Ice, Phosphor, a
 | --- | --- | --- |
 | ![gtop in the Ice palette](docs/screenshots/ice.png) | ![gtop in the Phosphor palette](docs/screenshots/phosphor.png) | ![gtop in the Aluminium palette](docs/screenshots/aluminium.png) |
 
-The processes in the pictures are made up. The last GPUI build of gtop drew them, and the current app follows its design.
+The Mac in the pictures and its processes are made up. The Linux build of gtop drew them.
 
 ## What it shows
 
