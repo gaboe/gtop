@@ -1,0 +1,94 @@
+# Builds the packages of one version and puts them on a draft release. Only maintainers
+# see the draft until one of them publishes it, and the version's tag comes into being
+# then. While the run goes on, its artifacts are public; the last job deletes them.
+name: Release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15, package: gtop-macos-aarch64.zip }
+          - { runner: macos-15-intel, package: gtop-macos-x86_64.zip }
+          # The oldest Ubuntu with GTK 4.14: a newer glibc would lock older systems out.
+          - { runner: ubuntu-24.04, package: gtop-linux-x86_64.tar.gz }
+          - { runner: ubuntu-24.04-arm, package: gtop-linux-aarch64.tar.gz }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      PACKAGE: ${{ matrix.package }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install GTK
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev xvfb
+
+      - name: Package for Linux
+        if: runner.os == 'Linux'
+        run: |
+          cargo xtask package-linux
+          mkdir unpacked
+          tar -xzf "target/gtop-native/$PACKAGE" -C unpacked
+          xvfb-run -a unpacked/bin/gtop --exit-after 10
+          mv "target/gtop-native/$PACKAGE" .
+
+      - name: Package for macOS
+        if: runner.os == 'macOS'
+        run: |
+          cargo xtask package-macos
+          ditto -c -k --keepParent target/gtop-native/gtop.app "$PACKAGE"
+          mkdir unpacked
+          ditto -x -k "$PACKAGE" unpacked
+          codesign --verify --deep --strict unpacked/gtop.app
+          unpacked/gtop.app/Contents/MacOS/gtop --exit-after 10
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.package }}
+          path: ${{ matrix.package }}
+          if-no-files-found: error
+          retention-days: 1
+
+  draft:
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+      contents: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: packages
+          merge-multiple: true
+
+      - name: Make the draft release
+        run: |
+          version="v$(sed -n 's/^version = "\(.*\)"/\1/p' crates/gtop-nsh/Cargo.toml | head -1)"
+          (cd packages && sha256sum gtop-* > SHA256SUMS)
+          # A draft that an earlier run made. A published release stays, and its tag stops the next line.
+          if [ "$(gh release view "$version" --json isDraft --jq .isDraft)" = true ]; then
+            gh release delete "$version" --yes
+          fi
+          gh release create "$version" packages/* --draft --target "$GITHUB_SHA" \
+            --title "gtop ${version#v}" --notes-file "docs/releases/$version.md"
+
+      - name: Delete the artifacts of this run
+        if: always()
+        run: |
+          gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/artifacts" --jq '.artifacts[].id' |
+            xargs -I{} gh api -X DELETE "repos/$GH_REPO/actions/artifacts/{}"

@@ -1,6 +1,6 @@
 [package]
 name = "gtop-model"
-version = "2.0.0"
+version = "2.1.0"
 edition = "2021"
 license = "MIT"
 description = "Pure gtop logic of the gtop app"
@@ -12,7 +12,7 @@ rust-version = "1.99.1"
 test-data = []
 
 [dependencies]
-gtop-core = { path = "../gtop-core", version = "2.0.0" }
+gtop-core = { path = "../gtop-core", version = "2.1.0" }
 gtop-disk = { path = "../gtop-disk" }
 chrono = "0.4"
 futures = "0.3"

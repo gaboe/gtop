@@ -6,6 +6,10 @@ Run these as `cargo xtask <task>` from the repository root. The Python and shell
 
 `cargo xtask package-macos` builds `gtop.app`: it runs `cargo build --release -p gtop-nsh`, copies the `gtop-nsh` binary to `Contents/MacOS/gtop`, and adds `assets/Info.plist`, the icon, the font OFL notices, the gtop license and the Apache license of the NSH checkout that `Cargo.lock` pins (found in `$CARGO_HOME/git/checkouts`). It signs the bundle ad hoc, verifies it, and prints `target/gtop-native/gtop.app`. It does not install it. The app keeps its data in `~/Library/Application Support/gtop`.
 
+## README pictures
+
+`cargo xtask pictures` draws `docs/screenshots` again. It runs on Linux only and needs `sway`, `wtype` and `grim`. It opens the example `pictures` of gtop-nsh, the real window over a made-up Mac, in a sway without a screen.
+
 ## Performance telemetry report
 
 Run the performance telemetry report with a copy of the app database.

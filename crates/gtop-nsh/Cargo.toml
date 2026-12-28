@@ -1,9 +1,9 @@
 [package]
 name = "gtop-nsh"
-version = "2.0.0"
+version = "2.1.0"
 edition = "2024"
 license = "MIT"
-description = "Native macOS system monitor on NSH (AppKit)"
+description = "Native system monitor for macOS and Linux on NSH"
 repository = "https://github.com/gaboe/gtop"
 publish = false
 rust-version = "1.99.1"
@@ -18,7 +18,7 @@ path = "src/main.rs"
 
 [dependencies]
 futures = "0.3"
-gtop-core = { path = "../gtop-core", version = "2.0.0" }
+gtop-core = { path = "../gtop-core", version = "2.1.0" }
 gtop-disk = { path = "../gtop-disk" }
 gtop-model = { path = "../gtop-model" }
 nsh-core = { git = "https://github.com/longbridge/nsh", branch = "main" }
@@ -36,6 +36,7 @@ libc = "0.2"
 nsh-engine = { git = "https://github.com/longbridge/nsh", branch = "main", default-features = false }
 nsh-testing = { git = "https://github.com/longbridge/nsh", branch = "main", default-features = false }
 rusqlite = { version = "=0.41.0", features = ["bundled"] }
+serde_json = "1"
 tempfile = "3"
 
 [lints.rust]

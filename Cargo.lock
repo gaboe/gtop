@@ -1212,7 +1212,7 @@ dependencies = [
 
 [[package]]
 name = "gtop-core"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "libc",
  "listeners",
@@ -1225,7 +1225,7 @@ dependencies = [
 
 [[package]]
 name = "gtop-disk"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "libc",
  "rayon",
@@ -1238,7 +1238,7 @@ dependencies = [
 
 [[package]]
 name = "gtop-model"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "chrono",
  "futures",
@@ -1258,7 +1258,7 @@ dependencies = [
 
 [[package]]
 name = "gtop-nsh"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "futures",
  "gtop-core",
@@ -1272,6 +1272,7 @@ dependencies = [
  "nsh-platform-macos",
  "nsh-testing",
  "rusqlite",
+ "serde_json",
  "tempfile",
 ]
 

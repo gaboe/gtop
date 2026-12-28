@@ -6,6 +6,7 @@ mod package;
 mod package_linux;
 mod package_macos;
 mod perf_report;
+mod pictures;
 mod proc;
 mod sample_buckets;
 
@@ -26,6 +27,10 @@ enum Task {
     PackageMacos,
     /// Build and print the archive of the Linux app.
     PackageLinux,
+    /// Draw the README pictures in a headless sway.
+    Pictures,
+    /// Draw one picture, inside that sway.
+    PictureShoot(pictures::ShootArgs),
     /// Summarize a copy of perf.sqlite.
     PerfReport {
         /// Path to perf.sqlite.
@@ -48,6 +53,8 @@ impl Cli {
             .arg_required_else_help(true)
             .subcommand(Command::new("package-macos").about("Build, ad-hoc sign and print gtop.app"))
             .subcommand(Command::new("package-linux").about("Build and print the archive of the Linux app"))
+            .subcommand(Command::new("pictures").about("Draw the README pictures on Linux in a headless sway; needs sway, wtype and grim"))
+            .subcommand(pictures::ShootArgs::command())
             .subcommand(
                 Command::new("perf-report")
                     .about("Summarize a copy of perf.sqlite")
@@ -72,6 +79,8 @@ impl Cli {
         let task = match name {
             "package-macos" => Task::PackageMacos,
             "package-linux" => Task::PackageLinux,
+            "pictures" => Task::Pictures,
+            pictures::SHOOT => Task::PictureShoot(pictures::ShootArgs::from_matches(sub)),
             "perf-report" => Task::PerfReport {
                 database: arg_value(sub, "database"),
             },
@@ -137,6 +146,8 @@ fn real_main() -> Result<ExitCode> {
     match cli.task {
         Task::PackageMacos => package_macos::run(&root),
         Task::PackageLinux => package_linux::run(&root),
+        Task::Pictures => pictures::run(&root),
+        Task::PictureShoot(args) => pictures::shoot(&args),
         Task::PerfReport { database } => perf_report::run(&database),
         Task::Compare(args) => compare::run(&args),
         Task::NshCompare(args) => nsh_compare::run(&root, &args),
