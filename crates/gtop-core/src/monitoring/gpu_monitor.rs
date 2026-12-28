@@ -501,7 +501,7 @@ mod tests {
             assert!(
                 gpu.utilization.is_some()
                     || gpu.memory_total.is_some()
-                    || gpu.memory_used.is_some()
+                    || (cfg!(target_os = "linux") && gpu.memory_used.is_some())
             );
 
             if let Some(utilization) = gpu.utilization {

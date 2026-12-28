@@ -122,9 +122,13 @@ impl PowerSupplies {
         let sum =
             |part: fn(&Battery) -> Option<i64>| batteries.iter().map(part).sum::<Option<i64>>();
         let (power, now, full) = (sum(|b| b.power), sum(|b| b.now), sum(|b| b.full));
-        let (current_capacity, max_capacity) = match batteries.as_slice() {
-            [battery] => (battery.percent, Some(100)),
-            _ => (now, full),
+        // The kernel knows more about its one battery than a sum over several does.
+        let ((current_capacity, max_capacity), (to_full, to_empty)) = match batteries.as_slice() {
+            [battery] => (
+                (battery.percent, Some(100)),
+                (battery.to_full, battery.to_empty),
+            ),
+            _ => ((now, full), (None, None)),
         };
         let minutes = |amount: Option<i64>| {
             let power = power.map(i64::abs).filter(|&power| power > 0)?;
@@ -162,8 +166,9 @@ impl PowerSupplies {
             is_charging: Some(any("Charging") && !discharging),
             external_connected,
             fully_charged: Some(batteries.iter().all(|battery| battery.status == "Full")),
-            time_to_full: minutes(full.zip(now).map(|(full, now)| full.saturating_sub(now))),
-            time_to_empty: minutes(now),
+            time_to_full: to_full
+                .or_else(|| minutes(full.zip(now).map(|(full, now)| full.saturating_sub(now)))),
+            time_to_empty: to_empty.or_else(|| minutes(now)),
             voltage_mv: first.voltage.map(|microvolts| microvolts / 1000),
             amperage_ma: power
                 .zip(first.voltage)
@@ -187,6 +192,9 @@ struct Battery {
     power: Option<i64>,
     now: Option<i64>,
     full: Option<i64>,
+    /// The kernel's own estimates, in minutes.
+    to_full: Option<i64>,
+    to_empty: Option<i64>,
 }
 
 impl Battery {
@@ -214,6 +222,12 @@ impl Battery {
             power,
             now: reading("energy_now", "charge_now"),
             full: reading("energy_full", "charge_full"),
+            to_full: number("time_to_full_now")
+                .map(|seconds| seconds / 60)
+                .filter(|&m| m > 0),
+            to_empty: number("time_to_empty_now")
+                .map(|seconds| seconds / 60)
+                .filter(|&m| m > 0),
             voltage,
             status,
         }
@@ -248,12 +262,9 @@ impl BlockDevices {
     pub(super) fn totals(&self) -> Option<(u64, u64)> {
         self.0
             .iter()
-            .map(|stat| transferred(&fs::read_to_string(stat).ok()?))
-            .try_fold((0, 0), |(read, written), disk| {
-                let disk = disk?;
-                Some((read + disk.0, written + disk.1))
-            })
-            .filter(|_| !self.0.is_empty())
+            // A disk that went away does not stop the others.
+            .filter_map(|stat| transferred(&fs::read_to_string(stat).ok()?))
+            .reduce(|total, disk| (total.0 + disk.0, total.1 + disk.1))
     }
 }
 
@@ -393,6 +404,18 @@ mod tests {
         );
         assert_eq!(discharging.battery_watts, Some(-12.));
         assert_eq!(discharging.adapter_watts, None);
+
+        device(
+            &supplies,
+            "macsmc-battery",
+            &[("time_to_empty_now", "7200")],
+        );
+        assert_eq!(
+            read().state,
+            BatteryState::Discharging {
+                minutes_to_empty: Some(120)
+            }
+        );
     }
 
     #[test]
@@ -504,6 +527,9 @@ mod tests {
             BlockDevices::beneath(&block).totals(),
             Some((100 * 512, 40 * 512))
         );
+        let mut disks = BlockDevices::beneath(&block);
+        disks.0.push(block.join("unplugged/stat"));
+        assert_eq!(disks.totals(), Some((100 * 512, 40 * 512)));
         assert_eq!(BlockDevices(Vec::new()).totals(), None);
     }
 }
