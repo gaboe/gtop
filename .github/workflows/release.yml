@@ -39,7 +39,8 @@ jobs:
           cargo xtask package-linux
           mkdir unpacked
           tar -xzf "target/gtop-native/$PACKAGE" -C unpacked
-          xvfb-run -a unpacked/bin/gtop --exit-after 10
+          # The runner has no GPU, and Mesa's software OpenGL crashed there on x86-64.
+          GSK_RENDERER=cairo xvfb-run -a unpacked/bin/gtop --exit-after 10
           mv "target/gtop-native/$PACKAGE" .
 
       - name: Package for macOS
