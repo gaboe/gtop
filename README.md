@@ -1,6 +1,6 @@
 # gtop
 
-gtop is a native macOS system monitor written in Rust. It shows processes and system resources in one window, so you can find what makes your Mac busy. The window is AppKit, drawn through [NSH](https://github.com/longbridge/nsh). There is no browser engine.
+gtop is a native system monitor for macOS and Linux, written in Rust. It shows processes and system resources in one window, so you can find what makes your computer busy. The window is AppKit on macOS and GTK 4 on Linux, drawn through [NSH](https://github.com/longbridge/nsh). There is no browser engine.
 
 ![gtop during a release build: load, the last hour, processes, and the details of rustc](docs/screenshots/detail.png)
 
@@ -24,11 +24,17 @@ The processes in the pictures are made up. The last GPUI build of gtop drew them
 - Process details, parent and child processes, and local ports.
 - Recorded resource history and a disk browser.
 
-Some sensors depend on your Mac and its permissions.
+Some sensors depend on your computer and its permissions.
+
+The Linux port is new. It has been used on one computer so far: Arch Linux on an Apple Silicon MacBook Pro. It reads AMD, NVIDIA (through `nvidia-smi`), and Apple GPUs, but only the Apple one has been tried. The memory breakdown is macOS only.
 
 ## Install
 
-You need macOS 14 or later on Apple Silicon or Intel, the Xcode Command Line Tools, and Rust through rustup. The repository pins its Rust version, and rustup installs it on the first build. Each build targets the architecture of the build machine.
+You build gtop from source with Rust through rustup. The repository pins its Rust version, and rustup installs it on the first build. Each build targets the architecture of the build machine.
+
+### macOS
+
+You need macOS 14 or later on Apple Silicon or Intel, and the Xcode Command Line Tools.
 
 ```sh
 git clone https://github.com/gaboe/gtop
@@ -39,13 +45,27 @@ ditto target/gtop-native/gtop.app /Applications/gtop.app
 
 Open gtop from Applications. The bundle has an ad hoc code signature. To update, quit gtop, delete `/Applications/gtop.app`, and run the last two commands again after `git pull`.
 
+### Linux
+
+You need a C compiler and GTK 4.14 or later with its development files. On Arch, install `base-devel` and `gtk4`. On Debian and Ubuntu, install `build-essential` and `libgtk-4-dev`.
+
+```sh
+git clone https://github.com/gaboe/gtop
+cd gtop
+cargo xtask package-linux
+mkdir -p ~/.local
+tar -xzf target/gtop-native/gtop-linux-$(uname -m).tar.gz -C ~/.local
+```
+
+Run `~/.local/bin/gtop`. The entry in the application menu works when `~/.local/bin` is on the `PATH` of your session.
+
 ## Use
 
 Click a column header to sort. Click again to reverse it. Select a process to open its details. Search accepts comma-separated alternatives. Use `:3000` or `port:3000` to find a local port. Port collection runs while a valid port search is active.
 
 Use Tab and Shift-Tab to change views. Press / to search, J or K to move between processes, D for the disk browser, and Space to pause. Refresh intervals range from 1 to 10 seconds. The kill action asks for confirmation.
 
-History and settings live in `~/Library/Application Support/gtop`. The app also writes its latest metrics to [`now.json`](crates/gtop-nsh/README.md#current-metrics-file) there.
+History and settings live in `~/Library/Application Support/gtop`, and in `~/.local/share/gtop` on Linux. The app also writes its latest metrics to [`now.json`](crates/gtop-nsh/README.md#current-metrics-file) there.
 
 ## What gtop itself costs
 
