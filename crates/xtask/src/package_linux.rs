@@ -41,13 +41,14 @@ pub fn run(root: &Path) -> Result<ExitCode> {
     let output = folder.parent().context("the package has a parent folder")?;
     let archive = output.join(format!("{name}.tar.gz"));
     let shell = Shell::new()?;
-    cmd!(
-        shell,
-        "tar --owner=0 --group=0 -C {folder} -czf {archive} bin share"
-    )
-    .quiet()
-    .run()
-    .context("tar failed")?;
+    shell.change_dir(&folder);
+    // Files only: an entry for a folder would change the mode of one that exists.
+    let files = cmd!(shell, "find bin share -type f").quiet().read()?;
+    let files = files.lines();
+    cmd!(shell, "tar --owner=0 --group=0 -czf {archive} {files...}")
+        .quiet()
+        .run()
+        .context("tar failed")?;
     println!("{}", archive.display());
     Ok(ExitCode::SUCCESS)
 }

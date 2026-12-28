@@ -759,7 +759,7 @@ pub fn guarded_path(path: &Path, home: &Path) -> io::Result<PathBuf> {
     let home = home.canonicalize()?;
     let canonical = home_spelling(&path.canonicalize()?, &home);
     let trash = trash_dir(&home);
-    if canonical != home && trash.starts_with(&canonical) {
+    if canonical != home && canonical != trash && trash.starts_with(&canonical) {
         return Err(io::Error::other(
             "This folder holds your Trash, so it cannot move there.",
         ));
