@@ -60,6 +60,7 @@ impl AppState {
     fn with_process_monitor(process_monitor: ProcessMonitor) -> Self {
         let mut sys = System::new();
         sys.refresh_cpu_usage();
+        let primed = Instant::now();
         sys.refresh_memory();
         #[cfg(not(target_os = "macos"))]
         ProcessMonitor::refresh(&mut sys, false);
@@ -82,6 +83,9 @@ impl AppState {
             system_monitor.take_disks(&mut disks, listed);
             (system_monitor, disks, joined(cpu_topology))
         });
+        // sysinfo keeps the CPU load since the boot until this time has passed: a first
+        // sample before it would show and record that load as the current one.
+        std::thread::sleep(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL.saturating_sub(primed.elapsed()));
         Self {
             process_monitor: Mutex::new(process_monitor),
             system_monitor: Mutex::new(system_monitor),
@@ -294,6 +298,18 @@ mod tests {
             assert!(sample.join().is_err());
         });
         assert!(!state.snapshot(false, false).unwrap().processes.is_empty());
+    }
+
+    #[test]
+    fn the_first_snapshot_measures_the_cpu_load_anew() {
+        let state = AppState::new();
+        let load = || -> Vec<f32> {
+            let sys = locked(&state.sys);
+            sys.cpus().iter().map(|cpu| cpu.cpu_usage()).collect()
+        };
+        let since_boot = load();
+        state.snapshot(false, false).unwrap();
+        assert_ne!(load(), since_boot);
     }
 
     #[test]

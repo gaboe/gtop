@@ -253,6 +253,8 @@ fn the_first_processes_show_before_the_history_opens() {
         interval: Duration::from_secs(60),
         probe: Default::default(),
     };
+    std::fs::create_dir_all(&config.support_dir).unwrap();
+    seed(&config.support_dir);
     let probe = config.probe.clone();
     let mut run = launch_setup(Setup {
         config,
@@ -260,7 +262,8 @@ fn the_first_processes_show_before_the_history_opens() {
         history_busy: true,
     });
     let shown = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        run.until_row("cargo");
+        run.press_row("cargo");
+        run.app.wait(Duration::from_millis(100)).unwrap();
         probe.ticks.load(Ordering::Acquire)
     }));
     HISTORY_BUSY.store(false, Ordering::SeqCst);
@@ -268,6 +271,9 @@ fn the_first_processes_show_before_the_history_opens() {
     run.until("the first tick", |_| {
         probe.ticks.load(Ordering::Acquire) == 1
     });
+    // No other sample comes: the process picked early has its history from this one.
+    let history = tracked("ALL cargo PROCESSES");
+    run.until("the history of the process", |run| run.shows(&history));
 }
 
 #[test]

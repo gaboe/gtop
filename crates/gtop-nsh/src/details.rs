@@ -371,7 +371,7 @@ impl Details {
         let details = self.clone();
         let (previous, minute) = (Rc::new(Cell::new(None)), Rc::new(Cell::new(None)));
         effect(move || {
-            let (key, _tick) = (details.key.get(), details.model.ticks.get());
+            let (key, tick) = (details.key.get(), details.model.ticks.get());
             if previous.get() != Some(key) {
                 previous.set(Some(key));
                 minute.set(None);
@@ -388,7 +388,8 @@ impl Details {
                 untracked(|| details.request_kill());
             }
             let now = format::now() as u64 / 60;
-            if minute.get() == Some(now) {
+            // The history opens before the first tick.
+            if tick == 0 || minute.get() == Some(now) {
                 return;
             }
             let (name, command) = details

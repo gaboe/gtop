@@ -313,6 +313,8 @@ async fn sample_loop(
             locked(&history).suspend();
         }
         if !should_sample(paused, forced) {
+            // It would be old when the samples go on.
+            first = None;
             if events.next().await.is_none() {
                 break;
             }
