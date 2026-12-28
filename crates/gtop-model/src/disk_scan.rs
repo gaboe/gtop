@@ -22,6 +22,9 @@ thread_local! {
 pub const PAGE_SIZE: usize = 128;
 #[cfg(test)]
 const MAX_LINKS: usize = 250_000;
+#[cfg(target_os = "linux")]
+#[path = "disk_scan/linux_trash.rs"]
+mod linux_trash;
 #[path = "disk_scan/queue.rs"]
 mod queue;
 pub use queue::Urgency as ScanUrgency;
@@ -301,9 +304,11 @@ struct Entry {
     device: u64,
     inode: u64,
     directory: bool,
+    #[cfg(any(target_os = "macos", test))]
     allocated: u64,
     error: bool,
     in_cloud: bool,
+    #[cfg(any(target_os = "macos", test))]
     links: u32,
 }
 
@@ -444,9 +449,11 @@ fn entries(fd: &OwnedFd, mut visit: impl FnMut(Entry) -> bool) -> io::Result<()>
             device: metadata.dev(),
             inode: metadata.ino(),
             directory: metadata.is_dir(),
+            #[cfg(test)]
             allocated: metadata.blocks() * 512,
             error: false,
             in_cloud: false,
+            #[cfg(test)]
             links: metadata.nlink() as u32,
         }) {
             break;
@@ -476,7 +483,7 @@ fn identity(fd: &OwnedFd) -> io::Result<FileId> {
     }
     let stat = unsafe { stat.assume_init() };
     Ok(FileId {
-        device: stat.st_dev as u64,
+        device: stat.st_dev as _,
         inode: stat.st_ino,
     })
 }
@@ -567,6 +574,7 @@ pub fn scan_with_options(
     }
 }
 
+#[cfg(target_os = "macos")]
 fn cloud_root_tree(root: &Path, identity: FileId, blocks: u64, cancelled: bool) -> Tree {
     let mut tree = Tree::new(root);
     tree.nodes[0].identity = identity;
@@ -712,6 +720,7 @@ pub struct Confirmation {
     pub allocated: u64,
     expected: FileId,
     parent: OwnedFd,
+    #[cfg(target_os = "macos")]
     home_fd: OwnedFd,
     name: std::ffi::CString,
     home: PathBuf,
@@ -734,6 +743,13 @@ fn home_spelling(path: &Path, home: &Path) -> PathBuf {
     }
     path.into()
 }
+/// The folder that holds the user's Trash.
+#[cfg(not(target_os = "linux"))]
+fn trash_dir(home: &Path) -> PathBuf {
+    home.join(".Trash")
+}
+#[cfg(target_os = "linux")]
+use linux_trash::trash_dir;
 pub fn guarded_path(path: &Path, home: &Path) -> io::Result<PathBuf> {
     if !path.is_absolute() || path.components().any(|c| matches!(c, Component::ParentDir)) {
         return Err(io::Error::other(
@@ -747,7 +763,7 @@ pub fn guarded_path(path: &Path, home: &Path) -> io::Result<PathBuf> {
         .any(|p| canonical.starts_with(p))
         || canonical == home
         || !canonical.starts_with(&home)
-        || canonical.starts_with(home.join(".Trash"))
+        || canonical.starts_with(trash_dir(&home))
         || fs::symlink_metadata(path)?.file_type().is_symlink()
     {
         return Err(io::Error::other(
@@ -801,6 +817,7 @@ impl Confirmation {
             allocated,
             expected: observed,
             parent,
+            #[cfg(target_os = "macos")]
             home_fd,
             name,
             home,
@@ -820,100 +837,102 @@ impl Confirmation {
     pub fn trash(self, home: &Path) -> io::Result<PathBuf> {
         self.trash_with_hook(home, || {}, || {})
     }
+    #[cfg(target_os = "macos")]
     fn trash_with_hook(
         self,
         home: &Path,
         before_move: impl FnOnce(),
         after_move: impl FnOnce(),
     ) -> io::Result<PathBuf> {
-        #[cfg(target_os = "macos")]
-        {
-            if unsafe { libc::mkdirat(self.home_fd.as_raw_fd(), c".Trash".as_ptr(), 0o700) } != 0 {
-                let error = io::Error::last_os_error();
-                if error.raw_os_error() != Some(libc::EEXIST) {
-                    return Err(error);
-                }
+        if unsafe { libc::mkdirat(self.home_fd.as_raw_fd(), c".Trash".as_ptr(), 0o700) } != 0 {
+            let error = io::Error::last_os_error();
+            if error.raw_os_error() != Some(libc::EEXIST) {
+                return Err(error);
             }
-            let trash_fd = unsafe {
-                libc::openat(
-                    self.home_fd.as_raw_fd(),
-                    c".Trash".as_ptr(),
-                    libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+        }
+        let trash_fd = unsafe {
+            libc::openat(
+                self.home_fd.as_raw_fd(),
+                c".Trash".as_ptr(),
+                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            )
+        };
+        if trash_fd < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let trash = unsafe { OwnedFd::from_raw_fd(trash_fd) };
+        let mut stat = std::mem::MaybeUninit::<libc::stat>::uninit();
+        if unsafe { libc::fstat(trash.as_raw_fd(), stat.as_mut_ptr()) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let stat = unsafe { stat.assume_init() };
+        if stat.st_uid != unsafe { libc::getuid() } {
+            return Err(io::Error::other(
+                "Your Trash belongs to another user. Move refused.",
+            ));
+        }
+        if stat.st_dev as u64 != self.expected.device {
+            return Err(io::Error::other(
+                "The item and your Trash are on different volumes. Move refused.",
+            ));
+        }
+        let name_max = unsafe { libc::fpathconf(trash.as_raw_fd(), libc::_PC_NAME_MAX) };
+        if name_max <= 0 {
+            return Err(io::Error::other(
+                "Cannot determine the Trash filename limit. Move refused.",
+            ));
+        }
+        let mut before_move = Some(before_move);
+        let original = Path::new(std::ffi::OsStr::from_bytes(self.name.as_bytes()));
+        for number in 0..10_000 {
+            let name = trash_name(original, number, name_max as usize)?;
+            let name = std::ffi::CString::new(name.as_bytes())?;
+            self.validate(home)?;
+            // The final-name check and rename are separate syscalls in one pinned directory.
+            // A same-user writer there can win this race. The destination check detects it.
+            if let Some(hook) = before_move.take() {
+                hook();
+            }
+            let result = unsafe {
+                libc::renameatx_np(
+                    self.parent.as_raw_fd(),
+                    self.name.as_ptr(),
+                    trash.as_raw_fd(),
+                    name.as_ptr(),
+                    libc::RENAME_EXCL,
                 )
             };
-            if trash_fd < 0 {
-                return Err(io::Error::last_os_error());
-            }
-            let trash = unsafe { OwnedFd::from_raw_fd(trash_fd) };
-            let mut stat = std::mem::MaybeUninit::<libc::stat>::uninit();
-            if unsafe { libc::fstat(trash.as_raw_fd(), stat.as_mut_ptr()) } != 0 {
-                return Err(io::Error::last_os_error());
-            }
-            let stat = unsafe { stat.assume_init() };
-            if stat.st_uid != unsafe { libc::getuid() } {
-                return Err(io::Error::other(
-                    "Your Trash belongs to another user. Move refused.",
-                ));
-            }
-            if stat.st_dev as u64 != self.expected.device {
-                return Err(io::Error::other(
-                    "The item and your Trash are on different volumes. Move refused.",
-                ));
-            }
-            let name_max = unsafe { libc::fpathconf(trash.as_raw_fd(), libc::_PC_NAME_MAX) };
-            if name_max <= 0 {
-                return Err(io::Error::other(
-                    "Cannot determine the Trash filename limit. Move refused.",
-                ));
-            }
-            let mut before_move = Some(before_move);
-            let original = Path::new(std::ffi::OsStr::from_bytes(self.name.as_bytes()));
-            for number in 0..10_000 {
-                let name = trash_name(original, number, name_max as usize)?;
-                let name = std::ffi::CString::new(name.as_bytes())?;
-                self.validate(home)?;
-                // The final-name check and rename are separate syscalls in one pinned directory.
-                // A same-user writer there can win this race. The destination check detects it.
-                if let Some(hook) = before_move.take() {
-                    hook();
+            if result != 0 {
+                let error = io::Error::last_os_error();
+                if error.raw_os_error() == Some(libc::EEXIST) {
+                    continue;
                 }
-                let result = unsafe {
-                    libc::renameatx_np(
-                        self.parent.as_raw_fd(),
-                        self.name.as_ptr(),
-                        trash.as_raw_fd(),
-                        name.as_ptr(),
-                        libc::RENAME_EXCL,
-                    )
-                };
-                if result != 0 {
-                    let error = io::Error::last_os_error();
-                    if error.raw_os_error() == Some(libc::EEXIST) {
-                        continue;
-                    }
-                    return Err(error);
-                }
-                after_move();
-                let destination = descriptor_path(&trash).map_err(|error| io::Error::other(format!(
+                return Err(error);
+            }
+            after_move();
+            let destination = descriptor_path(&trash).map_err(|error| io::Error::other(format!(
                     "Move result unconfirmed. Cannot find the Trash directory: {error}. Check Trash before any retry."
                 )))?.join(std::ffi::OsStr::from_bytes(name.as_bytes()));
-                let moved = entry_identity(&trash, &name).map_err(|error| io::Error::other(format!(
+            let moved = entry_identity(&trash, &name).map_err(|error| io::Error::other(format!(
                     "Move result unconfirmed. Cannot check the item in Trash at {}: {error}. Rescan before any retry.", destination.display())))?;
-                if moved != self.expected {
-                    return Err(io::Error::other(format!("The item now at {} is not the one you selected. Something changed these files during the move. Check Trash.", destination.display())));
-                }
-                // Descriptor-relative rename does not write Finder's Put Back metadata.
-                return Ok(destination);
+            if moved != self.expected {
+                return Err(io::Error::other(format!("The item now at {} is not the one you selected. Something changed these files during the move. Check Trash.", destination.display())));
             }
-            Err(io::Error::other(
-                "Cannot find an unused Trash filename after 10000 attempts. Move refused.",
-            ))
+            // Descriptor-relative rename does not write Finder's Put Back metadata.
+            return Ok(destination);
         }
-        #[cfg(not(target_os = "macos"))]
-        {
-            let _ = (home, before_move, after_move);
-            Err(io::Error::other("Move to Trash requires macOS"))
-        }
+        Err(io::Error::other(
+            "Cannot find an unused Trash filename after 10000 attempts. Move refused.",
+        ))
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    fn trash_with_hook(
+        self,
+        _home: &Path,
+        _before_move: impl FnOnce(),
+        _after_move: impl FnOnce(),
+    ) -> io::Result<PathBuf> {
+        Err(io::Error::other("Move to Trash requires macOS or Linux"))
     }
 }
 
@@ -930,7 +949,7 @@ fn descriptor_path(fd: &OwnedFd) -> io::Result<PathBuf> {
     Ok(PathBuf::from(std::ffi::OsStr::from_bytes(&path[..end])))
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn trash_name(original: &Path, number: usize, limit: usize) -> io::Result<std::ffi::OsString> {
     use std::os::unix::ffi::OsStringExt;
     let original_bytes = original.as_os_str().as_bytes();
@@ -993,7 +1012,7 @@ fn entry_identity(parent: &OwnedFd, name: &std::ffi::CStr) -> io::Result<FileId>
     }
     let stat = unsafe { stat.assume_init() };
     Ok(FileId {
-        device: stat.st_dev as u64,
+        device: stat.st_dev as _,
         inode: stat.st_ino,
     })
 }
@@ -1217,14 +1236,14 @@ mod tests {
         let home = Scratch::new();
         let outside = Scratch::new();
         fs::create_dir(home.0.join("cache")).unwrap();
-        fs::create_dir(home.0.join(".Trash")).unwrap();
+        fs::create_dir_all(trash_dir(&home.0)).unwrap();
         symlink(&outside.0, home.0.join("escape")).unwrap();
         for path in [
             Path::new("/System"),
             Path::new("/usr"),
             &outside.0,
             &home.0,
-            &home.0.join(".Trash"),
+            &trash_dir(&home.0),
             &home.0.join("escape"),
         ] {
             assert!(guarded_path(path, &home.0).is_err(), "{}", path.display());
@@ -2175,6 +2194,7 @@ mod trash_name_regressions {
         }
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn cloud_root_uses_allocated_bytes_and_cancelled_state() {
         let root = Path::new("/fixture/cloud");

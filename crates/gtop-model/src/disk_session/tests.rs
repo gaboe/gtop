@@ -132,6 +132,7 @@ fn the_explorer_scans_again_after_the_worker_panicked() {
     // It opens over a new scan.
     let _ = receive(&mut disk, ScanState::Complete);
 }
+#[cfg(target_os = "macos")]
 #[test]
 fn scan_priority_keeps_normal_qos_across_visibility_changes() {
     fn current_qos_class() -> u32 {

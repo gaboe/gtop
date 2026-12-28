@@ -1,9 +1,12 @@
-//! gtop on NSH, on the machine's AppKit backend. `--exit-after <seconds>`
+//! gtop on NSH, on the native backend of the system: AppKit or GTK 4. `--exit-after <seconds>`
 //! quits the app cleanly after that time, for the measurement script.
 
-#[cfg(target_os = "macos")]
-fn main() -> std::process::ExitCode {
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn main() -> impl std::process::Termination {
     use gtop_model::palette::Settings;
+    #[cfg(target_os = "linux")]
+    use nsh_platform_linux as platform;
+    #[cfg(target_os = "macos")]
     use nsh_platform_macos as platform;
 
     let mut args = std::env::args().skip(1);
@@ -15,7 +18,10 @@ fn main() -> std::process::ExitCode {
                 .expect("--exit-after takes a number of seconds");
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_secs_f64(seconds));
+                #[cfg(target_os = "macos")]
                 platform::quit_app();
+                #[cfg(target_os = "linux")]
+                std::process::exit(0);
             });
         }
     }
@@ -37,7 +43,7 @@ fn main() -> std::process::ExitCode {
     )
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn main() {
-    eprintln!("gtop-nsh runs on macOS only");
+    eprintln!("gtop-nsh runs on macOS and Linux only");
 }

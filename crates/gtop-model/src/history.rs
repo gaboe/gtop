@@ -1015,10 +1015,20 @@ pub fn support_path(file: &str) -> PathBuf {
 }
 
 pub fn support_path_in(app: &str, file: &str) -> PathBuf {
-    PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
-        .join("Library/Application Support")
-        .join(app)
-        .join(file)
+    data_dir().join(app).join(file)
+}
+
+/// The folder where the apps of the user keep their data.
+pub fn data_dir() -> PathBuf {
+    let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+    if cfg!(target_os = "macos") {
+        return home.join("Library/Application Support");
+    }
+    // The XDG base directory specification ignores a relative path.
+    std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|dir| dir.is_absolute())
+        .unwrap_or_else(|| home.join(".local/share"))
 }
 
 #[cfg(test)]

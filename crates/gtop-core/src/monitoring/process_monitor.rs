@@ -131,7 +131,9 @@ impl ProcessMonitor {
     /// Refreshes the process list. Static fields (user, command, root) are read
     /// once per process; environment variables only when the caller shows them.
     pub fn refresh(sys: &mut System, include_environ: bool) {
+        // On Linux sysinfo lists every thread as a process unless told not to.
         let mut kind = ProcessRefreshKind::nothing()
+            .without_tasks()
             .with_cpu()
             .with_memory()
             .with_disk_usage()
@@ -245,7 +247,9 @@ impl ProcessMonitor {
         sys.refresh_processes_specifics(
             ProcessesToUpdate::Some(&[pid]),
             false,
-            ProcessRefreshKind::nothing().with_environ(UpdateKind::Always),
+            ProcessRefreshKind::nothing()
+                .without_tasks()
+                .with_environ(UpdateKind::Always),
         );
         sys.process(pid)
             .map(|process| os_string_vec_to_string_vec(process.environ()))

@@ -1,8 +1,12 @@
+#[cfg(any(target_os = "macos", test))]
 use super::{BatteryState, Power};
+#[cfg(any(target_os = "macos", test))]
 use std::time::{Duration, Instant};
 
+#[cfg(any(target_os = "macos", test))]
 pub(super) type PowerSourceTimes = (Option<i64>, Option<i64>);
 
+#[cfg(any(target_os = "macos", test))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct BatteryPowerState {
     pub(super) is_charging: Option<bool>,
@@ -15,6 +19,7 @@ pub(crate) enum PowerSourceTimeRead {
     Fresh,
 }
 
+#[cfg(any(target_os = "macos", test))]
 #[derive(Clone, Copy)]
 struct CachedPowerSourceTimes {
     state: BatteryPowerState,
@@ -22,11 +27,13 @@ struct CachedPowerSourceTimes {
     times: PowerSourceTimes,
 }
 
+#[cfg(any(target_os = "macos", test))]
 #[derive(Default)]
 pub(super) struct PowerSourceTimeCache {
     cached: Option<CachedPowerSourceTimes>,
 }
 
+#[cfg(any(target_os = "macos", test))]
 impl PowerSourceTimeCache {
     pub(super) fn read(
         &mut self,
@@ -53,6 +60,7 @@ impl PowerSourceTimeCache {
     }
 }
 
+#[cfg(any(target_os = "macos", test))]
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct RawBattery {
     pub current_capacity: Option<i64>,
@@ -69,6 +77,7 @@ pub(super) struct RawBattery {
     pub system_load_mw: Option<i64>,
 }
 
+#[cfg(any(target_os = "macos", test))]
 pub(super) fn power(raw: &RawBattery) -> Option<Power> {
     if raw.battery_installed == Some(false) {
         return None;

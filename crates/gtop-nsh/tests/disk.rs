@@ -560,7 +560,7 @@ fn review_cleanup_asks_with_a_strip_in_the_window_and_n_keeps_the_file() {
         .collect();
     assert_eq!(questions.len(), 1, "the question is asked once: {texts:?}");
     assert!(questions[0].contains("notes.txt"), "{questions:?}");
-    assert!(questions[0].contains("Finder Put Back is unavailable"));
+    assert!(questions[0].contains("To restore this item"));
     for button in ["Move to Trash · Y", "Keep · N"] {
         assert!(
             texts.iter().any(|text| text == button),
@@ -601,6 +601,13 @@ fn escape_and_the_keep_button_drop_the_trash_strip() {
     assert!(root.join("notes.txt").exists());
 }
 
+/// Where the Trash of a home folder keeps its items.
+const TRASH: &str = if cfg!(target_os = "macos") {
+    ".Trash"
+} else {
+    ".local/share/Trash/files"
+};
+
 #[test]
 fn y_enter_and_the_button_move_the_file_to_trash() {
     for how in ["y", "enter", "button"] {
@@ -616,7 +623,7 @@ fn y_enter_and_the_button_move_the_file_to_trash() {
             !root.join("notes.txt").exists()
         });
         run.until("the strip to go", |run| !run.strip_shows());
-        assert!(root.join(".Trash").join("notes.txt").exists(), "{how}");
+        assert!(root.join(TRASH).join("notes.txt").exists(), "{how}");
     }
 }
 

@@ -44,6 +44,7 @@ pub enum CpuBanks<'a> {
 
 impl CpuTopology {
     /// Cluster `P` is the fast bank. `E` (M1 to M4) or `M` (M5) is the slow bank.
+    #[cfg(any(target_os = "macos", test))]
     fn from_device_tree(tree: &str) -> Self {
         let mut topology = Self::default();
         for node in tree.split("+-o ") {
@@ -95,6 +96,7 @@ impl CpuTopology {
 
     /// Keeps the device tree banks only when they match the macOS perflevel
     /// counts, and takes the bank letters from the perflevel names.
+    #[cfg(any(target_os = "macos", test))]
     fn with_perflevels(self, perflevels: &str) -> Self {
         let lines: Vec<_> = perflevels.lines().map(str::trim).collect();
         let [fast, slow, fast_name, slow_name] = lines[..] else {

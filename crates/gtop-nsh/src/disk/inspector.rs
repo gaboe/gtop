@@ -2,6 +2,14 @@
 
 use super::*;
 
+/// How an item comes back from the Trash.
+const RESTORE: &str = if cfg!(target_os = "macos") {
+    "Finder Put Back is unavailable for items gtop moves to Trash. To restore this item, move it \
+     from Trash to its original folder."
+} else {
+    "To restore this item, use the Trash of your file manager."
+};
+
 /// The treemap canvas with its hit testing, hover, selection, drill-in and
 /// wheel zoom and pan.
 pub(super) fn treemap_canvas(ex: &Explorer, t: &Tokens) -> View {
@@ -190,9 +198,7 @@ pub(super) fn inspector(
                             format!(
                                 "Move {} to Trash? Scanned size {}. Allocated size is a past \
                                  observation. Incomplete folders may contain more. Trash retains \
-                                 disk space. Finder Put Back is unavailable for items gtop moves \
-                                 to Trash. To restore this item, move it from Trash to its \
-                                 original folder.",
+                                 disk space. {RESTORE}",
                                 confirmation.path.display(),
                                 bytes(confirmation.allocated)
                             ),

@@ -142,7 +142,8 @@ pub(super) fn screen_locked() -> bool {
 }
 
 /// Whether one of the windows is on screen and belongs to the pid.
-pub fn owns_window_on_screen(windows: &[(i32, bool)], pid: i32) -> bool {
+#[cfg(any(target_os = "macos", test))]
+pub(super) fn owns_window_on_screen(windows: &[(i32, bool)], pid: i32) -> bool {
     windows.iter().any(|&(owner, shown)| owner == pid && shown)
 }
 

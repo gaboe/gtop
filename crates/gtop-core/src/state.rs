@@ -226,7 +226,7 @@ impl AppState {
         sys.refresh_processes_specifics(
             sysinfo::ProcessesToUpdate::Some(&[sysinfo::Pid::from_u32(pid)]),
             true,
-            sysinfo::ProcessRefreshKind::nothing(),
+            sysinfo::ProcessRefreshKind::nothing().without_tasks(),
         );
         Ok(ProcessMonitor::kill_process(&sys, pid))
     }
@@ -240,7 +240,7 @@ impl AppState {
         sys.refresh_processes_specifics(
             sysinfo::ProcessesToUpdate::Some(&[sysinfo::Pid::from_u32(pid)]),
             true,
-            sysinfo::ProcessRefreshKind::nothing(),
+            sysinfo::ProcessRefreshKind::nothing().without_tasks(),
         );
         let process_monitor = locked(&self.process_monitor);
         if !process_monitor.identity_matches(&sys, pid, start_time) {
@@ -255,7 +255,7 @@ impl AppState {
         sys.refresh_processes_specifics(
             sysinfo::ProcessesToUpdate::Some(&[id]),
             true,
-            sysinfo::ProcessRefreshKind::nothing(),
+            sysinfo::ProcessRefreshKind::nothing().without_tasks(),
         );
         Ok(sys.process(id).is_none_or(|process| {
             process.start_time() != start_time || process.status() == sysinfo::ProcessStatus::Zombie
@@ -267,7 +267,7 @@ impl AppState {
         sys.refresh_processes_specifics(
             sysinfo::ProcessesToUpdate::Some(&[sysinfo::Pid::from_u32(pid)]),
             true,
-            sysinfo::ProcessRefreshKind::nothing(),
+            sysinfo::ProcessRefreshKind::nothing().without_tasks(),
         );
         let process_monitor = locked(&self.process_monitor);
         if !process_monitor.identity_matches(&sys, pid, start_time) {

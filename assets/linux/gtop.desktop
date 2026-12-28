@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=gtop
+Comment=System monitor
+Exec=gtop
+Icon=dev.gtop.nsh
+Terminal=false
+StartupWMClass=dev.gtop.nsh
+Categories=System;Monitor;

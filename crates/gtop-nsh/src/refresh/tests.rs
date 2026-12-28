@@ -113,6 +113,18 @@ fn refresh_now_forces_one_sample_and_wakes_the_loop() {
     assert!(!refresh_stopped(&mut events));
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn on_linux_the_installed_app_has_the_gtop_folder_and_a_dev_run_its_own() {
+    let folder = |exe| support_dir_for(Some(Path::new(exe)));
+    let installed = folder("/usr/local/bin/gtop");
+    assert!(installed.ends_with("gtop"), "{installed:?}");
+    assert!(installed.starts_with(gtop_model::history::data_dir()));
+    let dev = folder("/work/gtop/target/debug/gtop-nsh");
+    assert!(dev.ends_with("gtop-nsh"), "{dev:?}");
+}
+
+#[cfg(target_os = "macos")]
 #[test]
 fn the_installed_app_keeps_its_data_in_the_gtop_folder() {
     let exe = Path::new("/Applications/gtop.app/Contents/MacOS/gtop");
@@ -120,6 +132,7 @@ fn the_installed_app_keeps_its_data_in_the_gtop_folder() {
     assert!(dir.ends_with("Library/Application Support/gtop"), "{dir:?}");
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn a_dev_run_keeps_its_data_apart_in_the_gtop_nsh_folder() {
     for exe in [

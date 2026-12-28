@@ -103,13 +103,20 @@ pub fn default_support_dir() -> PathBuf {
 /// `~/Library/Application Support/gtop`, the folder the GPUI app used, so the
 /// history goes on. Any other run (a dev build, `nsh-compare`) uses
 /// `~/Library/Application Support/gtop-nsh`.
+///
+/// On Linux the folders are in `~/.local/share`, and the installed app is a
+/// binary named `gtop`.
 pub fn support_dir_for(exe: Option<&Path>) -> PathBuf {
-    let in_bundle = exe
-        .and_then(Path::parent)
-        .filter(|dir| dir.ends_with("Contents/MacOS"))
-        .and_then(|dir| dir.parent()?.parent())
-        .is_some_and(|bundle| bundle.extension().is_some_and(|ext| ext == "app"));
-    let app = if in_bundle { "gtop" } else { "gtop-nsh" };
+    let installed = if cfg!(target_os = "macos") {
+        exe.and_then(Path::parent)
+            .filter(|dir| dir.ends_with("Contents/MacOS"))
+            .and_then(|dir| dir.parent()?.parent())
+            .is_some_and(|bundle| bundle.extension().is_some_and(|ext| ext == "app"))
+    } else {
+        exe.and_then(Path::file_name)
+            .is_some_and(|name| name == "gtop")
+    };
+    let app = if installed { "gtop" } else { "gtop-nsh" };
     let marker = history::support_path_in(app, "x");
     marker.parent().map(Path::to_path_buf).unwrap_or_default()
 }

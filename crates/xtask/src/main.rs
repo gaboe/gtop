@@ -2,6 +2,8 @@
 
 mod compare;
 mod nsh_compare;
+mod package;
+mod package_linux;
 mod package_macos;
 mod perf_report;
 mod proc;
@@ -22,6 +24,8 @@ struct Cli {
 enum Task {
     /// Build, ad-hoc sign and print gtop.app.
     PackageMacos,
+    /// Build and print the archive of the Linux app.
+    PackageLinux,
     /// Summarize a copy of perf.sqlite.
     PerfReport {
         /// Path to perf.sqlite.
@@ -43,6 +47,7 @@ impl Cli {
             .subcommand_required(true)
             .arg_required_else_help(true)
             .subcommand(Command::new("package-macos").about("Build, ad-hoc sign and print gtop.app"))
+            .subcommand(Command::new("package-linux").about("Build and print the archive of the Linux app"))
             .subcommand(
                 Command::new("perf-report")
                     .about("Summarize a copy of perf.sqlite")
@@ -66,6 +71,7 @@ impl Cli {
         };
         let task = match name {
             "package-macos" => Task::PackageMacos,
+            "package-linux" => Task::PackageLinux,
             "perf-report" => Task::PerfReport {
                 database: arg_value(sub, "database"),
             },
@@ -130,6 +136,7 @@ fn real_main() -> Result<ExitCode> {
     let root = repo_root()?;
     match cli.task {
         Task::PackageMacos => package_macos::run(&root),
+        Task::PackageLinux => package_linux::run(&root),
         Task::PerfReport { database } => perf_report::run(&database),
         Task::Compare(args) => compare::run(&args),
         Task::NshCompare(args) => nsh_compare::run(&root, &args),
