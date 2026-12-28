@@ -5,7 +5,7 @@
 use std::{
     path::Path,
     sync::{Arc, Mutex, MutexGuard, atomic::Ordering},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use gtop_core::Snapshot;
@@ -112,7 +112,12 @@ fn a_paused_kill_waits_for_a_slow_exit_and_then_takes_one_sample() {
         before,
         "no sample while the process is still there"
     );
-    app.wait(Duration::from_millis(1500)).unwrap();
+    // The wait now checks once a second, later on a busy machine.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while ticks(&app) == before {
+        assert!(Instant::now() < deadline, "no sample after the exit");
+        app.wait(Duration::from_millis(50)).unwrap();
+    }
     assert_eq!(ticks(&app), before + 1, "one sample once it is gone");
     app.wait(Duration::from_millis(500)).unwrap();
     assert_eq!(ticks(&app), before + 1, "and no more");
