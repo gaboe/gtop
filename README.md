@@ -30,7 +30,9 @@ The Linux port is new. It has been used on one computer so far: Arch Linux on an
 
 ## Install
 
-You build gtop from source with Rust through rustup. The repository pins its Rust version, and rustup installs it on the first build. Each build targets the architecture of the build machine.
+Download gtop for macOS or Linux from the [latest release](https://github.com/gaboe/gtop/releases/latest). Its notes say how to open it the first time.
+
+Or build gtop from source with Rust through rustup. The repository pins its Rust version, and rustup installs it on the first build. Each build targets the architecture of the build machine.
 
 ### macOS
 
