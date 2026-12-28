@@ -4,7 +4,7 @@
 //! The test shell starts the model itself to keep a handle on it: a hidden
 //! button edits a setting, and the history store is shared with the test.
 //!
-//! Every history test starts early in a minute, so that all its samples fall in
+//! Every test starts at the first second of a minute, so that all its samples fall in
 //! one minute: the only save before the quit is the one of the first sample,
 //! and any later sample on disk was saved by the quit.
 
@@ -81,6 +81,7 @@ struct Run {
 
 fn launch(support: &Path, interval: Duration) -> Run {
     let guard = ONE_APP.lock().unwrap_or_else(|e| e.into_inner());
+    format::skip_to_next_minute();
     SLOW_COLLECTION.store(false, Ordering::Release);
     COLLECTING.store(false, Ordering::Release);
     let config = AppConfig {
@@ -121,13 +122,6 @@ impl Run {
             assert!(Instant::now() < deadline, "{ticks} samples never came");
             self.app.wait(Duration::from_millis(20)).unwrap();
         }
-    }
-}
-
-/// Waits until the seconds of the minute leave room for the whole test.
-fn start_early_in_a_minute() {
-    while format::now() as u64 % 60 > 35 {
-        std::thread::sleep(Duration::from_millis(200));
     }
 }
 
@@ -185,7 +179,6 @@ fn a_quit_without_an_edit_leaves_an_unreadable_settings_file_alone() {
 
 #[test]
 fn the_history_is_saved_at_quit_while_a_reader_holds_it() {
-    start_early_in_a_minute();
     let home = tempfile::tempdir().unwrap();
     let mut run = launch(&home.path().join("gtop-nsh"), Duration::from_millis(200));
     // The first sample saves its minute; the ones after it only record.
@@ -206,7 +199,6 @@ fn the_history_is_saved_at_quit_while_a_reader_holds_it() {
 
 #[test]
 fn the_history_is_saved_at_quit_while_a_sample_is_still_being_collected() {
-    start_early_in_a_minute();
     let home = tempfile::tempdir().unwrap();
     let mut run = launch(&home.path().join("gtop-nsh"), Duration::from_millis(200));
     run.run_until_ticks(4);

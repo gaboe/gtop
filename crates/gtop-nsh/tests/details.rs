@@ -321,10 +321,7 @@ fn an_analysis_cut_short_by_a_sample_is_read_again() {
         windowed_root::<HeldPanel>(),
         Size::new(px(1480.0), px(900.0)),
     );
-    let second = gtop_model::format::now() as u64 % 60;
-    if second > 30 {
-        app.wait(Duration::from_secs(61 - second)).unwrap();
-    }
+    gtop_model::format::skip_to_next_minute();
     let minute = gtop_model::format::now() as u64 / 60;
     let store = HELD.lock().unwrap().take().expect("the mounted store");
     let busy = store.lock().unwrap();

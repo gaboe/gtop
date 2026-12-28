@@ -9,9 +9,11 @@ Run from the repository root:
 ```sh
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
+cargo nextest run --workspace --no-fail-fast
 cargo dylint --all --workspace
 ```
+
+`cargo nextest run` runs each test in its own process, all of them at once (about 20 s; `cargo test` runs the window tests one by one). Install it once: `cargo install --locked cargo-nextest@0.9.154`. A test never waits for the clock's next minute: `gtop_model::format::skip_to_next_minute()` moves the clock there.
 
 `cargo dylint --all --workspace` runs the lint `large_file`, which denies a production `.rs` file over 800 lines. Install its tools once: `cargo install --locked cargo-dylint@6.6.0 dylint-link@6.6.0`. Split a long file by what belongs together. A file that must stay longer carries `#![cfg_attr(dylint_lib = "gmac_lints", allow(large_file, reason = "..."))]` at its top, with the reason.
 

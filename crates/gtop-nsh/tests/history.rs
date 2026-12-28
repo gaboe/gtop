@@ -14,7 +14,7 @@ use std::{
 };
 
 use gtop_model::{format, history::History, test_data};
-use gtop_nsh::{AppConfig, Probe, Source, refresh::DEFAULT_INTERVAL, theme::ARCHIVO_LABELS};
+use gtop_nsh::{AppConfig, Probe, Source, theme::ARCHIVO_LABELS};
 use nsh_core::{Bounds, Point, Points, Size, prelude::*};
 use nsh_engine::EngineConfig;
 use nsh_testing::{Headless, windowed_root};
@@ -22,6 +22,8 @@ use nsh_testing::{Headless, windowed_root};
 /// The config the next \`Shell\` mounts; one test at a time owns it.
 static CONFIG: Mutex<Option<AppConfig>> = Mutex::new(None);
 static ONE_APP: Mutex<()> = Mutex::new(());
+/// Time between two samples.
+const INTERVAL: Duration = Duration::from_millis(200);
 
 #[component]
 fn Shell() -> impl IntoElement {
@@ -48,7 +50,7 @@ fn launch(support_dir: &Path) -> (Headless, Arc<Probe>, MutexGuard<'static, ()>)
             snapshot: test_data::snapshot,
         },
         support_dir: support_dir.to_path_buf(),
-        interval: DEFAULT_INTERVAL,
+        interval: INTERVAL,
         probe: Default::default(),
     };
     let probe = config.probe.clone();
@@ -69,7 +71,7 @@ fn launch_held(support_dir: &Path) -> (Headless, Arc<Probe>, MutexGuard<'static,
             snapshot: test_data::snapshot,
         },
         support_dir: support_dir.to_path_buf(),
-        interval: DEFAULT_INTERVAL,
+        interval: INTERVAL,
         probe: Default::default(),
     };
     let probe = config.probe.clone();
@@ -275,10 +277,9 @@ fn two_samples(app: &mut Headless, probe: &Probe) {
     app.wait(Duration::from_millis(500)).unwrap();
 }
 
-/// Waits for the clock's next minute and two samples in it.
+/// Moves the clock to its next minute and waits for two samples in it.
 fn settle_in_a_minute(app: &mut Headless, probe: &Probe) {
-    let left = 60 - format::now() as u64 % 60;
-    app.wait(Duration::from_secs(left + 1)).unwrap();
+    format::skip_to_next_minute();
     two_samples(app, probe);
 }
 
