@@ -497,7 +497,12 @@ mod tests {
     fn test_collected_stats_are_plausible() {
         for gpu in GpuMonitor::new().collect() {
             assert!(!gpu.name.is_empty());
-            assert!(gpu.utilization.is_some() || gpu.memory_total.is_some());
+            // An Apple GPU on Linux can miss its use in the first reading only.
+            assert!(
+                gpu.utilization.is_some()
+                    || gpu.memory_total.is_some()
+                    || gpu.memory_used.is_some()
+            );
 
             if let Some(utilization) = gpu.utilization {
                 assert!((0.0..=100.0).contains(&utilization));

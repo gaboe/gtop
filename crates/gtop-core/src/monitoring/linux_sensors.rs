@@ -68,10 +68,10 @@ impl Fans {
     }
 }
 
-/// The battery of the computer and what feeds it.
+/// The batteries of the computer and what feeds them.
 #[derive(Debug)]
 pub(super) struct PowerSupplies {
-    battery: Option<PathBuf>,
+    batteries: Vec<PathBuf>,
     adapters: Vec<PathBuf>,
     /// The power the whole computer draws, in microwatts.
     system_power: Option<PathBuf>,
@@ -97,7 +97,7 @@ impl PowerSupplies {
                 .collect::<Vec<_>>()
         };
         Self {
-            battery: of_kind(&["Battery"]).into_iter().next(),
+            batteries: of_kind(&["Battery"]),
             adapters: of_kind(&["Mains", "USB"]),
             system_power: entries(monitors).iter().find_map(|monitor| {
                 (1..=9).find_map(|number| {
@@ -110,48 +110,36 @@ impl PowerSupplies {
     }
 
     pub(super) fn read(&self) -> Option<RawBattery> {
-        let battery = self.battery.as_deref()?;
-        let number = |name: &str| read_value::<i64>(&battery.join(name));
-        let status = read_text(&battery.join("status"));
-        let status = status.as_deref();
-        let voltage = number("voltage_now").filter(|&microvolts| microvolts > 0);
-        // Some drivers give amperes and charge, some watts and energy.
-        let current = number("current_now").or_else(|| {
-            let watts = i128::from(number("power_now")?);
-            i64::try_from(watts * 1_000_000 / i128::from(voltage?)).ok()
-        });
-        // The sign of the current differs between drivers, the status does not.
-        let current = current.map(|current| match status {
-            Some("Discharging") => -current.abs(),
-            Some("Charging") => current.abs(),
-            _ => current,
-        });
-        let (now, full, rate) = match number("charge_now") {
-            Some(charge) => (Some(charge), number("charge_full"), current),
-            None => (
-                number("energy_now"),
-                number("energy_full"),
-                number("power_now"),
-            ),
+        let batteries: Vec<_> = self
+            .batteries
+            .iter()
+            .filter(|battery| read_value(&battery.join("present")) != Some(0))
+            .map(|battery| Battery::read(battery))
+            .collect();
+        let first = batteries.first()?;
+        let any = |status: &str| batteries.iter().any(|battery| battery.status == status);
+        let discharging = any("Discharging");
+        let sum =
+            |part: fn(&Battery) -> Option<i64>| batteries.iter().map(part).sum::<Option<i64>>();
+        let (power, now, full) = (sum(|b| b.power), sum(|b| b.now), sum(|b| b.full));
+        let (current_capacity, max_capacity) = match batteries.as_slice() {
+            [battery] => (battery.percent, Some(100)),
+            _ => (now, full),
         };
         let minutes = |amount: Option<i64>| {
-            let rate = rate.map(i64::abs).filter(|&rate| rate > 0)?;
-            Some(amount?.checked_mul(60)? / rate)
-        };
-        let time = |name: &str| {
-            number(name)
-                .filter(|&seconds| seconds > 0)
-                .map(|seconds| seconds / 60)
+            let power = power.map(i64::abs).filter(|&power| power > 0)?;
+            Some(amount?.checked_mul(60)? / power)
         };
         let online: Vec<_> = self
             .adapters
             .iter()
-            .filter(|adapter| read_value(&adapter.join("online")) == Some(1))
+            // 2 is a USB-C supply with a programmable voltage.
+            .filter(|adapter| {
+                read_value::<u8>(&adapter.join("online")).is_some_and(|online| online > 0)
+            })
             .collect();
         let external_connected = if self.adapters.is_empty() {
-            status
-                .filter(|&status| status != "Unknown")
-                .map(|status| status != "Discharging")
+            (first.status != "Unknown").then_some(!discharging)
         } else {
             Some(!online.is_empty())
         };
@@ -168,17 +156,18 @@ impl PowerSupplies {
             })
             .max();
         Some(RawBattery {
-            current_capacity: number("capacity"),
-            max_capacity: Some(100),
-            battery_installed: number("present").map(|present| present == 1),
-            is_charging: status.map(|status| status == "Charging"),
+            current_capacity,
+            max_capacity,
+            battery_installed: Some(true),
+            is_charging: Some(any("Charging") && !discharging),
             external_connected,
-            fully_charged: status.map(|status| status == "Full"),
-            time_to_full: time("time_to_full_now")
-                .or_else(|| minutes(Some(full?.saturating_sub(now?)))),
-            time_to_empty: time("time_to_empty_now").or_else(|| minutes(now)),
-            voltage_mv: voltage.map(|microvolts| microvolts / 1000),
-            amperage_ma: current.map(|microamperes| microamperes / 1000),
+            fully_charged: Some(batteries.iter().all(|battery| battery.status == "Full")),
+            time_to_full: minutes(full.zip(now).map(|(full, now)| full.saturating_sub(now))),
+            time_to_empty: minutes(now),
+            voltage_mv: first.voltage.map(|microvolts| microvolts / 1000),
+            amperage_ma: power
+                .zip(first.voltage)
+                .and_then(|(power, voltage)| power.checked_mul(1000)?.checked_div(voltage)),
             adapter_watts,
             system_load_mw: self
                 .system_power
@@ -186,6 +175,48 @@ impl PowerSupplies {
                 .and_then(read_value::<i64>)
                 .map(|microwatts| microwatts / 1000),
         })
+    }
+}
+
+/// One battery, in microvolts, microwatts and microwatt hours.
+struct Battery {
+    status: String,
+    percent: Option<i64>,
+    voltage: Option<i64>,
+    /// Negative while the battery empties.
+    power: Option<i64>,
+    now: Option<i64>,
+    full: Option<i64>,
+}
+
+impl Battery {
+    fn read(battery: &Path) -> Self {
+        let number = |name: &str| read_value::<i64>(&battery.join(name));
+        let status = read_text(&battery.join("status")).unwrap_or_default();
+        let voltage = number("voltage_now").filter(|&microvolts| microvolts > 0);
+        // Some drivers give watts and energy, some amperes and charge.
+        let reading = |watts: &str, amperes: &str| {
+            number(watts).or_else(|| {
+                let product = i128::from(number(amperes)?) * i128::from(voltage?);
+                i64::try_from(product / 1_000_000).ok()
+            })
+        };
+        // Drivers on PCs give no sign while the battery empties, Apple's does.
+        let power = reading("power_now", "current_now").map(|power| {
+            if status == "Discharging" {
+                -power.abs()
+            } else {
+                power
+            }
+        });
+        Self {
+            percent: number("capacity"),
+            power,
+            now: reading("energy_now", "charge_now"),
+            full: reading("energy_full", "charge_full"),
+            voltage,
+            status,
+        }
     }
 }
 
@@ -205,11 +236,8 @@ impl BlockDevices {
                 // An encrypted, compressed or loop disk has no device of its own: its
                 // traffic already counts on the disk below it.
                 .filter(|disk| {
-                    fs::canonicalize(disk.join("device")).is_ok_and(|device| {
-                        !device
-                            .components()
-                            .any(|part| part.as_os_str().to_string_lossy().starts_with("usb"))
-                    })
+                    fs::canonicalize(disk.join("device"))
+                        .is_ok_and(|device| stays_inside(disk, &device))
                 })
                 .map(|disk| disk.join("stat"))
                 .collect(),
@@ -227,6 +255,22 @@ impl BlockDevices {
             })
             .filter(|_| !self.0.is_empty())
     }
+}
+
+/// Whether a disk is a part of the computer and counts its own traffic.
+fn stays_inside(disk: &Path, device: &Path) -> bool {
+    let is = |path: PathBuf, text: &str| read_text(&path).as_deref() == Some(text);
+    let external = device.ancestors().any(|part| {
+        let usb = part
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().starts_with("usb"));
+        // A disk behind Thunderbolt sits on a removable PCI device.
+        usb || is(part.join("removable"), "removable")
+    });
+    // The kernel hides the single paths of a disk it already counts as a whole.
+    let hidden = is(disk.join("hidden"), "1");
+    let card = is(disk.join("removable"), "1") || is(device.join("type"), "SD");
+    !(external || hidden || card)
 }
 
 /// Bytes read and written, from the sector counts of a `stat` file. The kernel
@@ -338,9 +382,8 @@ mod tests {
         battery("Full", "0");
         assert_eq!(read().state, BatteryState::Full);
 
-        // This driver gives a positive current while the battery empties.
         device(&supplies, "macsmc-ac", &[("online", "0")]);
-        battery("Discharging", "1000000");
+        battery("Discharging", "-1000000");
         let discharging = read();
         assert_eq!(
             discharging.state,
@@ -383,6 +426,47 @@ mod tests {
     }
 
     #[test]
+    fn two_batteries_count_as_one() {
+        let root = tempfile::tempdir().unwrap();
+        let battery = |name, status, watts, energy| {
+            device(
+                root.path(),
+                name,
+                &[
+                    ("type", "Battery"),
+                    ("status", status),
+                    ("present", "1"),
+                    ("capacity", "1"),
+                    ("voltage_now", "10000000"),
+                    ("power_now", watts),
+                    ("energy_now", energy),
+                    ("energy_full", "40000000"),
+                ],
+            );
+        };
+        let read = || power(&PowerSupplies::beneath(root.path(), root.path()).read()?);
+        battery("BAT0", "Unknown", "0", "40000000");
+        battery("BAT1", "Not charging", "0", "20000000");
+        // A USB-C supply with a programmable voltage, then nothing.
+        device(root.path(), "usbc", &[("type", "USB"), ("online", "2")]);
+        assert_eq!(read().unwrap().state, BatteryState::NotCharging);
+        device(root.path(), "usbc", &[("online", "0")]);
+        battery("BAT1", "Discharging", "20000000", "20000000");
+        let power = read().unwrap();
+        assert_eq!(power.percent, 75);
+        assert_eq!(power.battery_watts, Some(-20.));
+        assert_eq!(
+            power.state,
+            BatteryState::Discharging {
+                minutes_to_empty: Some(180)
+            }
+        );
+
+        device(root.path(), "BAT0", &[("present", "0")]);
+        assert_eq!(read().unwrap().percent, 1, "an empty bay does not count");
+    }
+
+    #[test]
     fn a_computer_without_a_battery_has_no_reading() {
         let root = tempfile::tempdir().unwrap();
         device(root.path(), "AC", &[("type", "Mains"), ("online", "1")]);
@@ -410,6 +494,12 @@ mod tests {
         );
         disk("dm-0", "1 1 100 1 1 1 40 1 0", None);
         disk("sda", "1 1 7 1 1 1 7 1 0", Some("usb2/2-1"));
+        disk("nvme0c0n1", "1 1 7 1 1 1 7 1 0", Some("nvme0"));
+        device(&block, "nvme0c0n1", &[("hidden", "1")]);
+        disk("nvme1n1", "1 1 7 1 1 1 7 1 0", Some("dock/nvme1"));
+        device(&hardware, "dock", &[("removable", "removable")]);
+        disk("mmcblk0", "1 1 7 1 1 1 7 1 0", Some("card"));
+        device(&hardware, "card", &[("type", "SD")]);
         assert_eq!(
             BlockDevices::beneath(&block).totals(),
             Some((100 * 512, 40 * 512))
