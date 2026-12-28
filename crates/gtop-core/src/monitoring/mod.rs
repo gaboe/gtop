@@ -11,6 +11,8 @@ mod gpu_monitor;
 mod gpu_process_monitor;
 #[cfg(target_os = "macos")]
 mod iokit;
+#[cfg(target_os = "linux")]
+mod linux_sensors;
 mod memory;
 #[cfg(target_os = "macos")]
 mod memory_macos;

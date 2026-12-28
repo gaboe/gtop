@@ -33,6 +33,8 @@ pub struct TemperatureMonitor {
     fans: Vec<Fan>,
     #[cfg(target_os = "macos")]
     gpu: Option<super::smc::GpuTemperature>,
+    #[cfg(target_os = "linux")]
+    fan_files: super::linux_sensors::Fans,
 }
 
 impl Default for TemperatureMonitor {
@@ -58,6 +60,8 @@ impl TemperatureMonitor {
             fans: Vec::new(),
             #[cfg(target_os = "macos")]
             gpu: super::smc::GpuTemperature::new(),
+            #[cfg(target_os = "linux")]
+            fan_files: super::linux_sensors::Fans::new(),
         };
         monitor.collect();
         monitor
@@ -86,6 +90,11 @@ impl TemperatureMonitor {
             self.fans = self.gpu.as_ref().map(|smc| smc.fans()).unwrap_or_default();
         }
 
+        #[cfg(target_os = "linux")]
+        {
+            self.fans = self.fan_files.read();
+        }
+
         #[cfg(target_os = "macos")]
         if let Some(celsius) = self.gpu.as_ref().and_then(|gpu| gpu.hottest()) {
             hottest[1] = Some(hottest[1].map_or(celsius, |h| h.max(celsius)));
@@ -112,10 +121,25 @@ impl TemperatureMonitor {
 }
 
 fn group_of(label: &str) -> Option<usize> {
+    if let Some(group) = soc_die_group(label) {
+        return GROUPS.iter().position(|(name, _)| *name == group);
+    }
     let label = label.to_lowercase();
     GROUPS
         .iter()
         .position(|(_, fragments)| fragments.iter().any(|f| label.contains(f)))
+}
+
+/// The group of an Apple silicon sensor on Linux, whose label ends with the name of
+/// its SMC key, such as "SoC die Tp0V". The M3 family names the sensors of its fast
+/// cores `Tf0` and `Tf4`, and of its GPU `Tf1` and `Tf2`.
+fn soc_die_group(label: &str) -> Option<&'static str> {
+    let (_, key) = label.split_once("SoC die ")?;
+    match key.as_bytes() {
+        [b'T', b'e' | b'p', ..] | [b'T', b'f', b'0' | b'4', ..] => Some("CPU"),
+        [b'T', b'g' | b'G', ..] | [b'T', b'f', b'1' | b'2', ..] => Some("GPU"),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -131,6 +155,11 @@ mod tests {
         assert_eq!(name("NAND CH0 temp"), Some("SSD"));
         assert_eq!(name("gas gauge battery"), Some("Battery"));
         assert_eq!(name("PMU tdev1"), None);
+        assert_eq!(name("macsmc_hwmon SoC die Te05"), Some("CPU"));
+        assert_eq!(name("macsmc_hwmon SoC die Tf44"), Some("CPU"));
+        assert_eq!(name("macsmc_hwmon SoC die Tf14"), Some("GPU"));
+        assert_eq!(name("macsmc_hwmon SoC die Tf34"), None);
+        assert_eq!(name("macsmc_hwmon Battery Hotspot"), Some("Battery"));
     }
 
     #[test]

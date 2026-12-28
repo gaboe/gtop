@@ -1220,6 +1220,7 @@ dependencies = [
  "objc2-io-kit",
  "serde",
  "sysinfo",
+ "tempfile",
 ]
 
 [[package]]

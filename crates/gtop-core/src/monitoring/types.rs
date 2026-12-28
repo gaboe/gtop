@@ -155,7 +155,7 @@ pub struct SystemStats {
     pub gpus: Vec<GpuInfo>,
     /// Hottest reading per component group; empty when no sensor is readable
     pub temperatures: Vec<Temperature>,
-    /// Fan speeds in fan order; empty on fanless machines and outside macOS
+    /// Fan speeds in fan order; empty on fanless machines and on Windows
     pub fans: Vec<Fan>,
     /// Battery and power readings, or `None` when no battery is available.
     pub power: Option<Power>,

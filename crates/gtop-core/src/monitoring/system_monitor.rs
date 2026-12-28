@@ -79,6 +79,10 @@ pub struct SystemMonitor {
     disks_refreshed_at: Option<Instant>,
     #[cfg(target_os = "macos")]
     storage_drivers: super::iokit::StorageDrivers,
+    #[cfg(target_os = "linux")]
+    storage_drivers: super::linux_sensors::BlockDevices,
+    #[cfg(target_os = "linux")]
+    power_supplies: super::linux_sensors::PowerSupplies,
     #[cfg(target_os = "macos")]
     disk_samples: HashMap<PathBuf, DiskSample>,
 }
@@ -100,6 +104,10 @@ impl SystemMonitor {
             disks_refreshed_at: None,
             #[cfg(target_os = "macos")]
             storage_drivers: super::iokit::StorageDrivers::new(),
+            #[cfg(target_os = "linux")]
+            storage_drivers: super::linux_sensors::BlockDevices::new(),
+            #[cfg(target_os = "linux")]
+            power_supplies: super::linux_sensors::PowerSupplies::new(),
             #[cfg(target_os = "macos")]
             disk_samples: HashMap::new(),
         }
@@ -156,9 +164,9 @@ impl SystemMonitor {
             uptime: System::uptime(),
             load_avg: [load_average.one, load_average.five, load_average.fifteen],
             network_totals: self.network_totals,
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
             disk_io_totals: self.storage_drivers.totals(),
-            #[cfg(not(target_os = "macos"))]
+            #[cfg(not(any(target_os = "macos", target_os = "linux")))]
             disk_io_totals: None,
             network_rx_bytes: network_rx,
             network_tx_bytes: network_tx,
@@ -173,7 +181,13 @@ impl SystemMonitor {
             power: super::iokit::read_battery(_power_source_time_read)
                 .as_ref()
                 .and_then(super::battery::power),
-            #[cfg(not(target_os = "macos"))]
+            #[cfg(target_os = "linux")]
+            power: self
+                .power_supplies
+                .read()
+                .as_ref()
+                .and_then(super::battery::power),
+            #[cfg(not(any(target_os = "macos", target_os = "linux")))]
             power: None,
         }
     }

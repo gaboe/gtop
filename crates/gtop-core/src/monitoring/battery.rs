@@ -1,4 +1,4 @@
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
 use super::{BatteryState, Power};
 #[cfg(any(target_os = "macos", test))]
 use std::time::{Duration, Instant};
@@ -60,7 +60,7 @@ impl PowerSourceTimeCache {
     }
 }
 
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct RawBattery {
     pub current_capacity: Option<i64>,
@@ -77,7 +77,7 @@ pub(super) struct RawBattery {
     pub system_load_mw: Option<i64>,
 }
 
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
 pub(super) fn power(raw: &RawBattery) -> Option<Power> {
     if raw.battery_installed == Some(false) {
         return None;

@@ -15,6 +15,7 @@ use super::GpuInfo;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Instant;
 
 /// Root of the DRM class in sysfs, where every card exposes its driver files
 const DRM_PATH: &str = "/sys/class/drm";
@@ -65,6 +66,13 @@ enum Source {
         /// Index of the card in the `nvidia-smi` listing
         index: usize,
     },
+    /// The `agx_stats` and `gpu_memory` files of an Apple GPU on Linux
+    Agx {
+        /// The GPU's device directory
+        device: PathBuf,
+        /// Busy nanoseconds at the previous reading, and when that was
+        previous: Option<(u64, Instant)>,
+    },
     /// The card's IOKit `IOAccelerator` service
     #[cfg(target_os = "macos")]
     IoAccelerator(super::iokit::Accelerator),
@@ -107,7 +115,7 @@ impl GpuMonitor {
     }
 
     /// Collects the current readings for every known GPU
-    pub fn collect(&self) -> Vec<GpuInfo> {
+    pub fn collect(&mut self) -> Vec<GpuInfo> {
         // `nvidia-smi` reports every card at once, so it is run a single time
         // per refresh rather than once per card
         let nvidia_rows = if self.uses_nvidia_smi {
@@ -117,7 +125,7 @@ impl GpuMonitor {
         };
 
         self.devices
-            .iter()
+            .iter_mut()
             .map(|device| {
                 let mut info = GpuInfo {
                     name: device.name.clone(),
@@ -130,9 +138,12 @@ impl GpuMonitor {
                     core_clock_mhz: None,
                 };
 
-                match &device.source {
+                match &mut device.source {
                     Source::Sysfs { device, hwmon } => {
                         read_sysfs_stats(device, hwmon.as_deref(), &mut info)
+                    }
+                    Source::Agx { device, previous } => {
+                        read_agx_stats(device, previous, Instant::now(), &mut info)
                     }
                     Source::NvidiaSmi { index } => {
                         if let Some(row) = nvidia_rows.get(*index) {
@@ -186,6 +197,18 @@ fn discover_sysfs_devices() -> Vec<GpuDevice> {
 
 /// Builds a device entry for a DRM card, if it reports anything we can show
 fn describe_sysfs_device(device: &Path) -> Option<GpuDevice> {
+    if device.join("agx_stats").exists() {
+        let model = fs::read_to_string("/proc/device-tree/model").unwrap_or_default();
+        return Some(GpuDevice {
+            name: apple_chip(&model).unwrap_or("Apple GPU").to_owned(),
+            vendor: "Apple".to_string(),
+            source: Source::Agx {
+                device: device.to_path_buf(),
+                previous: None,
+            },
+        });
+    }
+
     // Drivers publishing neither utilization nor video memory (Intel's i915 and
     // xe, nouveau, and NVIDIA's proprietary DRM node) have nothing to offer
     // here, so they are skipped rather than shown as an empty panel
@@ -212,6 +235,48 @@ fn describe_sysfs_device(device: &Path) -> Option<GpuDevice> {
             hwmon: find_hwmon(device),
         },
     })
+}
+
+/// The chip in a device tree model such as "Apple MacBook Pro (14-inch, M3 Max, 2023)"
+fn apple_chip(model: &str) -> Option<&str> {
+    model.split(['(', ',', ')']).map(str::trim).find(|part| {
+        part.strip_prefix('M')
+            .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
+    })
+}
+
+/// Fills in the readings of an Apple GPU: how much of the time since the previous
+/// reading it was busy, and the memory its clients and the driver hold.
+fn read_agx_stats(
+    device: &Path,
+    previous: &mut Option<(u64, Instant)>,
+    now: Instant,
+    info: &mut GpuInfo,
+) {
+    let stats = fs::read_to_string(device.join("agx_stats")).unwrap_or_default();
+    let busy = named_number(&stats, "busy_ns");
+    let measured = busy.zip(*previous).and_then(|(busy, (before, at))| {
+        let elapsed = now.duration_since(at).as_nanos();
+        let busy = busy.checked_sub(before)?;
+        (elapsed > 0).then(|| (busy as f64 / elapsed as f64 * 100.0).min(100.0) as f32)
+    });
+    *previous = busy.map(|busy| (busy, now));
+    info.utilization =
+        measured.or_else(|| named_number(&stats, "util_device_percent").map(|value| value as f32));
+    info.core_clock_mhz = named_number(&stats, "achieved_frequency_hz")
+        .filter(|&hertz| hertz > 0)
+        .map(|hertz| (hertz / 1_000_000) as u32);
+
+    let memory = fs::read_to_string(device.join("gpu_memory")).unwrap_or_default();
+    info.memory_used = named_number(&memory, "user_resident")
+        .map(|user| user + named_number(&memory, "kernel_resident").unwrap_or(0));
+}
+
+/// The number after a name in a file of "name number" lines
+fn named_number(text: &str, name: &str) -> Option<u64> {
+    text.lines()
+        .find_map(|line| line.strip_prefix(name)?.strip_prefix(' '))
+        .and_then(|value| value.trim().parse().ok())
 }
 
 /// Locates the hwmon directory a card publishes its sensors under
@@ -423,7 +488,7 @@ mod tests {
     /// Discovery must succeed on every platform, with or without a GPU
     #[test]
     fn test_gpu_monitor_creation() {
-        let monitor = GpuMonitor::new();
+        let mut monitor = GpuMonitor::new();
         assert_eq!(monitor.devices.len(), monitor.collect().len());
     }
 
@@ -441,6 +506,69 @@ mod tests {
                 assert!(used <= total);
             }
         }
+    }
+
+    #[test]
+    fn an_apple_gpu_reports_the_busy_share_of_the_time_between_readings() {
+        assert_eq!(
+            apple_chip("Apple MacBook Pro (14-inch, M3 Max, 14 CPU cores, Nov 2023)\0"),
+            Some("M3 Max")
+        );
+        assert_eq!(apple_chip("Raspberry Pi 5 Model B"), None);
+
+        let dir = tempfile::tempdir().unwrap();
+        let write = |busy: u64| {
+            let stats = format!(
+                "util_device_percent 7\nachieved_frequency_hz 1380000000\nbusy_ns {busy}\npower_mw unsupported\n"
+            );
+            fs::write(dir.path().join("agx_stats"), stats).unwrap();
+        };
+        fs::write(
+            dir.path().join("gpu_memory"),
+            "user_committed 9\nuser_resident 200\nkernel_resident 50\nlimit 0\n",
+        )
+        .unwrap();
+        let mut device = GpuDevice {
+            name: String::new(),
+            vendor: String::new(),
+            source: Source::Agx {
+                device: dir.path().to_path_buf(),
+                previous: None,
+            },
+        };
+        let start = Instant::now();
+        let mut read = |after: u64| {
+            let mut info = GpuInfo {
+                name: String::new(),
+                vendor: String::new(),
+                utilization: None,
+                memory_total: None,
+                memory_used: None,
+                temperature: None,
+                power_watts: None,
+                core_clock_mhz: None,
+            };
+            let Source::Agx { device, previous } = &mut device.source else {
+                unreachable!()
+            };
+            let now = start + std::time::Duration::from_secs(after);
+            read_agx_stats(device, previous, now, &mut info);
+            info
+        };
+        write(1_000_000_000);
+        let first = read(0);
+        assert_eq!(
+            first.utilization,
+            Some(7.0),
+            "the driver's own figure at first"
+        );
+        assert_eq!(first.memory_used, Some(250));
+        assert_eq!(first.core_clock_mhz, Some(1380));
+        write(1_500_000_000);
+        assert_eq!(read(2).utilization, Some(25.0));
+        // The counter starts again with the driver.
+        write(0);
+        assert_eq!(read(4).utilization, Some(7.0));
     }
 
     /// The marketing name in brackets is preferred over the code name
