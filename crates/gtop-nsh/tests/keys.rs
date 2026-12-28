@@ -130,6 +130,8 @@ fn launch(support: &Path, scan_root: &Path) -> Run {
 fn launch_with_history() -> (Run, tempfile::TempDir) {
     let home = tempfile::tempdir().unwrap();
     let support = home.path().join("gtop-nsh");
+    // The minute must not turn during a test: a new one adds a moment.
+    format::skip_to_next_minute();
     seed(&support);
     (launch(&support, home.path()), home)
 }
@@ -555,7 +557,7 @@ fn v_walks_the_metrics() {
 
 fn plain_history() -> (Run, tempfile::TempDir) {
     let (mut run, home) = launch_with_history();
-    run.until_row("cargo");
+    run.until("the first sample", |run| run.probe("ticks=") != "0");
     run.key("1");
     run.until("the span", |run| run.heading().is_some());
     (run, home)
