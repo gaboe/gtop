@@ -195,7 +195,7 @@ fn kinds_snapshot_disk() -> DiskSession {
         dir("Pods", 600 << 10),
     ]);
     let mut cloud = Node::directory("CloudStorage");
-    cloud.directory_bytes = 650 << 10;
+    cloud.set_directory_bytes(650 << 10);
     cloud.in_cloud = true;
     cloud.complete = false;
     root.children.extend([

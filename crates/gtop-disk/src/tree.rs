@@ -67,7 +67,7 @@ pub struct Node {
     pub raw_name: Option<Box<std::ffi::OsStr>>,
     pub kind: NodeKind,
     /// Subtree total: direct contents plus every descendant. A file's own
-    /// size, or nothing for a second name of a file already charged.
+    /// size, or nothing for a second name or a clone of a file already charged.
     pub bytes: u64,
     /// Files at or beneath this node; `1` for a file.
     pub files: u64,
@@ -79,8 +79,9 @@ pub struct Node {
     pub inode: Option<(u64, NonZeroU64)>,
     /// The directory could not be read; its contents are unknown.
     pub read_error: bool,
-    /// Local directory blocks, independent of derived subtree totals.
-    pub directory_bytes: u64,
+    /// Of a directory, [`Self::directory_bytes`]; of a leaf, [`Self::repeated_data`].
+    /// One field, because a disk has millions of nodes and none needs both.
+    own: u64,
     /// Unknown entries in this subtree. A completed walk can have errors.
     pub unreadable: u64,
     pub entry_errors: u64,
@@ -88,9 +89,8 @@ pub struct Node {
     pub skipped_volume: bool,
     /// False after cancellation, truncation, or an unreadable descendant.
     pub complete: bool,
-    /// A second observed name of an inode charged elsewhere.
+    /// A second observed name or a clone of a file charged elsewhere.
     pub shared: bool,
-    pub hardlinked: bool,
     /// Newest write time at or beneath this node, in Unix seconds; `0` when
     /// unknown. Derived for directories by [`aggregate`].
     pub modified: i64,
@@ -119,14 +119,13 @@ impl Node {
             dirs: 1,
             inode: None,
             read_error: false,
-            directory_bytes: 0,
+            own: 0,
             unreadable: 0,
             entry_errors: 0,
             in_cloud: false,
             skipped_volume: false,
             complete: true,
             shared: false,
-            hardlinked: false,
             modified: 0,
             category: Category::Other,
             reclaim: None,
@@ -145,14 +144,13 @@ impl Node {
             dirs: 0,
             inode: None,
             read_error: false,
-            directory_bytes: 0,
+            own: 0,
             unreadable: 0,
             entry_errors: 0,
             in_cloud: false,
             skipped_volume: false,
             complete: true,
             shared: false,
-            hardlinked: false,
             modified: 0,
             category: Category::Other,
             reclaim: None,
@@ -164,6 +162,31 @@ impl Node {
         self.kind.is_dir()
     }
 
+    /// Local directory blocks, independent of derived subtree totals.
+    pub const fn directory_bytes(&self) -> u64 {
+        if self.is_dir() { self.own } else { 0 }
+    }
+
+    pub const fn set_directory_bytes(&mut self, bytes: u64) {
+        debug_assert!(self.is_dir());
+        self.own = bytes;
+    }
+
+    /// The number of a leaf's data on its volume, when the data can have another
+    /// name or a clone. Leaves with one number are charged once.
+    pub const fn repeated_data(&self) -> Option<NonZeroU64> {
+        if self.is_dir() {
+            None
+        } else {
+            NonZeroU64::new(self.own)
+        }
+    }
+
+    pub(crate) fn set_repeated_data(&mut self, data: Option<NonZeroU64>) {
+        debug_assert!(!self.is_dir());
+        self.own = data.map_or(0, NonZeroU64::get);
+    }
+
     /// Bytes of the leaf entries directly in this directory, or this file's
     /// own size.
     pub fn own_bytes(&self) -> u64 {
@@ -173,7 +196,7 @@ impl Node {
         self.children
             .iter()
             .filter(|child| !child.is_dir())
-            .fold(self.directory_bytes, |sum, child| {
+            .fold(self.directory_bytes(), |sum, child| {
                 child.bytes.saturating_add(sum)
             })
     }
@@ -303,8 +326,8 @@ pub fn aggregate(node: &mut Node, metric: Metric) {
     aggregate_at(node, metric, 0, None);
 }
 
-/// [`aggregate`], charging a hardlinked file once: a leaf whose identity
-/// `seen` already holds weighs nothing. Which of a file's names is charged
+/// [`aggregate`], charging a file with several names or clones once: a leaf whose
+/// data `seen` already holds weighs nothing. Which of a file's names is charged
 /// is whichever a worker reaches first, so two scans of an unchanged tree
 /// can split it differently between folders; the totals are the same.
 pub(crate) fn aggregate_deduped(node: &mut Node, metric: Metric, seen: &Seen) {
@@ -383,13 +406,13 @@ pub(crate) const PARALLEL_LEVELS: usize = 4;
 
 fn aggregate_at(node: &mut Node, metric: Metric, depth: usize, seen: Option<&Seen>) {
     if !node.is_dir() {
-        // Every name of a file has the file's size, so one that weighs
+        // Every name and clone of a file has the file's size, so one that weighs
         // nothing need not be remembered to be charged once.
         if node.bytes > 0
-            && node.hardlinked
             && let Some(seen) = seen
-            && let Some(key) = node.identity()
-            && !seen.insert(key)
+            && let Some(data) = node.repeated_data()
+            && let Some((device, _)) = node.inode
+            && !seen.insert((device, data.get()))
         {
             node.bytes = 0;
             node.shared = true;
@@ -397,7 +420,7 @@ fn aggregate_at(node: &mut Node, metric: Metric, depth: usize, seen: Option<&See
         return;
     }
 
-    let mut bytes = node.directory_bytes;
+    let mut bytes = node.directory_bytes();
     let mut files = 0;
     let mut dirs: u32 = 1;
     let mut modified = node.modified;
@@ -503,7 +526,7 @@ mod tests {
         ] {
             let mut file = leaf(name, bytes);
             file.inode = Some((key.0, NonZeroU64::new(key.1).unwrap()));
-            file.hardlinked = true;
+            file.set_repeated_data(NonZeroU64::new(key.1));
             root.children.push(file);
         }
         aggregate_deduped(&mut root, Metric::Bytes, &Seen::new());

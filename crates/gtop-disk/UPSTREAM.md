@@ -77,13 +77,15 @@ Windows administrator checks and privilege restart functions are removed.
 
 The walker pins the root descriptor. Each directory job reopens its ancestor
 chain with descriptor-relative no-follow opens. It compares the listed device
-and inode before and after each open. Jobs retain no directory descriptors
+and inode after each open, and before the last one. Jobs retain no directory descriptors
 while queued. Enumeration uses one descriptor per active worker; reopening
 uses at most two, in addition to the scan's root descriptor.
 
-Directory and leaf nodes retain observed device and inode. Hardlink accounting
-uses a separate flag, so identity retention does not require a deduplication
-entry for every ordinary file. Directory allocations remain separate from
+Directory and leaf nodes retain observed device and inode. A leaf with several
+names, or one that APFS says can share blocks, also keeps the number of its data
+(the clone number, else the inode). Leaves with one number are charged once, so
+an ordinary file needs no deduplication entry. A clone that changed has its own
+number and is charged in full, although part of its blocks can still be shared. Directory allocations remain separate from
 derived subtree bytes. Aggregation includes those allocations and unreadable
 counts. Reaggregation does not count an error or directory allocation twice.
 

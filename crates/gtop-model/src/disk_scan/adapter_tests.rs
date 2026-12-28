@@ -25,11 +25,11 @@ fn row(path: &str, allocated: u64, inode: u64) -> Row {
 #[test]
 fn projection_preserves_cloud_volume_errors_directory_bytes_and_coverage() {
     let mut root = directory("home", 1);
-    root.directory_bytes = 4096;
+    root.set_directory_bytes(4096);
     let mut cloud = directory("node_modules", 2);
     cloud.in_cloud = true;
     cloud.complete = false;
-    cloud.directory_bytes = 8192;
+    cloud.set_directory_bytes(8192);
     let mut mounted = directory("mount", 3);
     mounted.skipped_volume = true;
     mounted.complete = false;

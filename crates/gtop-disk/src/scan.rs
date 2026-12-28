@@ -9,7 +9,7 @@
 //!   its subdirectory tasks have finished,
 //! * children are handed to the parent as finished `Node`s and sizes are
 //!   aggregated bottom-up in one pass over the finished tree, which is also
-//!   where hardlinks are de-duplicated.
+//!   where hardlinks and clones are de-duplicated.
 //!
 //! What is added on top of dust's approach: live progress counters the UI can
 //! poll without locking, and cooperative cancellation so a re-scan can abandon
@@ -62,7 +62,7 @@ pub struct ScanOptions {
     /// Stop descending past this depth. Totals below that depth are then
     /// unknown, which makes an overview scan of a huge tree cheap.
     pub max_depth: Option<usize>,
-    /// Count a hardlinked file once instead of once per link.
+    /// Count a file with several names, or with clones, once instead of once each.
     pub dedup_hardlinks: bool,
     /// Whether children are ranked by bytes or by file count.
     pub metric: Metric,
@@ -465,12 +465,12 @@ impl WalkContext {
         let directory = directory.expect("directory kind");
         node.dirs = 1;
         node.files = 0;
-        node.directory_bytes = if self.options.apparent_size {
+        node.set_directory_bytes(if self.options.apparent_size {
             0
         } else {
             facts.size
-        };
-        node.bytes = node.directory_bytes;
+        });
+        node.bytes = node.directory_bytes();
         let excluded = self
             .never_scanned
             .get()
@@ -482,7 +482,7 @@ impl WalkContext {
                     .get()
                     .is_some_and(|foreign| foreign.contains(&path)));
         if excluded || node.skipped_volume {
-            node.directory_bytes = 0;
+            node.set_directory_bytes(0);
             node.bytes = 0;
             node.complete = false;
             return Ok(Classified::Entry(node));
@@ -558,9 +558,9 @@ struct Facts {
     size: u64,
     identity: Option<(u64, u64)>,
     modified: i64,
-    shared: bool,
-    /// The file may have another name the walk could meet: its identity is
-    /// worth keeping for hardlink de-duplication.
+    /// The number of the data, when the walk could meet it under another name
+    /// or as a clone; see [`Node::repeated_data`].
+    repeated_data: Option<NonZeroU64>,
     evicted: bool,
 }
 
@@ -571,9 +571,9 @@ impl Facts {
             size: measure(meta, apparent_size),
             identity: file_identity(meta),
             modified: modified_seconds(meta),
-            shared: {
+            repeated_data: {
                 use std::os::unix::fs::MetadataExt;
-                meta.nlink() > 1
+                NonZeroU64::new(meta.ino()).filter(|_| meta.nlink() > 1)
             },
             evicted: is_dataless(meta),
         }
@@ -660,7 +660,7 @@ impl Listed for crate::macos::Entry {
             },
             identity: Some(self.identity()),
             modified: self.modified(),
-            shared: self.shared(),
+            repeated_data: self.repeated_data(),
             evicted: self.evicted(),
         })
     }
@@ -811,12 +811,12 @@ fn scan_on_pool(
     }
     let mut root_node = Node::directory(file_name(root));
     root_node.inode = file_identity(&root_meta).and_then(|(d, i)| Some((d, NonZeroU64::new(i)?)));
-    root_node.directory_bytes = if context.options.apparent_size {
+    root_node.set_directory_bytes(if context.options.apparent_size {
         0
     } else {
         measure(&root_meta, false)
-    };
-    root_node.bytes = root_node.directory_bytes;
+    });
+    root_node.bytes = root_node.directory_bytes();
     root_node.modified = modified_seconds(&root_meta);
     root_node.in_cloud = is_dataless(&root_meta);
     if root_node.in_cloud {
@@ -1041,7 +1041,7 @@ fn walk_listing(
 ) -> Vec<Arc<PendingDir>> {
     let mut subdirs = Vec::new();
     let mut tally = Tally {
-        bytes: lock(&dir.partial).node.directory_bytes,
+        bytes: lock(&dir.partial).node.directory_bytes(),
         ..Tally::default()
     };
     match listing {
@@ -1123,30 +1123,39 @@ fn open_pending(dir: &Arc<PendingDir>, context: &WalkContext) -> io::Result<Owne
         .get()
         .ok_or_else(|| io::Error::other("No scan root descriptor"))?;
     let mut fd = rustix::io::dup(root)?;
-    for part in chain.into_iter().rev() {
+    let last = chain.len().saturating_sub(1);
+    for (depth, part) in chain.into_iter().rev().enumerate() {
         if context.cancelled() {
             return Err(io::Error::other("Scan stopped"));
         }
         let partial = lock(&part.partial);
         let name = partial.node.filesystem_name();
-        let stat = rustix::fs::statat(&fd, name, AtFlags::SYMLINK_NOFOLLOW)?;
-        #[cfg(target_os = "macos")]
-        if stat.st_flags & 0x40000000 != 0 {
-            return Err(io::Error::other("Directory moved to cloud"));
-        }
         let expected = partial.node.identity();
-        let identity = (stat.st_dev as u64, stat.st_ino);
-        if expected != Some(identity) {
-            return Err(io::Error::other("Directory changed during scan"));
+        // The walk went through the ancestors already, so the check of the open
+        // directory is enough for them.
+        if depth == last {
+            check_directory(
+                &rustix::fs::statat(&fd, name, AtFlags::SYMLINK_NOFOLLOW)?,
+                expected,
+            )?;
         }
         let next = rustix::fs::openat(&fd, name, directory_flags(), Mode::empty())?;
-        let opened = rustix::fs::fstat(&next)?;
-        if (opened.st_dev as u64, opened.st_ino) != identity {
-            return Err(io::Error::other("Directory changed while opening"));
-        }
+        check_directory(&rustix::fs::fstat(&next)?, expected)?;
         fd = next;
     }
     Ok(fd)
+}
+
+/// Refuses a directory that is not the listed one or whose contents left the disk.
+fn check_directory(stat: &rustix::fs::Stat, expected: Option<(u64, u64)>) -> io::Result<()> {
+    #[cfg(target_os = "macos")]
+    if stat.st_flags & 0x4000_0000 != 0 {
+        return Err(io::Error::other("Directory moved to cloud"));
+    }
+    if expected != Some((stat.st_dev as u64, stat.st_ino)) {
+        return Err(io::Error::other("Directory changed during scan"));
+    }
+    Ok(())
 }
 
 fn retained_charge(node: &Node, path_bytes: usize) -> usize {
@@ -1222,7 +1231,7 @@ fn publish_completed(
     }
 }
 
-/// Charge a hardlinked file once, derive every aggregate from the result,
+/// Charge a file with several names or clones once, derive every aggregate from the result,
 /// then classify. On the walk's pool: the UI's own work on the global pool
 /// must not queue behind a scan finishing.
 fn finish_tree(mut node: Node, options: &ScanOptions, pool: &rayon::ThreadPool) -> Node {
@@ -1244,7 +1253,9 @@ fn leaf_node(name: Box<str>, kind: NodeKind, facts: &Facts) -> Node {
         .identity
         .and_then(|(device, file)| Some((device, NonZeroU64::new(file)?)));
     node.modified = facts.modified;
-    node.hardlinked = facts.shared;
+    if kind != NodeKind::Directory {
+        node.set_repeated_data(facts.repeated_data);
+    }
     node
 }
 
@@ -1516,6 +1527,51 @@ mod tests {
             },
         );
         assert_eq!(counted.bytes, 8192);
+    }
+
+    /// `fs::copy` makes a clone on APFS: a second file on the blocks of the first.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn clones_are_charged_once_until_one_is_changed() {
+        use std::os::unix::fs::FileExt as _;
+        let temp = TempDir::new().expect("tempdir");
+        let root = temp.path();
+        let size = 1 << 20;
+        let original = write(root, "original.bin", size);
+        fs::create_dir(root.join("sub")).expect("mkdir");
+        let clone = root.join("clone.bin");
+        fs::copy(&original, &clone).expect("clone");
+        fs::copy(&clone, root.join("sub/second.bin")).expect("clone of the clone");
+        fs::hard_link(&clone, root.join("sub/link.bin")).expect("hard link");
+        write(root, "separate.bin", size);
+
+        let one = size as u64;
+        let tree = scan_dir(root, &options());
+        assert_eq!(
+            tree.bytes,
+            2 * one,
+            "one for the clones, one for the separate file"
+        );
+        assert_eq!(tree.files, 5, "every name still exists");
+
+        // The original changes and leaves the clones, which still share theirs.
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&original)
+            .and_then(|file| file.write_all_at(b"changed", 0))
+            .expect("change");
+        let link = fs::hard_link(&original, root.join("original-link.bin"));
+        link.expect("hard link");
+        assert_eq!(scan_dir(root, &options()).bytes, 3 * one);
+
+        let counted = scan_dir(
+            root,
+            &ScanOptions {
+                dedup_hardlinks: false,
+                ..options()
+            },
+        );
+        assert_eq!(counted.bytes, 6 * one);
     }
 
     #[test]
@@ -2097,7 +2153,7 @@ mod parity_tests {
                 size: 512,
                 identity: Some((7, 42)),
                 modified: 1,
-                shared: false,
+                repeated_data: None,
                 evicted: true,
             })
         }
@@ -2173,9 +2229,9 @@ mod parity_tests {
     #[test]
     fn directory_allocations_and_unreadable_counts_survive_reaggregation() {
         let mut root = Node::directory("root");
-        root.directory_bytes = 512;
+        root.set_directory_bytes(512);
         let mut child = Node::directory("child");
-        child.directory_bytes = 1024;
+        child.set_directory_bytes(1024);
         child.entry_errors = 2;
         child.complete = false;
         root.children.push(child);

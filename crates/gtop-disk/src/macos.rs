@@ -15,6 +15,7 @@
 use std::cell::RefCell;
 use std::ffi::{OsStr, c_int, c_void};
 use std::io;
+use std::num::NonZeroU64;
 use std::os::fd::{AsRawFd as _, OwnedFd};
 use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
@@ -42,6 +43,16 @@ const ATTR_FILE_LINKCOUNT: u32 = 0x0000_0001;
 const ATTR_FILE_ALLOCSIZE: u32 = 0x0000_0004;
 /// The data fork alone, which is what `st_size` is.
 const ATTR_FILE_DATALENGTH: u32 = 0x0000_0200;
+/// Files with one clone number are whole copies on the same blocks. A copy that
+/// changes gets a number of its own, and so does the original.
+const ATTR_CMNEXT_CLONEID: u32 = 0x0000_0100;
+/// Flags, of which the scan reads [`EF_MAY_SHARE_BLOCKS`]. The number of clones
+/// (`ATTR_CMNEXT_CLONE_REFCNT`) says it exactly, and costs a tenth of a listing.
+const ATTR_CMNEXT_EXT_FLAGS: u32 = 0x0000_0200;
+/// The file was cloned or is a clone; it stays set when the clones are gone.
+const EF_MAY_SHARE_BLOCKS: u64 = 0x0000_0001;
+/// Reads `forkattr` as the `ATTR_CMNEXT` set.
+const FSOPT_ATTR_CMN_EXTENDED: u64 = 0x0000_0020;
 const VREG: u32 = 1;
 const VDIR: u32 = 2;
 const VLNK: u32 = 5;
@@ -57,6 +68,7 @@ const COMMON_ATTRIBUTES: u32 = ATTR_CMN_RETURNED_ATTRS
     | ATTR_CMN_FILEID
     | ATTR_CMN_ERROR;
 const FILE_ATTRIBUTES: u32 = ATTR_FILE_LINKCOUNT | ATTR_FILE_ALLOCSIZE | ATTR_FILE_DATALENGTH;
+const CLONE_ATTRIBUTES: u32 = ATTR_CMNEXT_CLONEID | ATTR_CMNEXT_EXT_FLAGS;
 /// What [`Cursor::entry`] reads after the name; a file system may leave
 /// any of them out.
 const MEASURED: u32 =
@@ -112,7 +124,8 @@ pub struct Entry {
     modified: i64,
     device: u64,
     inode: u64,
-    links: u32,
+    /// See [`Self::repeated_data`].
+    repeated_data: Option<NonZeroU64>,
     flags: u32,
     error: Option<i32>,
 }
@@ -169,9 +182,11 @@ impl Entry {
         self.device
     }
 
-    /// Whether the file has more than one name.
-    pub const fn shared(&self) -> bool {
-        self.links > 1
+    /// The number of the file's data on its volume, when the data can have another
+    /// name or a clone: the clone number, or the inode where the file system
+    /// has none. APFS takes both from one counter, so they never name two files.
+    pub const fn repeated_data(&self) -> Option<NonZeroU64> {
+        self.repeated_data
     }
 
     /// The OS error that left this named entry unavailable.
@@ -211,7 +226,7 @@ impl Entry {
             modified: stat.st_mtime,
             device: i64::from(stat.st_dev).cast_unsigned(),
             inode: stat.st_ino,
-            links: u32::from(stat.st_nlink),
+            repeated_data: NonZeroU64::new(stat.st_ino).filter(|_| stat.st_nlink > 1),
             flags: stat.st_flags,
             error: None,
         }
@@ -314,7 +329,7 @@ impl ReadDir {
             volattr: 0,
             dirattr: 0,
             fileattr: FILE_ATTRIBUTES,
-            forkattr: 0,
+            forkattr: CLONE_ATTRIBUTES,
         };
         loop {
             // SAFETY: the descriptor is an open directory owned by `self`;
@@ -327,7 +342,7 @@ impl ReadDir {
                     &raw mut request,
                     buffer.as_mut_ptr().cast(),
                     BUFFER_BYTES,
-                    0,
+                    FSOPT_ATTR_CMN_EXTENDED,
                 )
             };
             if let Ok(count) = u32::try_from(count) {
@@ -366,7 +381,7 @@ impl ReadDir {
         let common = cursor.u32()?;
         cursor.at += 8;
         let file = cursor.u32()?;
-        cursor.at += 4;
+        let extended = cursor.u32()?;
         let error = if common & ATTR_CMN_ERROR == 0 {
             0
         } else {
@@ -381,7 +396,7 @@ impl ReadDir {
         }
         let attributes_at = cursor.at;
         let entry = if common & MEASURED == MEASURED {
-            cursor.entry(file, name)?
+            cursor.entry(file, extended, name)?
         } else {
             None
         };
@@ -499,7 +514,7 @@ impl<'a> Cursor<'a> {
             modified,
             device,
             inode,
-            links: 0,
+            repeated_data: None,
             flags,
             error: Some(error),
         })
@@ -507,7 +522,7 @@ impl<'a> Cursor<'a> {
 
     /// The attributes after the name, every one of them asked for; `None`
     /// for a file whose sizes the file system left out.
-    fn entry(&mut self, file: u32, name: &[u8]) -> io::Result<Option<Entry>> {
+    fn entry(&mut self, file: u32, extended: u32, name: &[u8]) -> io::Result<Option<Entry>> {
         let device = self.u32()?.cast_signed();
         let kind = match self.u32()? {
             VDIR => Kind::Directory,
@@ -531,6 +546,11 @@ impl<'a> Cursor<'a> {
         } else {
             return Ok(None);
         };
+        let (data, extended_flags) = if extended & CLONE_ATTRIBUTES == CLONE_ATTRIBUTES {
+            (self.u64()?, self.u64()?)
+        } else {
+            (inode, 0)
+        };
         let (name, exact) = Entry::named(name);
         Ok(Some(Entry {
             name,
@@ -541,7 +561,8 @@ impl<'a> Cursor<'a> {
             modified,
             device: i64::from(device).cast_unsigned(),
             inode,
-            links,
+            repeated_data: NonZeroU64::new(data)
+                .filter(|_| links > 1 || extended_flags & EF_MAY_SHARE_BLOCKS != 0),
             flags,
             error: None,
         }))
@@ -672,7 +693,7 @@ pub(crate) mod tests {
             entry.allocated,
             entry.modified,
             entry.identity(),
-            entry.shared(),
+            entry.repeated_data().is_some(),
             entry.evicted(),
         )
     }

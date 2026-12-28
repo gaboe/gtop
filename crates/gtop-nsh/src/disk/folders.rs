@@ -138,7 +138,7 @@ pub(super) fn folder_content(
             key.totals.1
         )))
         .child(small(
-            "Attributed blocks · hard links counted once · one volume",
+            "Attributed blocks · hard links and clones counted once · one volume",
             &t,
         ))
         .child(
