@@ -4,13 +4,6 @@ use std::{collections::HashMap, sync::OnceLock};
 const HISTORY_MINUTES: u64 = 24 * 60;
 const HISTORY_COLUMNS: usize = 144;
 
-/// The system that `/System` and `/usr/libexec` belong to.
-const SYSTEM: &str = if cfg!(target_os = "linux") {
-    "Linux"
-} else {
-    "macOS"
-};
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProcessIdentity {
     pub what: String,
@@ -288,9 +281,9 @@ pub fn identity(name: &str, command: &str) -> ProcessIdentity {
     }
     if command.starts_with("/System/") || command.starts_with("/usr/libexec/") {
         return ProcessIdentity {
-            what: format!("{SYSTEM} system process"),
-            kind: SYSTEM.into(),
-            about: format!("Ships with {SYSTEM}."),
+            what: format!("{} system process", crate::SYSTEM),
+            kind: crate::SYSTEM.into(),
+            about: format!("Ships with {}.", crate::SYSTEM),
             source: "from its path",
         };
     }
@@ -491,7 +484,7 @@ mod tests {
             "/usr/libexec/xpcproxy",
         ] {
             let identity = identity("other", command);
-            assert_eq!(identity.what, format!("{} system process", super::SYSTEM));
+            assert_eq!(identity.what, format!("{} system process", crate::SYSTEM));
             assert_eq!(identity.source, "from its path");
         }
     }

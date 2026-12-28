@@ -22,3 +22,10 @@ pub mod rack_model;
 pub mod refresh;
 #[cfg(any(test, feature = "test-data"))]
 pub mod test_data;
+
+/// The system this build runs on.
+pub const SYSTEM: &str = if cfg!(target_os = "linux") {
+    "Linux"
+} else {
+    "macOS"
+};

@@ -1152,7 +1152,7 @@ fn check_directory(stat: &rustix::fs::Stat, expected: Option<(u64, u64)>) -> io:
     if stat.st_flags & 0x4000_0000 != 0 {
         return Err(io::Error::other("Directory moved to cloud"));
     }
-    if expected != Some((stat.st_dev as u64, stat.st_ino)) {
+    if expected != Some((stat.st_dev as _, stat.st_ino)) {
         return Err(io::Error::other("Directory changed during scan"));
     }
     Ok(())

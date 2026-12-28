@@ -758,12 +758,18 @@ pub fn guarded_path(path: &Path, home: &Path) -> io::Result<PathBuf> {
     }
     let home = home.canonicalize()?;
     let canonical = home_spelling(&path.canonicalize()?, &home);
+    let trash = trash_dir(&home);
+    if canonical != home && trash.starts_with(&canonical) {
+        return Err(io::Error::other(
+            "This folder holds your Trash, so it cannot move there.",
+        ));
+    }
     if ["/System", "/usr", "/bin", "/sbin"]
         .iter()
         .any(|p| canonical.starts_with(p))
         || canonical == home
         || !canonical.starts_with(&home)
-        || canonical.starts_with(trash_dir(&home))
+        || canonical.starts_with(&trash)
         || fs::symlink_metadata(path)?.file_type().is_symlink()
     {
         return Err(io::Error::other(

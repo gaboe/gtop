@@ -4,15 +4,18 @@
 
 use super::*;
 
-/// `Trash` in the user's data folder.
+/// `Trash` in the user's data folder. The path has no symbolic links, so it
+/// compares with the canonical path of an item.
 pub(super) fn trash_dir(home: &Path) -> PathBuf {
-    let own_home = std::env::var_os("HOME").is_some_and(|own| Path::new(&own) == home);
+    let own_home = std::env::var_os("HOME")
+        .and_then(|own| Path::new(&own).canonicalize().ok())
+        .is_some_and(|own| own == home);
     let data = if own_home {
         crate::history::data_dir()
     } else {
         home.join(".local/share")
     };
-    data.join("Trash")
+    data.canonicalize().unwrap_or(data).join("Trash")
 }
 
 fn open_dir(parent: &OwnedFd, name: &std::ffi::CStr) -> io::Result<OwnedFd> {
@@ -233,12 +236,24 @@ mod tests {
     }
 
     #[test]
-    fn an_item_in_the_trash_is_refused() {
+    fn the_trash_its_items_and_its_parents_are_refused() {
         let dir = tempfile::tempdir().unwrap();
         let home = dir.path().canonicalize().unwrap();
-        let files = home.join(".local/share/Trash/files");
-        fs::create_dir_all(&files).unwrap();
-        fs::write(files.join("old"), "").unwrap();
-        assert!(guarded_path(&files.join("old"), &home).is_err());
+        // The data folder of some users is a link into another folder.
+        fs::create_dir_all(home.join("dotfiles/share/Trash/files")).unwrap();
+        fs::create_dir(home.join(".local")).unwrap();
+        std::os::unix::fs::symlink(home.join("dotfiles/share"), home.join(".local/share")).unwrap();
+        fs::write(home.join("dotfiles/share/Trash/files/old"), "").unwrap();
+        for path in [
+            "dotfiles/share/Trash/files/old",
+            ".local/share/Trash/files/old",
+            "dotfiles/share/Trash",
+            "dotfiles/share",
+            "dotfiles",
+        ] {
+            assert!(guarded_path(&home.join(path), &home).is_err(), "{path}");
+        }
+        fs::write(home.join("dotfiles/free"), "").unwrap();
+        assert!(guarded_path(&home.join("dotfiles/free"), &home).is_ok());
     }
 }

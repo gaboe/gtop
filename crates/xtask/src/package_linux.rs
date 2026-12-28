@@ -43,7 +43,7 @@ pub fn run(root: &Path) -> Result<ExitCode> {
     let shell = Shell::new()?;
     cmd!(
         shell,
-        "tar --owner=0 --group=0 -C {output} -czf {archive} {name}"
+        "tar --owner=0 --group=0 -C {folder} -czf {archive} bin share"
     )
     .quiet()
     .run()
