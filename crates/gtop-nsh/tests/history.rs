@@ -741,6 +741,7 @@ fn a_press_on_a_history_row_closes_the_moment_panel_and_it_stays_closed() {
 /// Runs `script` on the store of `dir` from another connection (the app keeps its own).
 fn alter_store(dir: &Path, script: &str) {
     let status = std::process::Command::new("sqlite3")
+        .args(["-cmd", ".timeout 5000"])
         .arg(dir.join("history.sqlite"))
         .arg(script)
         .status()
