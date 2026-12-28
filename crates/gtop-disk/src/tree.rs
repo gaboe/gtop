@@ -406,8 +406,8 @@ pub(crate) const PARALLEL_LEVELS: usize = 4;
 
 fn aggregate_at(node: &mut Node, metric: Metric, depth: usize, seen: Option<&Seen>) {
     if !node.is_dir() {
-        // Every name and clone of a file has the file's size, so one that weighs
-        // nothing need not be remembered to be charged once.
+        // The names and clones of a file weigh the same, but for a resource fork
+        // of a clone, so one that weighs nothing need not be remembered.
         if node.bytes > 0
             && let Some(seen) = seen
             && let Some(data) = node.repeated_data()
