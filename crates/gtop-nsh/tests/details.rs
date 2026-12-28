@@ -384,6 +384,84 @@ fn a_renamed_process_shows_its_new_name_in_the_title() {
     );
 }
 
+/// A name the title of the panel has no room for.
+const LONG_NAME: &str = "worker-with-a-name-so-long-that-no-details-panel-can-hold-it-whole";
+/// The worker's name and the place of the mouse in [`PanelUnderMouse`].
+static TITLE_AND_MOUSE: Mutex<(&str, Point<Points>)> = Mutex::new((
+    "",
+    Point {
+        x: px(0.0),
+        y: px(0.0),
+    },
+));
+
+/// The panel of a worker with a given name, and the mouse over it as a view that
+/// takes no pointer itself. `Headless::hover` on a text reaches it even where the
+/// text takes no pointer; on this view it reaches what a real mouse there does.
+#[component]
+fn PanelUnderMouse() -> impl IntoElement {
+    let (name, at) = *TITLE_AND_MOUSE.lock().unwrap();
+    let config = CONFIG.lock().unwrap().clone().expect("a config to mount");
+    let (model, _wake, _settings) = AppModel::new(&config);
+    let mut snapshot = snapshot();
+    let processes = Arc::make_mut(&mut snapshot.processes);
+    let worker = processes.iter_mut().find(|process| process.pid == WORKER);
+    worker.expect("the worker").name = name.into();
+    model.snapshot.set(Some(Arc::new(snapshot)));
+    model.selected.set(Some(key()));
+    let panel = Details::new(&model, ProcessControl::for_source(config.source));
+    view()
+        .w(px(1480.0))
+        .h(px(900.0))
+        .flex_row()
+        .justify_end()
+        .child(panel.view())
+        .child(
+            view()
+                .test_id("mouse")
+                .absolute()
+                .left(at.x - px(1.0))
+                .top(at.y - px(1.0))
+                .w(px(2.0))
+                .h(px(2.0))
+                .pointer_events(PointerEvents::None),
+        )
+}
+
+#[test]
+fn the_title_shows_no_tooltip_whether_it_fits_or_is_cut() {
+    let home = tempfile::tempdir().unwrap();
+    for name in ["worker", LONG_NAME] {
+        let mount = |mouse: Point<Points>| {
+            *TITLE_AND_MOUSE.lock().unwrap() = (name, mouse);
+            let (mut app, _probe, guard) = start(
+                config(home.path(), Duration::from_secs(60)),
+                windowed_root::<PanelUnderMouse>(),
+                Size::new(px(1480.0), px(900.0)),
+            );
+            app.wait(Duration::from_millis(300)).unwrap();
+            (app, guard)
+        };
+        let shown = |app: &Headless| {
+            let screen = app.screen();
+            let texts = screen.texts().into_iter();
+            texts.filter(|text| text.to_lowercase() == name).count()
+        };
+        let (app, guard) = mount(Point::new(px(0.0), px(0.0)));
+        let title = app.screen().layout("id:detail-process-title");
+        let bounds = title.unwrap().expect("the title").bounds;
+        drop(app);
+        drop(guard);
+
+        let (mut app, _guard) = mount(bounds.center());
+        assert_eq!(shown(&app), 1, "the title shows {name}");
+        app.hover("id:mouse").unwrap();
+        // NSH shows a hint after half a second.
+        app.wait(Duration::from_secs(1)).unwrap();
+        assert_eq!(shown(&app), 1, "no tooltip repeats {name}");
+    }
+}
+
 /// The wells of an open panel are made once: a sample changes the values in them, not
 /// the wells with their dot meshes (four of them were drawn again on every sample).
 #[test]

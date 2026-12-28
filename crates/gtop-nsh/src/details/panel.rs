@@ -128,16 +128,17 @@ pub(super) fn header(d: &Details) -> View {
                         .truncate(),
                 )
                 .child(
+                    // NSH shows a tooltip over a cut text that hears the pointer.
                     text(move || title().to_uppercase())
                         .test_id("detail-process-title")
+                        .pointer_events(PointerEvents::None)
                         .min_w(px(0.0))
                         .whitespace_nowrap()
                         .truncate()
                         .font_family(ARCHIVO_DISPLAY)
                         .font_weight(FontWeight::EXTRA_BOLD)
                         .text_size(px(30.0))
-                        .text_color(move || rgb(tokens.get().base.silk))
-                        .tooltip(text(title)),
+                        .text_color(move || rgb(tokens.get().base.silk)),
                 ),
         )
 }
