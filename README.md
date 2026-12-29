@@ -14,7 +14,7 @@ Five palettes are built in, and you can mix your own. These are Ice, Phosphor, a
 | --- | --- | --- |
 | ![gtop in the Ice palette](docs/screenshots/ice.png) | ![gtop in the Phosphor palette](docs/screenshots/phosphor.png) | ![gtop in the Aluminium palette](docs/screenshots/aluminium.png) |
 
-The Mac in the pictures and its processes are made up. The Linux build of gtop drew them.
+The Mac in the pictures and its processes are made up.
 
 ## What it shows
 
@@ -71,26 +71,20 @@ History and settings live in `~/Library/Application Support/gtop`, and in `~/.lo
 
 ## What gtop itself costs
 
-gtop records its own CPU use every minute. These are averages from daily use on one Apple Silicon Mac, with a sample every three seconds. 100 % is one core.
+Measured on an Apple M5 Pro in December 2026, with a sample every three seconds. 100 % is one core.
 
-| Build in 2026 | Window visible | Window hidden or covered | Time with a visible window |
-| --- | --- | --- | --- |
-| GPUI, 29 November to 10 December | 2.6 % | 1.5 % | 59 h |
-| GPUI, 10 to 16 December | 1.7 % | 1.6 % | 18 h |
-| NSH, 16 to 24 December | 2.7 % | 1.4 % | 13 h |
-| NSH, since 24 December | 1.5 % | 0.7 % | 26 h |
+| | |
+| --- | --- |
+| CPU, window visible | 1.5 % |
+| CPU, window hidden or covered | 0.7 % |
+| Memory after a start | 92 MB |
+| Memory after half an hour | about 160 MB |
+| Power | 23 mW |
+| Wakeups | 8 per second |
 
-The builds ran on different days under different load, so this is not a controlled benchmark.
+The CPU figures are averages of 26 hours with a visible window and 52 hours without, in daily use. The start memory, power, and wakeups come from one five-minute run. Your numbers depend on the load of your computer.
 
-A five-minute run right after a start, on 29 December 2026 on an M5 Pro, averaged:
-
-| CPU | Memory | Power | Wakeups |
-| --- | --- | --- | --- |
-| 1.4 % of one core | 92 MB | 23 mW | 8 per second |
-
-Memory grows with use. The same build held about 160 MB after half an hour.
-
-To see hourly medians and percentiles from your own Mac, run:
+gtop records its own CPU use every minute. To see hourly medians and percentiles from your own Mac, run:
 
 ```sh
 cargo xtask perf-report "$HOME/Library/Application Support/gtop/perf.sqlite"
