@@ -73,13 +73,22 @@ History and settings live in `~/Library/Application Support/gtop`, and in `~/.lo
 
 gtop records its own CPU use every minute. These are averages from daily use on one Apple Silicon Mac, with a sample every three seconds. 100 % is one core.
 
-| Build | Window visible | Window hidden or covered | Time with a visible window |
+| Build in 2026 | Window visible | Window hidden or covered | Time with a visible window |
 | --- | --- | --- | --- |
-| First GPUI build with telemetry | 2.6 % | 1.6 % | 62 h |
-| Last GPUI build | 1.7 % | 1.6 % | 18 h |
-| NSH build of 24 December 2026 | 1.5 % | 0.8 % | 13 h |
+| GPUI, 29 November to 10 December | 2.6 % | 1.5 % | 59 h |
+| GPUI, 10 to 16 December | 1.7 % | 1.6 % | 18 h |
+| NSH, 16 to 24 December | 2.7 % | 1.4 % | 13 h |
+| NSH, since 24 December | 1.5 % | 0.7 % | 26 h |
 
-The NSH builds just before that one, from 23 and 24 December, averaged 2.7 % with a visible window over 13 h. The builds ran on different days under different load, so this is not a controlled benchmark. gtop has not been measured against other monitors.
+The builds ran on different days under different load, so this is not a controlled benchmark.
+
+A five-minute run right after a start, on 29 December 2026 on an M5 Pro, averaged:
+
+| CPU | Memory | Power | Wakeups |
+| --- | --- | --- | --- |
+| 1.4 % of one core | 92 MB | 23 mW | 8 per second |
+
+Memory grows with use. The same build held about 160 MB after half an hour.
 
 To see hourly medians and percentiles from your own Mac, run:
 
