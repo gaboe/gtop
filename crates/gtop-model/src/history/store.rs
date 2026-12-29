@@ -185,11 +185,10 @@ impl Store {
         };
         store.discard_future(minute)?;
         store.append(std::iter::empty(), minute)?;
-        // The open scans the whole process table with the small cache above; the 16 MiB
+        // The open scans the whole process table with the small cache above; the 4 MiB
         // cache is for the reads of a running app, which fill it with their own pages.
-        store
-            .connection
-            .execute_batch("PRAGMA cache_size=-16384;")?;
+        // On a 160 MB history, 16 MiB took the same CPU for a minute's write and the views.
+        store.connection.execute_batch("PRAGMA cache_size=-4096;")?;
         Ok(store)
     }
 
