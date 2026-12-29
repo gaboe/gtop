@@ -6,11 +6,11 @@
 
 macos
 
-Native macOS desktop app on NSH (AppKit). Not a web view. Linux and Windows builds are out of scope for now.
+Native desktop app on NSH: AppKit on macOS, GTK 4 on Linux. Not a web view. macOS is the main platform. The Linux build shipped with 2.1.0 and has been used on one computer, an Apple Silicon MacBook Pro with Arch Linux. A Windows build is out of scope for now.
 
 ## Users
 
-Developers on Apple Silicon Macs. The primary user keeps gtop open all day and looks at it when a build or test runs, or when the Mac gets loud and hot, to find which process causes it. A second use is a quick glance at CPU, memory and GPU before closing it. The project is public, so other Mac developers are an intended audience too.
+Developers on Apple Silicon Macs. The primary user keeps gtop open all day and looks at it when a build or test runs, or when the Mac gets loud and hot, to find which process causes it. A second use is a quick glance at CPU, memory and GPU before closing it. The project is public, so other Mac and Linux developers are an intended audience too.
 
 ## Product Purpose
 
@@ -38,12 +38,13 @@ Second: per-process GPU time, GPU memory and temperatures read from IOKit withou
 - Temperatures grouped as CPU, GPU, SSD and battery, refreshed every 5 s.
 - Process table: name, PID, user, CPU, memory, GPU, disk I/O, ports, command, start time. Environment is loaded only on demand.
 - Search by name, PID, command or port. Sort by any column. Pause and resume. Kill with confirmation; a kill checks PID and start time.
-- History view: which processes used the most CPU, GPU and memory over the last 1, 8 or 24 hours. Samples are recorded only while gtop runs; no background agent. Gaps when gtop was closed are shown as gaps, never filled. Requested 2026-10-23, not built yet.
+- History view: which processes used the most CPU, GPU and memory over the last 1, 8 or 24 hours. Samples are recorded only while gtop runs; no background agent. Gaps when gtop was closed are shown as gaps, never filled.
 - Many rows at once. The table is virtualized.
 - Everything must be operable from the keyboard.
 - Window management, text selection and shortcuts behave like a normal macOS app.
 - The monitor's own CPU cost is a product feature. Visual effects must not add a measurable per-tick cost.
-- Undecided: whether multiple color themes survive. The user did not ask to keep them.
+- Five palettes are built in (Amber, Ice, Phosphor, Neon, Aluminium), and the user can mix a custom one.
+- The memory breakdown is macOS only.
 
 ## Brand Commitments
 
@@ -52,7 +53,7 @@ Second: per-process GPU time, GPU memory and temperatures read from IOKit withou
 
 ## Evidence on Hand
 
-- Real measurements from gtop: per-tick refresh cost dropped from 68–74 ms to 7–16 ms, payload from 3.37 MB to 0.34 MB. These are developer-machine numbers, not published benchmarks.
+- Measured on one Apple M5 Pro in December 2026: 1.5 % of one core with a visible window and 0.7 % without, in daily use. The README holds the current figures.
 - README screenshots use fake data. No testimonials, users or download counts are recorded. Do not invent them.
 
 ## Product Principles
