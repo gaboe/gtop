@@ -132,12 +132,14 @@ pub(super) fn history_table(model: &AppModel, state: HistoryState, t: &Tokens) -
                         .whitespace_nowrap()
                         .truncate()
                         .min_w(px(0.0));
-                    // The numbers sit at the right, under titles that sit there too.
+                    // The numbers sit at the right, under titles that sit there too, and end
+                    // clear of the next column, whose bars start at its left edge.
                     if end {
                         view()
                             .test_id(&format!("history-cell-{}", cell.key))
                             .flex_row()
                             .justify_end()
+                            .pr(px(8.0))
                             .child(shown)
                             .into_element()
                     } else {

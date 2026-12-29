@@ -815,7 +815,7 @@ fn the_history_titles_are_the_live_header_face() {
 }
 
 #[test]
-fn the_numbers_of_the_history_table_sit_at_the_right_of_their_cells() {
+fn the_numbers_of_the_history_table_end_just_before_the_next_column() {
     let dir = tempfile::tempdir().unwrap();
     seed(dir.path());
     let (mut app, _probe, _one) = launch(dir.path());
@@ -846,7 +846,7 @@ fn the_numbers_of_the_history_table_sit_at_the_right_of_their_cells() {
     );
     let gap = (cell.origin.x.0 + cell.size.width.0) - (number.origin.x.0 + number.size.width.0);
     assert!(
-        gap.abs() <= 1.0,
+        (gap - 8.0).abs() <= 1.0,
         "the number ends {gap} points from the cell's right edge"
     );
 }
