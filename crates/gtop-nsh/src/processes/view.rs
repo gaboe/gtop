@@ -190,7 +190,8 @@ pub(super) fn column_handle(table: &ProcessTable, column: ProcessColumn) -> impl
     view()
         .test_id(&format!("resize-{}", column_id(column)))
         // A press on the edge without a move belongs to the edge, else the title under it sorts the table.
-        .on_press(|| {})
+        // PressDown adds no button role or focus stop.
+        .on_press_down(|| {})
         .absolute()
         .top_0()
         .bottom_0()
