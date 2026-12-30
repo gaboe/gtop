@@ -7,7 +7,7 @@
 Run from the repository root. The tests of `gtop-nsh` run the built TSX app, so build it first with the `nsh` CLI of the NSH commit in `Cargo.lock` (`cargo install --locked --git https://github.com/longbridge/nsh --rev <commit> nsh-cli`); `nsh check` also type-checks the TSX, and `nsh test` runs its `*.test.tsx` files:
 
 ```sh
-nsh build crates/gtop-nsh
+(cd crates/gtop-nsh && nsh build)
 nsh check crates/gtop-nsh
 nsh test crates/gtop-nsh
 cargo fmt --all -- --check
@@ -24,7 +24,7 @@ On the host, also run `cargo test -p gtop-core kernel_table_and_pid_lookup_agree
 
 ## UI checks
 
-The app is `gtop-nsh`. Prove a change to its UI with a headless test in `crates/gtop-nsh/tests/` (`nsh_testing::Headless`; `ui_layout.rs` shows the pattern): `nsh build crates/gtop-nsh && cargo test -p gtop-nsh --test <file>`. A headless NSH run gives no PNG, so assert layout frames, texts and ids.
+The app is `gtop-nsh`. Prove a change to its UI with a headless test in `crates/gtop-nsh/tests/` (`nsh_testing::Headless`; `ui_layout.rs` shows the pattern): `(cd crates/gtop-nsh && nsh build) && cargo test -p gtop-nsh --test <file>`. A headless NSH run gives no PNG, so assert layout frames, texts and ids.
 
 ## Kill safety
 
@@ -44,7 +44,7 @@ The app is `gtop-nsh`. Prove a change to its UI with a headless test in `crates/
 ## Screen
 
 - Never draw on the user's displays. No full-screen covers, and no visible, activated, moved, hidden, or captured windows. The user has one monitor and works on it.
-- Measure the app with `nsh_testing::Headless` tests, `cargo run --release -p gtop-nsh --example engine_cost -- --seconds 60 [--active]` (after `nsh build crates/gtop-nsh --release`), the telemetry of the installed app (`perf.sqlite` and `cargo xtask perf-report`), or passive `proc_pid_rusage` of the running gtop.
+- Measure the app with `nsh_testing::Headless` tests, `cargo run --release -p gtop-nsh --example engine_cost -- --seconds 60 [--active]` (after `(cd crates/gtop-nsh && nsh build --release)`), the telemetry of the installed app (`perf.sqlite` and `cargo xtask perf-report`), or passive `proc_pid_rusage` of the running gtop.
 - Put this rule in every brief.
 
 ## Dependencies

@@ -1,5 +1,5 @@
 //! Starts the TSX app headless: the bundle `nsh build` writes, with the Rust sets it
-//! imports. Build the bundle first: `nsh build crates/gtop-nsh`.
+//! imports. Build the bundle first: `(cd crates/gtop-nsh && nsh build)`.
 
 use std::path::Path;
 
@@ -17,7 +17,7 @@ pub fn app_with(
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(".nsh/out/bundle.js");
     let bundle = Bundle::read(&path).unwrap_or_else(|error| {
         panic!(
-            "{}: {error}. Build the bundle first: nsh build crates/gtop-nsh",
+            "{}: {error}. Build the bundle first: (cd crates/gtop-nsh && nsh build)",
             path.display()
         )
     });

@@ -96,7 +96,7 @@ The tests run the built TSX app, so build it first with the `nsh` command line t
 
 ```sh
 cargo install --locked --git https://github.com/longbridge/nsh --rev <commit> nsh-cli
-nsh build crates/gtop-nsh
+(cd crates/gtop-nsh && nsh build)
 nsh check crates/gtop-nsh
 nsh test crates/gtop-nsh
 cargo fmt --all -- --check

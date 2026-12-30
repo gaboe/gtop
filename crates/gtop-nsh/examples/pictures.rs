@@ -3,7 +3,7 @@
 //! except gtop's own row, which carries the averages the installed app has recorded.
 //!
 //! `pictures <live|detail> <palette index> <empty folder>` opens the window and keeps the
-//! scene's day of history in the folder. It runs the TSX app that `nsh build crates/gtop-nsh`
+//! scene's day of history in the folder. It runs the TSX app that `(cd crates/gtop-nsh && nsh build)`
 //! wrote, or the one in `GTOP_NSH_BUNDLE_DIR`.
 //! `cargo xtask pictures` draws every picture.
 
@@ -452,7 +452,7 @@ fn main() -> impl std::process::Termination {
         PathBuf::from,
     );
     let bundle = platform::Bundle::read(&dir.join("bundle.js"))
-        .expect("the TSX app: build it with `nsh build crates/gtop-nsh`");
+        .expect("the TSX app: build it with `(cd crates/gtop-nsh && nsh build)`");
     platform::set_ui_sets(gtop_nsh::ui_sets());
     platform::run_app(
         platform::AppSource::Bundle(bundle),

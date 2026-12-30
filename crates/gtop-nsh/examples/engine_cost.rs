@@ -1,5 +1,5 @@
 //! P3 of the NSH comparison: the full NSH app on the headless engine, with no AppKit.
-//! `nsh build crates/gtop-nsh --release`, then
+//! `(cd crates/gtop-nsh && nsh build --release)`, then
 //! `cargo run --release -p gtop-nsh --example engine_cost -- --seconds 120 [--active]`
 //! Prints one JSON line: the time to the first layout and to the first process row,
 //! samples taken, the CPU cost per app second, and per
@@ -150,7 +150,7 @@ fn main() {
     );
     let start = Instant::now();
     let bundle = Bundle::read(&dir.join("bundle.js"))
-        .expect("the TSX app: build it with `nsh build crates/gtop-nsh --release`");
+        .expect("the TSX app: build it with `(cd crates/gtop-nsh && nsh build --release)`");
     let config = EngineConfig {
         viewport: Size::new(px(1480.0), px(930.0)),
         ui_sets: gtop_nsh::ui_sets(),
