@@ -49,7 +49,7 @@ Open gtop from Applications. The bundle has an ad hoc code signature. To update,
 
 ### Linux
 
-You need a C compiler and GTK 4.14 or later with its development files. On Arch, install `base-devel` and `gtk4`. On Debian and Ubuntu, install `build-essential` and `libgtk-4-dev`.
+You need a C compiler, clang with its libclang, and GTK 4.14 or later with its development files. The JavaScript engine generates its bindings with libclang when it builds. On Arch, install `base-devel`, `clang` and `gtk4`. On Debian and Ubuntu, install `build-essential`, `clang`, `libclang-dev` and `libgtk-4-dev`.
 
 ```sh
 git clone https://github.com/gaboe/gtop

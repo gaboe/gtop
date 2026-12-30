@@ -1,9 +1,10 @@
 # gtop-nsh
 
-The gtop app: AppKit windows drawn through NSH. From the repository root, run:
+The gtop app: AppKit windows drawn through NSH. Build its TSX window first, then run the app from the repository root:
 
 ```sh
-cargo run --release -p gtop-nsh
+(cd crates/gtop-nsh && nsh build --release)
+GTOP_NSH_BUNDLE_DIR=crates/gtop-nsh/.nsh/out cargo run --release -p gtop-nsh
 ```
 
 Set `GTOP_PERF=1` to log each sample and each UI tick to stderr. A tick line says whether the window was visible.
