@@ -3,6 +3,8 @@
 
 mod common;
 
+use std::time::Duration;
+
 use gtop_model::palette::Settings;
 use gtop_nsh::{AppConfig, Source, refresh::DEFAULT_INTERVAL};
 use nsh_core::{Size, prelude::*};
@@ -23,7 +25,9 @@ fn the_first_frame_has_the_palette_ground_and_the_key_strip() {
     let app = common::app_with(config, |_| None);
     let engine = common::engine(app, Size::new(px(1480.0), px(930.0)));
     let mut app = Headless::start(engine).unwrap();
-    app.first_render().unwrap();
+    // Only the first batch: `first_render` would apply the batches after it too.
+    app.next_batch(Duration::from_secs(30))
+        .expect("the app mounts no first batch");
     let ground = Settings::load_from(&support.join("palette.json"))
         .base()
         .tokens()
