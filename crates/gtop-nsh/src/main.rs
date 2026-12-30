@@ -3,10 +3,6 @@
 //! run fails when its window never got a first layout. Without it, a start whose window gets
 //! no first layout within the startup limit is reported and ends with code 1.
 
-/// Set by the `--exit-after` timer on macOS when the run failed; `main` then exits with failure.
-#[cfg(target_os = "macos")]
-static SMOKE_FAILED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn main() -> std::process::ExitCode {
     use gtop_model::palette::Settings;
@@ -26,17 +22,16 @@ fn main() -> std::process::ExitCode {
                 .expect("--exit-after takes a number of seconds");
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_secs_f64(seconds));
-                let outcome = gtop_nsh::smoke_run_outcome(gtop_nsh::tsx::laid_out());
-                if let Err(message) = outcome {
-                    eprintln!("{message}");
-                }
                 #[cfg(target_os = "macos")]
-                {
-                    SMOKE_FAILED.store(outcome.is_err(), std::sync::atomic::Ordering::SeqCst);
-                    platform::quit_app();
-                }
+                platform::quit_app();
                 #[cfg(target_os = "linux")]
-                std::process::exit(if outcome.is_ok() { 0 } else { 1 });
+                {
+                    let outcome = gtop_nsh::smoke_run_outcome(gtop_nsh::tsx::laid_out());
+                    if let Err(message) = outcome {
+                        eprintln!("{message}");
+                    }
+                    std::process::exit(if outcome.is_ok() { 0 } else { 1 });
+                }
             });
         }
     }
@@ -94,9 +89,11 @@ fn main() -> std::process::ExitCode {
             ..Default::default()
         },
     );
-    #[cfg(target_os = "macos")]
-    if SMOKE_FAILED.load(std::sync::atomic::Ordering::SeqCst) {
-        return std::process::ExitCode::FAILURE;
+    if smoke {
+        if let Err(message) = gtop_nsh::smoke_run_outcome(gtop_nsh::tsx::laid_out()) {
+            eprintln!("{message}");
+            return std::process::ExitCode::FAILURE;
+        }
     }
     std::process::Termination::report(exit)
 }
