@@ -11,6 +11,7 @@ use xshell::{Shell, cmd};
 use crate::package;
 
 pub fn run(root: &Path) -> Result<ExitCode> {
+    let tsx = package::build_bundle(root)?;
     let executable = package::build_app(root)?;
     let bundle = package::fresh_dir(root, "gtop.app")?;
     let macos = bundle.join("Contents/MacOS");
@@ -22,6 +23,7 @@ pub fn run(root: &Path) -> Result<ExitCode> {
         bundle.join("Contents/Info.plist"),
     )?;
     package::copy_licenses(root, &bundle.join("Contents/Resources/licenses"))?;
+    package::copy_bundle(&tsx, &bundle.join("Contents/Resources/nsh"))?;
     fs::copy(
         root.join("assets/icon.icns"),
         bundle.join("Contents/Resources/icon.icns"),

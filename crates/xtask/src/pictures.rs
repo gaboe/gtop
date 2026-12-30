@@ -13,7 +13,7 @@ use anyhow::{Context, Result, bail};
 use clap::{ArgMatches, Command};
 use xshell::{Shell, cmd};
 
-use crate::{arg_value, positional_path};
+use crate::{arg_value, package, positional_path};
 
 /// The hidden task that sway starts for each picture.
 pub const SHOOT: &str = "picture-shoot";
@@ -107,6 +107,7 @@ pub fn run(root: &Path) -> Result<ExitCode> {
         .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
         .find_map(|message| Some(PathBuf::from(message["executable"].as_str()?)))
         .context("cargo named no example")?;
+    let bundle = package::build_bundle(root)?;
     let task = env::current_exe()?;
     let work = tempfile::tempdir()?;
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
@@ -131,6 +132,7 @@ pub fn run(root: &Path) -> Result<ExitCode> {
             .env("WLR_BACKENDS", "headless")
             .env("WLR_LIBINPUT_NO_DEVICES", "1")
             .env("TZ", &zone)
+            .env("GTOP_NSH_BUNDLE_DIR", &bundle)
             .env_remove("WAYLAND_DISPLAY")
             .env_remove("DISPLAY")
             .env_remove("SWAYSOCK")

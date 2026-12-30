@@ -18,6 +18,7 @@ pub fn run(root: &Path) -> Result<ExitCode> {
     if !cfg!(target_os = "linux") {
         bail!("package-linux builds with the GTK of a Linux system: run it there");
     }
+    let tsx = package::build_bundle(root)?;
     let executable = package::build_app(root)?;
     let name = format!("gtop-linux-{}", env::consts::ARCH);
     let folder = package::fresh_dir(root, &name)?;
@@ -37,6 +38,7 @@ pub fn run(root: &Path) -> Result<ExitCode> {
         fs::copy(from, &to).with_context(|| format!("copying {}", from.display()))?;
     }
     package::copy_licenses(root, &folder.join("share/doc/gtop"))?;
+    package::copy_bundle(&tsx, &folder.join("share/gtop/nsh"))?;
 
     let output = folder.parent().context("the package has a parent folder")?;
     let archive = output.join(format!("{name}.tar.gz"));

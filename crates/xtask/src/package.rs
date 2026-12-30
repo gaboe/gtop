@@ -1,4 +1,5 @@
-//! What the packages of both systems share: the release build and the licenses.
+//! What the packages of both systems share: the release build, the TSX app and the
+//! licenses.
 
 use std::env;
 use std::fs;
@@ -41,14 +42,22 @@ pub fn app_executable(cargo_json: &str) -> Result<String> {
     bail!("Cargo did not report the {APP_BIN} executable")
 }
 
+/// The Git repository and the commit of the NSH dependency that Cargo.lock pins.
+fn nsh_source(lock: &str) -> Option<(&str, &str)> {
+    lock.lines().find_map(|line| {
+        let source = line.strip_prefix("source = \"git+")?.strip_suffix('"')?;
+        let (source, commit) = source.split_once('#')?;
+        let repository = source.split_once('?').map_or(source, |(url, _)| url);
+        ["longbridge", "gaboe"]
+            .iter()
+            .any(|owner| repository == format!("https://github.com/{owner}/nsh"))
+            .then_some((repository, commit))
+    })
+}
+
 /// The commit of the NSH git dependency that Cargo.lock pins.
 pub fn nsh_revision(lock: &str) -> Option<&str> {
-    lock.lines().find_map(|line| {
-        let source = ["longbridge", "gaboe"].iter().find_map(|owner| {
-            line.strip_prefix(&format!("source = \"git+https://github.com/{owner}/nsh"))
-        })?;
-        source.split_once('#')?.1.strip_suffix('"')
-    })
+    nsh_source(lock).map(|(_, commit)| commit)
 }
 
 /// The license of the NSH checkout that Cargo built from: Cargo names the
@@ -101,12 +110,54 @@ pub fn build_app(root: &Path) -> Result<PathBuf> {
     app_executable(&cargo_json).map(PathBuf::from)
 }
 
+/// The folder of what the tasks build.
+fn output_dir(root: &Path) -> PathBuf {
+    env_or("CARGO_TARGET_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| root.join("target"))
+        .join("gtop-native")
+}
+
+/// Builds the TSX app with the NSH CLI of the pinned commit and returns the folder of
+/// its `bundle.js`. Cargo installs the CLI into the build output once per commit.
+pub fn build_bundle(root: &Path) -> Result<PathBuf> {
+    let lock = fs::read_to_string(root.join("Cargo.lock")).context("reading Cargo.lock")?;
+    let (repository, commit) = nsh_source(&lock).context("Cargo.lock pins no NSH")?;
+    let tools = output_dir(root).join("nsh-cli");
+    proc::checked_stdout(
+        Command::new("cargo")
+            .current_dir(root)
+            .args([
+                "install", "--locked", "--git", repository, "--rev", commit, "nsh-cli",
+            ])
+            .arg("--root")
+            .arg(&tools),
+    )
+    .context("installing the NSH CLI failed")?;
+    let out = fresh_dir(root, "nsh")?;
+    proc::checked_stdout(
+        Command::new(tools.join("bin/nsh"))
+            .current_dir(root)
+            .args(["build", "crates/gtop-nsh", "--release", "--out"])
+            .arg(&out),
+    )
+    .context("nsh build failed")?;
+    Ok(out)
+}
+
+/// Copies the files of `built` that the app reads at its start.
+pub fn copy_bundle(built: &Path, to: &Path) -> Result<()> {
+    fs::create_dir_all(to)?;
+    for name in ["bundle.js", "app.json", "capabilities.json"] {
+        let from = built.join(name);
+        fs::copy(&from, to.join(name)).with_context(|| format!("copying {}", from.display()))?;
+    }
+    Ok(())
+}
+
 /// An empty folder in the build output.
 pub fn fresh_dir(root: &Path, name: &str) -> Result<PathBuf> {
-    let target = env_or("CARGO_TARGET_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| root.join("target"));
-    let dir = target.join("gtop-native").join(name);
+    let dir = output_dir(root).join(name);
     if dir.exists() {
         fs::remove_dir_all(&dir).with_context(|| format!("removing {}", dir.display()))?;
     }
@@ -146,7 +197,7 @@ pub fn copy_licenses(root: &Path, licenses: &Path) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{app_executable, nsh_license, nsh_revision};
+    use super::{app_executable, nsh_license, nsh_revision, nsh_source};
 
     #[test]
     fn picks_the_app_binary_artifact() {
@@ -185,6 +236,18 @@ mod tests {
         let fork = LOCK.replace("longbridge/nsh?branch=main", "gaboe/nsh?rev=cff5125");
         assert_eq!(nsh_revision(&fork), nsh_revision(LOCK));
         assert_eq!(nsh_revision("name = \"serde\"\n"), None);
+    }
+
+    #[test]
+    fn installs_the_cli_from_the_repository_of_the_pinned_commit() {
+        assert_eq!(
+            nsh_source(LOCK).map(|(repository, _)| repository),
+            Some("https://github.com/longbridge/nsh")
+        );
+        assert_eq!(
+            nsh_source(&LOCK.replace("longbridge/nsh", "someone/nsh")),
+            None
+        );
     }
 
     #[test]
