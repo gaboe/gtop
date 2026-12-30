@@ -3,6 +3,6 @@
   "id": "dev.gtop.nsh",
   "rust": ".",
   "capabilities": {
-    "application": true
+    "application": true, "windows": { "kinds": ["normal"], "max": 1 }
   }
 }
