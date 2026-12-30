@@ -781,7 +781,7 @@ fn TableUnderMouse() -> impl IntoElement {
 }
 
 #[test]
-fn a_cut_command_shows_its_full_text_on_hover_and_still_takes_the_press() {
+fn a_cut_command_shows_no_tooltip_and_still_takes_the_press() {
     let home = tempfile::tempdir().unwrap();
     for (pid, cut) in [(1, LONG_PROGRAM), (2, LONG_FOLDER)] {
         let shown = |app: &Headless| -> Vec<String> {
@@ -819,7 +819,18 @@ fn a_cut_command_shows_its_full_text_on_hover_and_still_takes_the_press() {
         app.hover("id:mouse").unwrap();
         // NSH shows a hint after half a second.
         app.wait(Duration::from_secs(1)).unwrap();
-        assert_eq!(shown(&app).len(), 2, "the tooltip shows the full text");
+        assert_eq!(shown(&app), before, "no tooltip repeats the text");
+        let matching_layout_texts = app
+            .screen()
+            .layout_nodes()
+            .into_iter()
+            .filter(|node| {
+                node.text
+                    .as_ref()
+                    .is_some_and(|text| text.text.text.contains(cut))
+            })
+            .count();
+        assert_eq!(matching_layout_texts, 1, "no tooltip repeats the text");
         app.press(&cell).unwrap();
         app.wait(Duration::from_millis(50)).unwrap();
         assert_eq!(SELECTED.lock().unwrap().map(|key| key.pid), Some(pid));
