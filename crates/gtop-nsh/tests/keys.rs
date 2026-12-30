@@ -82,8 +82,7 @@ struct Run {
     _guard: MutexGuard<'static, ()>,
 }
 
-fn launch(support: &Path, scan_root: &Path) -> Run {
-    let guard = ONE_APP.lock().unwrap_or_else(|e| e.into_inner());
+fn launch(guard: MutexGuard<'static, ()>, support: &Path, scan_root: &Path) -> Run {
     let config = AppConfig {
         source: Source::Fixture {
             snapshot: test_data::snapshot,
@@ -107,10 +106,12 @@ fn launch(support: &Path, scan_root: &Path) -> Run {
 fn launch_with_history() -> (Run, tempfile::TempDir) {
     let home = tempfile::tempdir().unwrap();
     let support = home.path().join("gtop-nsh");
+    // The clock is one for the process: no other test may move it from here on.
+    let guard = ONE_APP.lock().unwrap_or_else(|e| e.into_inner());
     // The minute must not turn during a test: a new one adds a moment.
     format::skip_to_next_minute();
     seed(&support);
-    (launch(&support, home.path()), home)
+    (launch(guard, &support, home.path()), home)
 }
 
 impl Run {
@@ -217,7 +218,11 @@ fn seed(dir: &Path) {
 fn plain() -> (Run, tempfile::TempDir) {
     let home = tempfile::tempdir().unwrap();
     std::fs::write(home.path().join("notes.txt"), vec![0u8; 4096]).unwrap();
-    (launch(&home.path().join("gtop-nsh"), home.path()), home)
+    let guard = ONE_APP.lock().unwrap_or_else(|e| e.into_inner());
+    (
+        launch(guard, &home.path().join("gtop-nsh"), home.path()),
+        home,
+    )
 }
 
 #[test]
