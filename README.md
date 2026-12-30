@@ -32,7 +32,7 @@ The Linux port is new. It has been used on one computer so far: Arch Linux on an
 
 Download gtop for macOS or Linux from the [latest release](https://github.com/gaboe/gtop/releases/latest). Its notes say how to open it the first time.
 
-Or build gtop from source with Rust through rustup. The repository pins its Rust version, and rustup installs it on the first build. Each build targets the architecture of the build machine.
+Or build gtop from source with Rust through rustup. The repository pins its Rust version, and rustup installs it on the first build. Each build targets the architecture of the build machine. The window's layout is TSX (`crates/gtop-nsh/App.tsx`): the package command installs the NSH command line tool of the pinned NSH commit into `target/gtop-native/nsh-cli` and builds the TSX with it. The first package build takes longer.
 
 ### macOS
 
@@ -92,7 +92,13 @@ cargo xtask perf-report "$HOME/Library/Application Support/gtop/perf.sqlite"
 
 ## Check
 
+The tests run the built TSX app, so build it first with the `nsh` command line tool of the NSH commit in `Cargo.lock`:
+
 ```sh
+cargo install --locked --git https://github.com/longbridge/nsh --rev <commit> nsh-cli
+nsh build crates/gtop-nsh
+nsh check crates/gtop-nsh
+nsh test crates/gtop-nsh
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo nextest run --workspace
