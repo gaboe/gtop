@@ -1493,6 +1493,7 @@ dependencies = [
  "gtop-disk",
  "gtop-model",
  "libc",
+ "log",
  "nsh-base",
  "nsh-core",
  "nsh-engine",

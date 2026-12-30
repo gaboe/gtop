@@ -38,14 +38,14 @@ pub fn run(root: &Path) -> Result<ExitCode> {
         fs::copy(from, &to).with_context(|| format!("copying {}", from.display()))?;
     }
     package::copy_licenses(root, &folder.join("share/doc/gtop"))?;
-    package::copy_bundle(&tsx, &folder.join("share/gtop/nsh"))?;
+    package::copy_bundle(&tsx, &folder.join("lib/gtop/nsh"))?;
 
     let output = folder.parent().context("the package has a parent folder")?;
     let archive = output.join(format!("{name}.tar.gz"));
     let shell = Shell::new()?;
     shell.change_dir(&folder);
     // Files only: an entry for a folder would change the mode of one that exists.
-    let files = cmd!(shell, "find bin share -type f").quiet().read()?;
+    let files = cmd!(shell, "find bin lib share -type f").quiet().read()?;
     let files = files.lines();
     cmd!(shell, "tar --owner=0 --group=0 -czf {archive} {files...}")
         .quiet()

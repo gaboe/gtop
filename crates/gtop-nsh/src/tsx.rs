@@ -4,7 +4,10 @@
 //! [`Frame`]. No sample crosses to TSX.
 
 use std::{
-    sync::{Arc, Mutex, PoisonError},
+    sync::{
+        Arc, Mutex, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Instant,
 };
 
@@ -29,6 +32,14 @@ static NEXT: Mutex<Option<(AppConfig, Setup)>> = Mutex::new(None);
 /// cannot reach it.
 pub fn prepare(config: AppConfig, setup: impl FnOnce(&AppModel) -> Option<View> + Send + 'static) {
     *NEXT.lock().unwrap_or_else(PoisonError::into_inner) = Some((config, Box::new(setup)));
+}
+
+/// Whether the frame got its first layout in this process: the release smoke run reads it.
+static LAID_OUT: AtomicBool = AtomicBool::new(false);
+
+/// Whether the frame of this process has had its first layout.
+pub fn laid_out() -> bool {
+    LAID_OUT.load(Ordering::SeqCst)
 }
 
 /// The handles the views of the frame read, while an [`AppHost`] is up.
@@ -229,6 +240,7 @@ impl Frame {
             return;
         }
         *first = Some((Instant::now(), (width as f32, height as f32)));
+        LAID_OUT.store(true, Ordering::SeqCst);
         if gtop_core::perf_enabled() {
             eprintln!("perf window content={width:.0}x{height:.0}");
         }

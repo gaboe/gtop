@@ -21,6 +21,7 @@ futures = "0.3"
 gtop-core = { path = "../gtop-core", version = "2.1.0" }
 gtop-disk = { path = "../gtop-disk" }
 gtop-model = { path = "../gtop-model" }
+log = "0.4.34"
 nsh-core = { git = "https://github.com/longbridge/nsh", branch = "main" }
 nsh-base = { git = "https://github.com/longbridge/nsh", branch = "main", default-features = false }
 
