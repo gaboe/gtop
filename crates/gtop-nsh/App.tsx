@@ -20,20 +20,23 @@ function App() {
   const answer = signal<{ read: () => FrameView | null } | null>(null);
   Frame.view().then((read) => answer.set({ read }));
   const frame = () => answer()?.read();
+  // The text styles the Rust views inside inherit. A view's `style` has no key for them.
+  const lettering = () => {
+    const color = frame()?.silk;
+    return `font-['JetBrains_Mono'] text-[12px]${color ? ` text-[${color}]` : ""}`;
+  };
   return (
     <Window {...windowOptions} closeOnPress={false} onClosePress={() => Application.quit()}>
       <AppHost>
         <View
           testID="root"
+          class={lettering()}
           style={{
             flex: 1,
             flexDirection: "row",
             padding: 10,
             gap: 8,
             backgroundColor: frame()?.ground,
-            color: frame()?.silk,
-            fontFamily: "JetBrains Mono",
-            fontSize: 12,
           }}
           onLayout={({ bounds }) => Frame.firstLayout(bounds.size.width, bounds.size.height)}
         >

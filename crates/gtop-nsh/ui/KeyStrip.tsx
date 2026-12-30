@@ -28,11 +28,13 @@ export function KeyStrip(props: { view: FrameView }) {
                 paddingVertical: 1,
               }}
             >
-              <Text style={{ fontFamily: "Silkscreen", fontSize: 8, color: props.view.silk, whiteSpace: "nowrap" }}>
+              <Text class="whitespace-nowrap" style={{ fontFamily: "Silkscreen", fontSize: 8, color: props.view.silk }}>
                 {hint().key}
               </Text>
             </View>
-            <Text style={{ fontSize: 10, color: props.view.silkDim, whiteSpace: "nowrap" }}>{hint().description}</Text>
+            <Text class="whitespace-nowrap" style={{ fontSize: 10, color: props.view.silkDim }}>
+              {hint().description}
+            </Text>
           </View>
         )}
       </Each>
