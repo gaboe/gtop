@@ -603,7 +603,7 @@ fn a_drag_on_the_name_edge_changes_the_width_and_a_double_press_resets_it() {
 
     // The band is the view the pointer lands on: its own role names it.
     app.drag(
-        "id:resize-name >> role:adjustable",
+        "id:resize-name >> role:splitter",
         Point::new(px(-40.0), px(0.0)),
         DragOptions::default(),
     )
@@ -631,7 +631,7 @@ fn a_drag_on_the_name_edge_changes_the_width_and_a_double_press_resets_it() {
 
     // Two presses on the edge, with no move between: the handle takes them as
     // grabs, so the title's own press (the sort) never fires.
-    let band = "id:resize-name >> role:adjustable";
+    let band = "id:resize-name >> role:splitter";
     let grab = |app: &mut Headless| {
         app.drag(band, Point::new(px(0.0), px(0.0)), DragOptions::default())
             .unwrap();
@@ -669,7 +669,7 @@ fn a_drag_on_the_name_edge_changes_the_width_and_a_double_press_resets_it() {
 fn a_drag_stops_at_the_least_width_and_a_wide_table_scrolls_sideways() {
     let home = tempfile::tempdir().unwrap();
     let (mut app, _guard) = launch_table(&home.path().join("gtop-nsh"));
-    let band = "id:resize-name >> role:adjustable";
+    let band = "id:resize-name >> role:splitter";
     app.drag(
         band,
         Point::new(px(-500.0), px(0.0)),
@@ -781,7 +781,7 @@ fn TableUnderMouse() -> impl IntoElement {
 }
 
 #[test]
-fn a_cut_command_shows_no_tooltip_and_still_takes_the_press() {
+fn a_cut_command_shows_its_full_text_on_hover_and_still_takes_the_press() {
     let home = tempfile::tempdir().unwrap();
     for (pid, cut) in [(1, LONG_PROGRAM), (2, LONG_FOLDER)] {
         let shown = |app: &Headless| -> Vec<String> {
@@ -819,7 +819,7 @@ fn a_cut_command_shows_no_tooltip_and_still_takes_the_press() {
         app.hover("id:mouse").unwrap();
         // NSH shows a hint after half a second.
         app.wait(Duration::from_secs(1)).unwrap();
-        assert_eq!(shown(&app), before, "no tooltip repeats the text");
+        assert_eq!(shown(&app).len(), 2, "the tooltip shows the full text");
         app.press(&cell).unwrap();
         app.wait(Duration::from_millis(50)).unwrap();
         assert_eq!(SELECTED.lock().unwrap().map(|key| key.pid), Some(pid));
