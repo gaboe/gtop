@@ -5,6 +5,8 @@
 //! What no headless run shows: how the rows look, and how AppKit scrolls them.
 //! The window is the user's check.
 
+mod common;
+
 use gtop_model::palette::{CpuScale, MemoryMetric};
 use std::{
     path::Path,
@@ -28,7 +30,6 @@ use gtop_nsh::{
 };
 use nsh_core::{
     Point, Points, Size,
-    element::Root,
     platform::{Idiom, Os},
     prelude::*,
 };
@@ -114,12 +115,6 @@ static ONE_APP: Mutex<()> = Mutex::new(());
 /// What the harness table publishes: the selection and the process widths.
 static SELECTED: Mutex<Option<ProcessKey>> = Mutex::new(None);
 
-#[component]
-fn Shell() -> impl IntoElement {
-    let config = CONFIG.lock().unwrap().clone().expect("a config to mount");
-    gtop_nsh::screen(config)
-}
-
 /// The table alone, with a model of its own: a test reads the selection the
 /// table publishes.
 #[component]
@@ -147,18 +142,16 @@ fn config(dir: &Path, snapshot: fn() -> Snapshot, interval: Duration) -> AppConf
     }
 }
 
+/// Starts what `engine` makes of the config, once this test owns the fixtures.
 fn start(
     config: AppConfig,
-    root: Root,
+    engine: impl FnOnce(AppConfig, Size<Points>) -> EngineConfig,
     viewport: Size<Points>,
 ) -> (Headless, Arc<Probe>, MutexGuard<'static, ()>) {
     let probe = config.probe.clone();
     let guard = ONE_APP.lock().unwrap_or_else(|e| e.into_inner());
-    *CONFIG.lock().unwrap() = Some(config);
-    let engine = EngineConfig {
-        viewport,
-        ..EngineConfig::new(root)
-    };
+    *CONFIG.lock().unwrap() = Some(config.clone());
+    let engine = engine(config, viewport);
     let mut app = Headless::start(engine).unwrap();
     app.first_render().unwrap();
     (app, probe, guard)
@@ -171,7 +164,7 @@ fn launch(
 ) -> (Headless, Arc<Probe>, MutexGuard<'static, ()>) {
     start(
         config(dir, snapshot, interval),
-        windowed_root::<Shell>(),
+        |config, viewport| common::engine(common::app_with(config, |_| None), viewport),
         Size::new(px(1480.0), px(930.0)),
     )
 }
@@ -183,7 +176,10 @@ fn launch_table(dir: &Path) -> (Headless, MutexGuard<'static, ()>) {
 fn launch_table_of(dir: &Path, snapshot: fn() -> Snapshot) -> (Headless, MutexGuard<'static, ()>) {
     let (app, _, guard) = start(
         config(dir, snapshot, Duration::from_secs(60)),
-        windowed_root::<Table>(),
+        |_, viewport| EngineConfig {
+            viewport,
+            ..EngineConfig::new(windowed_root::<Table>())
+        },
         Size::new(px(1100.0), px(700.0)),
     );
     (app, guard)

@@ -11,6 +11,8 @@
 //! What no headless run shows: the pixels, and the platform's text widths (the
 //! headless text engine only approximates; plan E9).
 
+mod common;
+
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -211,28 +213,11 @@ fn a_label_that_is_too_narrow_is_not_drawn_and_a_directory_splits_name_and_size(
 
 // The whole app, headless.
 
-struct Setup {
-    config: AppConfig,
-    home: PathBuf,
-    probe: Arc<PaintProbe>,
-    keys: Arc<Mutex<Vec<String>>>,
-}
-
-static SETUP: Mutex<Option<Setup>> = Mutex::new(None);
 static ONE_APP: Mutex<()> = Mutex::new(());
 
-#[component]
-fn Harness() -> impl IntoElement {
-    let (config, home, probe, keys) = {
-        let setup = SETUP.lock().unwrap();
-        let setup = setup.as_ref().expect("a setup to mount");
-        (
-            setup.config.clone(),
-            setup.home.clone(),
-            setup.probe.clone(),
-            setup.keys.clone(),
-        )
-    };
+/// The explorer over `home`, a pump for the keys the test sends, and the button that
+/// opens it, above the app.
+fn harness(home: PathBuf, probe: Arc<PaintProbe>, keys: Arc<Mutex<Vec<String>>>) -> Option<View> {
     let explorer = Owner::detached().run(|| Explorer::new(home, probe));
     install(explorer.clone());
     // Keys the test sends, handed to the explorer as S11's key map will.
@@ -247,17 +232,13 @@ fn Harness() -> impl IntoElement {
         }
     });
     let open = explorer;
-    view()
-        .flex_1()
-        .flex_col()
-        .child(
-            view()
-                .test_id("open-disk")
-                .h(px(20.0))
-                .on_press(move || open.open())
-                .child(text("open disk")),
-        )
-        .child(gtop_nsh::screen(config))
+    Some(
+        view()
+            .test_id("open-disk")
+            .h(px(20.0))
+            .on_press(move || open.open())
+            .child(text("open disk")),
+    )
 }
 
 struct Run {
@@ -280,16 +261,9 @@ fn launch(root: &Path, support: &Path) -> Run {
     };
     let probe = Arc::new(PaintProbe::default());
     let keys = Arc::new(Mutex::new(Vec::new()));
-    *SETUP.lock().unwrap() = Some(Setup {
-        config,
-        home: root.to_path_buf(),
-        probe: probe.clone(),
-        keys: keys.clone(),
-    });
-    let mut engine = EngineConfig {
-        viewport: Size::new(px(1480.0), px(930.0)),
-        ..EngineConfig::new(windowed_root::<Harness>())
-    };
+    let (home, painted, sent) = (root.to_path_buf(), probe.clone(), keys.clone());
+    let app = common::app_with(config, move |_| harness(home, painted, sent));
+    let mut engine = common::engine(app, Size::new(px(1480.0), px(930.0)));
     // A Mac: the mouse hovers (the default environment is a phone).
     engine.environment.os = Os::MacOs;
     engine.environment.idiom = Idiom::Desktop;

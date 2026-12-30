@@ -2,6 +2,8 @@
 //! locked): the samples are taken, but no view updates. The newest sample shows
 //! once when the app is in front again.
 
+mod common;
+
 use std::{
     path::Path,
     sync::{Arc, Mutex, MutexGuard, atomic::Ordering},
@@ -11,22 +13,14 @@ use std::{
 use gtop_model::perf::WindowState;
 use gtop_nsh::{AppConfig, Probe, Source};
 use nsh_core::{Size, platform::Lifecycle, prelude::*};
-use nsh_engine::EngineConfig;
-use nsh_testing::{Headless, windowed_root};
+use nsh_testing::Headless;
 
 /// Short, so a test sees several samples in a few seconds.
 const INTERVAL: Duration = Duration::from_secs(1);
 
-/// The config the next `Shell` mounts. One test at a time owns it, through the
-/// guard `launch` hands back.
-static CONFIG: Mutex<Option<AppConfig>> = Mutex::new(None);
+/// One test at a time owns the config of the app, through the guard `launch`
+/// hands back.
 static ONE_APP: Mutex<()> = Mutex::new(());
-
-#[component]
-fn Shell() -> impl IntoElement {
-    let config = CONFIG.lock().unwrap().clone().expect("a config to mount");
-    gtop_nsh::screen(config)
-}
 
 fn launch(support_dir: &Path) -> (Headless, Arc<Probe>, MutexGuard<'static, ()>) {
     let config = AppConfig {
@@ -39,11 +33,8 @@ fn launch(support_dir: &Path) -> (Headless, Arc<Probe>, MutexGuard<'static, ()>)
     };
     let probe = config.probe.clone();
     let guard = ONE_APP.lock().unwrap_or_else(|e| e.into_inner());
-    *CONFIG.lock().unwrap() = Some(config);
-    let engine = EngineConfig {
-        viewport: Size::new(px(1480.0), px(930.0)),
-        ..EngineConfig::new(windowed_root::<Shell>())
-    };
+    let app = common::app_with(config, |_| None);
+    let engine = common::engine(app, Size::new(px(1480.0), px(930.0)));
     let mut app = Headless::start(engine).unwrap();
     app.first_render().unwrap();
     (app, probe, guard)

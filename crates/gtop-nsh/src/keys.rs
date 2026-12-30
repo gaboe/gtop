@@ -22,7 +22,7 @@ use nsh_core::prelude::*;
 
 use crate::{
     app::AppModel, details::Details, disk, history_view::HistoryState, palette_panel::PaletteState,
-    processes::ProcessTable, refresh::IDLE_STATUS, vfd,
+    processes::ProcessTable, refresh::IDLE_STATUS,
 };
 
 /// The keystrokes of the keymap and the GPUI name each one stands for. The
@@ -329,68 +329,26 @@ fn shown_hints(
         .collect()
 }
 
-/// The strip of key hints, with the operation status on its right (a kill sent,
-/// a failure): the status shows once it is more than the idle or the starting line.
-/// While a kill waits for its answer the confirmation strip takes its place.
-pub fn hint_strip(model: &AppModel, compact: Signal<bool>, details: &Details) -> impl IntoElement {
-    let (model, details) = (model.clone(), details.clone());
-    // The status line is written by every sample, so the strip reads memos of the
-    // two things it shows: the operation status, and whether a breakdown exists.
-    // A sample that changes neither leaves the strip alone.
-    let (status, snapshot) = (model.status, model.snapshot);
-    let operation = computed(move || {
-        status.with(|status| {
-            (!status.starts_with("Reading") && status != IDLE_STATUS).then(|| status.clone())
-        })
+/// What the strip under the main area shows: the hints and, once the status is more
+/// than the idle or the starting line (a kill sent, a failure), that status. Reading
+/// it subscribes to both.
+pub fn strip(keys: &Keys) -> (Vec<(&'static str, &'static str)>, Option<String>) {
+    let model = &keys.model;
+    let status = model.status.with(|status| {
+        (!status.starts_with("Reading") && status != IDLE_STATUS).then(|| status.clone())
     });
-    let breakdown = computed(move || {
-        snapshot.with(|snapshot| {
-            snapshot
-                .as_ref()
-                .is_some_and(|snapshot| snapshot.stats.memory_breakdown.is_some())
-        })
+    let breakdown = model.snapshot.with(|snapshot| {
+        snapshot
+            .as_ref()
+            .is_some_and(|snapshot| snapshot.stats.memory_breakdown.is_some())
     });
-    dynamic(move || {
-        if let Some(confirmation) = details.kill_confirmation() {
-            return confirmation;
-        }
-        let t = model.tokens.get();
-        let status = operation.get();
-        let hints = shown_hints(
-            status.is_some(),
-            model.palette_open.get(),
-            breakdown.get(),
-            compact.get(),
-        );
-        let mut strip = view()
-            .test_id("keys")
-            .flex_row()
-            .flex_none()
-            .items_center()
-            .gap(px(8.0))
-            .p(px(8.0))
-            .bg(rgb(t.base.plate))
-            .border_1()
-            .border_color(rgb(t.rule));
-        for (key, description) in hints {
-            strip = strip.child(vfd::keycap(key, description, &t));
-        }
-        strip = strip.child(view().flex_1());
-        if let Some(status) = status {
-            let color = if status.ends_with("stopped.") {
-                t.base.ok
-            } else {
-                t.base.hot
-            };
-            strip = strip.child(
-                text(status)
-                    .test_id("operation-status")
-                    .text_size(px(10.0))
-                    .text_color(rgb(color)),
-            );
-        }
-        strip
-    })
+    let hints = shown_hints(
+        status.is_some(),
+        model.palette_open.get(),
+        breakdown,
+        keys.table.compact.get(),
+    );
+    (hints, status)
 }
 
 #[cfg(test)]

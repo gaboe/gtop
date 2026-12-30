@@ -25,10 +25,10 @@ nsh-core = { git = "https://github.com/longbridge/nsh", branch = "main" }
 nsh-base = { git = "https://github.com/longbridge/nsh", branch = "main", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-nsh-platform-macos = { git = "https://github.com/longbridge/nsh", branch = "main", default-features = false }
+nsh-platform-macos = { git = "https://github.com/longbridge/nsh", branch = "main", default-features = false, features = ["js"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-nsh-platform-linux = { git = "https://github.com/longbridge/nsh", branch = "main", default-features = false }
+nsh-platform-linux = { git = "https://github.com/longbridge/nsh", branch = "main", default-features = false, features = ["js"] }
 
 [dev-dependencies]
 gtop-model = { path = "../gtop-model", features = ["test-data"] }

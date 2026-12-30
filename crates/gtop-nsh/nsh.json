@@ -1,0 +1,8 @@
+{
+  "name": "gtop",
+  "id": "dev.gtop.nsh",
+  "rust": ".",
+  "capabilities": {
+    "application": true
+  }
+}

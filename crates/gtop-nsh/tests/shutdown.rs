@@ -8,6 +8,8 @@
 //! one minute: the only save before the quit is the one of the first sample,
 //! and any later sample on disk was saved by the quit.
 
+mod common;
+
 use std::{
     path::{Path, PathBuf},
     sync::{
@@ -24,16 +26,13 @@ use gtop_model::{
     palette::{CpuScale, Settings},
 };
 use gtop_nsh::{
-    AppConfig, AppModel, Source,
+    AppConfig, Source,
     refresh::{self, DEFAULT_INTERVAL},
-    screen_with,
 };
 use nsh_core::{Size, prelude::*};
-use nsh_engine::EngineConfig;
-use nsh_testing::{Headless, windowed_root};
+use nsh_testing::Headless;
 
-/// The config the next `Shell` mounts, and the history store it hands back.
-static CONFIG: Mutex<Option<AppConfig>> = Mutex::new(None);
+/// The history store of the app `launch` started.
 static HISTORY: Mutex<Option<Arc<Mutex<History>>>> = Mutex::new(None);
 static ONE_APP: Mutex<()> = Mutex::new(());
 /// While set, the fixture takes a long time to collect its snapshot, as a slow
@@ -48,27 +47,6 @@ fn fixture_snapshot() -> gtop_core::Snapshot {
         std::thread::sleep(Duration::from_millis(1500));
     }
     gtop_model::test_data::snapshot()
-}
-
-#[component]
-fn Shell() -> impl IntoElement {
-    let config = CONFIG.lock().unwrap().clone().expect("a config to mount");
-    let (model, events, settings_events) = AppModel::new(&config);
-    refresh::start(&config, &model, events);
-    refresh::start_settings_writer(config.support_dir.clone(), settings_events, &model);
-    *HISTORY.lock().unwrap() = Some(model.history.clone());
-    let edit = model.clone();
-    view()
-        .flex_1()
-        .flex_col()
-        .child(
-            view()
-                .test_id("core-scale")
-                .h(px(20.0))
-                .on_press(move || edit.edit_settings(|s| s.cpu_scale = CpuScale::Core))
-                .child(text("core scale")),
-        )
-        .child(screen_with(&model, config))
 }
 
 struct Run {
@@ -93,11 +71,18 @@ fn launch(support: &Path, interval: Duration) -> Run {
         probe: Default::default(),
     };
     let probe = config.probe.clone();
-    *CONFIG.lock().unwrap() = Some(config);
-    let engine = EngineConfig {
-        viewport: Size::new(px(1480.0), px(930.0)),
-        ..EngineConfig::new(windowed_root::<Shell>())
-    };
+    let app = common::app_with(config, |model| {
+        *HISTORY.lock().unwrap() = Some(model.history.clone());
+        let edit = model.clone();
+        Some(
+            view()
+                .test_id("core-scale")
+                .h(px(20.0))
+                .on_press(move || edit.edit_settings(|s| s.cpu_scale = CpuScale::Core))
+                .child(text("core scale")),
+        )
+    });
+    let engine = common::engine(app, Size::new(px(1480.0), px(930.0)));
     let mut app = Headless::start(engine).unwrap();
     app.first_render().unwrap();
     let history = HISTORY

@@ -367,7 +367,6 @@ fn gallery(t: Tokens) -> impl IntoElement {
                 .child(vfd::lamp(t.base.ok, true, &t).test_id("lamp-on"))
                 .child(vfd::lamp(t.base.ok, false, &t).test_id("lamp-off")),
         )
-        .child(vfd::keycap("ESC", "close", &t))
         .child(vfd::label("CPU", live))
         .child(vfd::rack_button("KILL · X", live).test_id("button"))
         .child(
@@ -422,7 +421,7 @@ fn texts(app: &Headless) -> Vec<String> {
 fn amber_shows_the_ghost_digits_and_aluminium_does_not() {
     let amber = texts(&mount::<AmberGallery>());
     let aluminium = texts(&mount::<AluminiumGallery>());
-    for shown in ["1234", "98", "72", "42", "ESC", "close", "KILL · X"] {
+    for shown in ["1234", "98", "72", "42", "KILL · X"] {
         assert!(
             amber.iter().any(|t| t.trim() == shown),
             "amber lacks {shown}: {amber:?}"

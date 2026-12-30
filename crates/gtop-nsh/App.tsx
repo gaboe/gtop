@@ -1,0 +1,57 @@
+// The window of gtop and the three slots of its layout: the tower, the main area and
+// the side panels. The model, its tasks and the views in the slots are Rust.
+import {
+  AppHost,
+  DiskPane,
+  Frame,
+  type FrameView,
+  HistoryPane,
+  KillQuestion,
+  SidePane,
+  TowerPane,
+} from "gtop/native";
+import { mount, signal, View } from "nsh";
+import { Application, Window } from "nsh/desktop";
+import { KeyStrip } from "./ui/KeyStrip";
+import { windowOptions } from "./ui/window";
+
+function App() {
+  // Rust answers one turn after the call, so the window and its owner do not wait for it.
+  const answer = signal<{ read: () => FrameView | null } | null>(null);
+  Frame.view().then((read) => answer.set({ read }));
+  const frame = () => answer()?.read();
+  return (
+    <Window {...windowOptions} closeOnPress={false} onClosePress={() => Application.quit()}>
+      <AppHost>
+        <View
+          testID="root"
+          style={{
+            flex: 1,
+            flexDirection: "row",
+            padding: 10,
+            gap: 8,
+            backgroundColor: frame()?.ground,
+            color: frame()?.silk,
+            fontFamily: "JetBrains Mono",
+            fontSize: 12,
+          }}
+          onLayout={({ bounds }) => Frame.firstLayout(bounds.size.width, bounds.size.height)}
+        >
+          <View testID="tower" style={{ width: 300, flexShrink: 0, minHeight: 0 }}>
+            <TowerPane />
+          </View>
+          <View testID="main" style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
+            <HistoryPane />
+            <If when={frame()?.confirmingKill} else={<If when={frame()}>{(view) => <KeyStrip view={view()} />}</If>}>
+              <KillQuestion />
+            </If>
+            <DiskPane />
+          </View>
+          <SidePane />
+        </View>
+      </AppHost>
+    </Window>
+  );
+}
+
+mount(App);

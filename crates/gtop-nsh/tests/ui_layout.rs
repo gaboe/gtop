@@ -5,6 +5,8 @@
 //! What no headless run shows: the glyphs themselves. The layout frames and the
 //! resolved text styles are what these tests can hold on to.
 
+mod common;
+
 use std::{
     path::Path,
     sync::{Mutex, MutexGuard},
@@ -14,22 +16,16 @@ use std::{
 use gtop_model::format::tracked;
 use gtop_nsh::{
     AppConfig, Source,
-    app::ROOT_PADDING,
     refresh::DEFAULT_INTERVAL,
     theme::{ARCHIVO_DISPLAY, ARCHIVO_LABELS, DOTO_DISPLAY, JETBRAINS_MONO, SILKSCREEN},
 };
 use nsh_core::{Bounds, Points, Size, prelude::*};
-use nsh_engine::EngineConfig;
-use nsh_testing::{Headless, windowed_root};
+use nsh_testing::Headless;
 
-static CONFIG: Mutex<Option<AppConfig>> = Mutex::new(None);
+/// Padding of the window's root, in points (`App.tsx`).
+const ROOT_PADDING: f32 = 10.0;
+
 static ONE_APP: Mutex<()> = Mutex::new(());
-
-#[component]
-fn Shell() -> impl IntoElement {
-    let config = CONFIG.lock().unwrap().clone().expect("a config to mount");
-    gtop_nsh::screen(config)
-}
 
 fn launch(dir: &Path, width: f32, height: f32) -> (Headless, MutexGuard<'static, ()>) {
     let config = AppConfig {
@@ -41,11 +37,8 @@ fn launch(dir: &Path, width: f32, height: f32) -> (Headless, MutexGuard<'static,
         probe: Default::default(),
     };
     let guard = ONE_APP.lock().unwrap_or_else(|e| e.into_inner());
-    *CONFIG.lock().unwrap() = Some(config);
-    let engine = EngineConfig {
-        viewport: Size::new(px(width), px(height)),
-        ..EngineConfig::new(windowed_root::<Shell>())
-    };
+    let app = common::app_with(config, |_| None);
+    let engine = common::engine(app, Size::new(px(width), px(height)));
     let mut app = Headless::start(engine).unwrap();
     app.first_render().unwrap();
     app.wait(Duration::from_millis(500)).unwrap();

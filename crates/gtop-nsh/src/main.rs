@@ -2,7 +2,7 @@
 //! quits the app cleanly after that time, for the measurement script.
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-fn main() -> impl std::process::Termination {
+fn main() -> std::process::ExitCode {
     use gtop_model::palette::Settings;
     #[cfg(target_os = "linux")]
     use nsh_platform_linux as platform;
@@ -25,22 +25,40 @@ fn main() -> impl std::process::Termination {
             });
         }
     }
+    let path = gtop_nsh::bundle_path(
+        &std::env::current_exe().unwrap_or_default(),
+        std::env::var_os("GTOP_NSH_BUNDLE_DIR"),
+    );
+    let bundle = match platform::Bundle::read(&path) {
+        Ok(bundle) => bundle,
+        Err(error) => {
+            eprintln!(
+                "gtop cannot read its interface at {}: {error}. Install gtop again, or set \
+                 GTOP_NSH_BUNDLE_DIR to the output folder of `nsh build`.",
+                path.display()
+            );
+            return std::process::ExitCode::FAILURE;
+        }
+    };
     gtop_nsh::refresh::read_system_early();
     let support_dir = gtop_nsh::refresh::default_support_dir();
     let tokens = Settings::load_from(&support_dir.join("palette.json"))
         .base()
         .tokens();
-    platform::run_app(
-        platform::AppSource::Rust(platform::Root::of::<gtop_nsh::App>()),
+    platform::set_ui_sets(gtop_nsh::ui_sets());
+    let exit = platform::run_app(
+        platform::AppSource::Bundle(bundle),
         platform::AppOptions {
             title: "gtop".to_owned(),
             app_id: "dev.gtop.nsh".to_owned(),
             size: gtop_nsh::WINDOW_SIZE,
             appearance: gtop_nsh::theme::appearance(&tokens),
             data_dir: Some(support_dir.join("nsh")),
+            limits: platform::Limits::standalone(),
             ..Default::default()
         },
-    )
+    );
+    std::process::Termination::report(exit)
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]

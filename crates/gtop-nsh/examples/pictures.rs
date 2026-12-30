@@ -3,12 +3,13 @@
 //! except gtop's own row, which carries the averages the installed app has recorded.
 //!
 //! `pictures <live|detail> <palette index> <empty folder>` opens the window and keeps the
-//! scene's day of history in the folder.
+//! scene's day of history in the folder. It runs the TSX app that `nsh build crates/gtop-nsh`
+//! wrote, or the one in `GTOP_NSH_BUNDLE_DIR`.
 //! `cargo xtask pictures` draws every picture.
 
 use std::{
     collections::{BTreeMap, VecDeque},
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::OnceLock,
     time::Duration,
 };
@@ -23,11 +24,7 @@ use gtop_model::{
     model::ProcessKey,
     test_data,
 };
-use gtop_nsh::{AppConfig, AppModel, Source, WINDOW_SIZE, refresh, screen_with, window_attributes};
-use nsh_core::{
-    element::desktop::{quit, window as app_window},
-    prelude::*,
-};
+use gtop_nsh::{AppConfig, Source, WINDOW_SIZE};
 #[cfg(target_os = "linux")]
 use nsh_platform_linux as platform;
 #[cfg(target_os = "macos")]
@@ -419,35 +416,6 @@ fn trace(now: f64) -> VecDeque<(f64, f32)> {
         .collect()
 }
 
-fn content() -> impl IntoElement {
-    let shot = shot();
-    let config = AppConfig {
-        source: Source::Fixture { snapshot },
-        support_dir: shot.folder.clone(),
-        ..AppConfig::system()
-    };
-    let (model, events, settings) = AppModel::new(&config);
-    model.edit_settings(|settings| settings.active = shot.palette);
-    if shot.detail {
-        let key = ProcessKey::from(&process(&SCENE[0]));
-        model.traces.borrow_mut().insert(key, trace(format::now()));
-        model.selected.set(Some(key));
-    }
-    refresh::start(&config, &model, events);
-    refresh::start_settings_writer(config.support_dir.clone(), settings, &model);
-    screen_with(&model, config)
-}
-
-#[component]
-fn Pictures() -> impl IntoElement {
-    app_window()
-        .id("main")
-        .title("gtop")
-        .attributes(window_attributes())
-        .on_close_press(|_| quit())
-        .content(content)
-}
-
 fn main() -> impl std::process::Termination {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [view, palette, folder] = args.as_slice() else {
@@ -464,13 +432,36 @@ fn main() -> impl std::process::Termination {
     let history = serde_json::json!({ "buckets": day(now) });
     std::fs::create_dir_all(&shot.folder).expect("the folder");
     std::fs::write(shot.folder.join("history.json"), history.to_string()).expect("the history");
+    let config = AppConfig {
+        source: Source::Fixture { snapshot },
+        support_dir: shot.folder.clone(),
+        ..AppConfig::system()
+    };
+    gtop_nsh::tsx::prepare(config, |model| {
+        let shot = self::shot();
+        model.edit_settings(|settings| settings.active = shot.palette);
+        if shot.detail {
+            let key = ProcessKey::from(&process(&SCENE[0]));
+            model.traces.borrow_mut().insert(key, trace(format::now()));
+            model.selected.set(Some(key));
+        }
+        None
+    });
+    let dir = std::env::var_os("GTOP_NSH_BUNDLE_DIR").map_or_else(
+        || Path::new(env!("CARGO_MANIFEST_DIR")).join(".nsh/out"),
+        PathBuf::from,
+    );
+    let bundle = platform::Bundle::read(&dir.join("bundle.js"))
+        .expect("the TSX app: build it with `nsh build crates/gtop-nsh`");
+    platform::set_ui_sets(gtop_nsh::ui_sets());
     platform::run_app(
-        platform::AppSource::Rust(platform::Root::of::<Pictures>()),
+        platform::AppSource::Bundle(bundle),
         platform::AppOptions {
             title: "gtop".to_owned(),
             app_id: "dev.gtop.pictures".to_owned(),
             size: WINDOW_SIZE,
             data_dir: Some(shot.folder.join("nsh")),
+            limits: platform::Limits::standalone(),
             ..Default::default()
         },
     )

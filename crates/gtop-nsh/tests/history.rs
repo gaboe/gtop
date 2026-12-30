@@ -7,6 +7,8 @@
 //! pointer position in the harness here), and a drag of a column's edge. Those are
 //! the windowed measurement's step.
 
+mod common;
+
 use std::{
     path::Path,
     sync::{Arc, Mutex, MutexGuard, atomic::Ordering},
@@ -16,33 +18,15 @@ use std::{
 use gtop_model::{format, history::History, test_data};
 use gtop_nsh::{AppConfig, Probe, Source, theme::ARCHIVO_LABELS};
 use nsh_core::{Bounds, Point, Points, Size, prelude::*};
-use nsh_engine::EngineConfig;
-use nsh_testing::{Headless, windowed_root};
+use nsh_testing::Headless;
 
-/// The config the next \`Shell\` mounts; one test at a time owns it.
-static CONFIG: Mutex<Option<AppConfig>> = Mutex::new(None);
 static ONE_APP: Mutex<()> = Mutex::new(());
 /// Time between two samples.
 const INTERVAL: Duration = Duration::from_millis(200);
 
-#[component]
-fn Shell() -> impl IntoElement {
-    let config = CONFIG.lock().unwrap().clone().expect("a config to mount");
-    gtop_nsh::screen(config)
-}
-
-/// The store the next `HeldShell` mounted, so a test can hold its lock and stall the reads.
+/// The store of the app `launch_held` started, so a test can hold its lock and stall the
+/// reads.
 static HELD: Mutex<Option<Arc<Mutex<History>>>> = Mutex::new(None);
-
-#[component]
-fn HeldShell() -> impl IntoElement {
-    let config = CONFIG.lock().unwrap().clone().expect("a config to mount");
-    let (model, events, settings_events) = gtop_nsh::AppModel::new(&config);
-    gtop_nsh::refresh::start(&config, &model, events);
-    gtop_nsh::refresh::start_settings_writer(config.support_dir.clone(), settings_events, &model);
-    *HELD.lock().unwrap() = Some(model.history.clone());
-    gtop_nsh::screen_with(&model, config)
-}
 
 fn launch(support_dir: &Path) -> (Headless, Arc<Probe>, MutexGuard<'static, ()>) {
     let config = AppConfig {
@@ -55,11 +39,8 @@ fn launch(support_dir: &Path) -> (Headless, Arc<Probe>, MutexGuard<'static, ()>)
     };
     let probe = config.probe.clone();
     let guard = ONE_APP.lock().unwrap_or_else(|e| e.into_inner());
-    *CONFIG.lock().unwrap() = Some(config);
-    let engine = EngineConfig {
-        viewport: Size::new(px(1480.0), px(930.0)),
-        ..EngineConfig::new(windowed_root::<Shell>())
-    };
+    let app = common::app_with(config, |_| None);
+    let engine = common::engine(app, Size::new(px(1480.0), px(930.0)));
     let mut app = Headless::start(engine).unwrap();
     app.first_render().unwrap();
     (app, probe, guard)
@@ -76,11 +57,11 @@ fn launch_held(support_dir: &Path) -> (Headless, Arc<Probe>, MutexGuard<'static,
     };
     let probe = config.probe.clone();
     let guard = ONE_APP.lock().unwrap_or_else(|e| e.into_inner());
-    *CONFIG.lock().unwrap() = Some(config);
-    let engine = EngineConfig {
-        viewport: Size::new(px(1480.0), px(930.0)),
-        ..EngineConfig::new(windowed_root::<HeldShell>())
-    };
+    let app = common::app_with(config, |model| {
+        *HELD.lock().unwrap() = Some(model.history.clone());
+        None
+    });
+    let engine = common::engine(app, Size::new(px(1480.0), px(930.0)));
     let mut app = Headless::start(engine).unwrap();
     app.first_render().unwrap();
     (app, probe, guard)

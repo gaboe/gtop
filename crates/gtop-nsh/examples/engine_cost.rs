@@ -1,14 +1,18 @@
 //! P3 of the NSH comparison: the full NSH app on the headless engine, with no AppKit.
-//! `cargo run --release -p gtop-nsh --example engine_cost -- --seconds 120`
-//! Prints one JSON line: samples taken, the CPU cost per app second, and per
+//! `nsh build crates/gtop-nsh --release`, then
+//! `cargo run --release -p gtop-nsh --example engine_cost -- --seconds 120 [--active]`
+//! Prints one JSON line: the time to the first layout and to the first process row,
+//! samples taken, the CPU cost per app second, and per
 //! tick the views NSH created and deleted, the canvases it redrew and the texts
 //! it prepared and measured (counted at the text engine and on the mount batches). The NSH
-//! platform cost is the windowed run minus this line.
+//! platform cost is the windowed run minus this line. `--active` presses a sort
+//! header, a process row, its close button and the history spans, one every two
+//! seconds; without it the live view is left alone.
 
 use std::ops::Range;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use gtop_model::perf;
@@ -17,12 +21,22 @@ use nsh_core::{
     ApproxTextEngine, AttachmentAlignments, AttributedText, Bounds, MountItem, Point, Points, Size,
     TextEngine, TextLayout, TextLine, TextOptions, TextPosition, prelude::*,
 };
-use nsh_engine::EngineConfig;
-use nsh_testing::{Headless, windowed_root};
+use nsh_engine::{App, Bundle, EngineConfig, Limits};
+use nsh_testing::Headless;
 
-/// The probe and the support folder the component reads; set before the engine starts.
-static PROBE: OnceLock<Arc<Probe>> = OnceLock::new();
-static SUPPORT: OnceLock<PathBuf> = OnceLock::new();
+/// A process row of the live table.
+const ROW: &str = "label:/ PID [0-9]+ / >> nth=0";
+/// What `--active` presses, in turn: a sort, a row, its close button, a span of
+/// the history and back.
+const STEPS: [&str; 6] = [
+    "id:header-memory",
+    ROW,
+    "id:close-details",
+    "id:view-1h",
+    "id:view-live",
+    "id:header-cpu",
+];
+const STEP_EVERY: Duration = Duration::from_secs(2);
 
 /// Texts prepared and measured by the engine, views created and deleted by the batches.
 static PREPARES: AtomicU64 = AtomicU64::new(0);
@@ -117,25 +131,31 @@ impl TextEngine for Counting {
     }
 }
 
-#[component]
-fn Engine() -> impl IntoElement {
-    gtop_nsh::screen(AppConfig {
-        source: Source::System,
-        support_dir: SUPPORT.get().cloned().unwrap_or_default(),
-        interval: DEFAULT_INTERVAL,
-        probe: PROBE.get().cloned().unwrap_or_default(),
-    })
-}
-
 fn main() {
-    let seconds = seconds_arg();
+    let (seconds, active) = arguments();
     let support = tempfile::tempdir().expect("a temporary support folder");
     let probe = Arc::new(Probe::default());
-    let _ = SUPPORT.set(support.path().to_path_buf());
-    let _ = PROBE.set(probe.clone());
+    gtop_nsh::tsx::prepare(
+        AppConfig {
+            source: Source::System,
+            support_dir: support.path().to_path_buf(),
+            interval: DEFAULT_INTERVAL,
+            probe: probe.clone(),
+        },
+        |_| None,
+    );
+    let dir = std::env::var_os("GTOP_NSH_BUNDLE_DIR").map_or_else(
+        || Path::new(env!("CARGO_MANIFEST_DIR")).join(".nsh/out"),
+        PathBuf::from,
+    );
+    let start = Instant::now();
+    let bundle = Bundle::read(&dir.join("bundle.js"))
+        .expect("the TSX app: build it with `nsh build crates/gtop-nsh --release`");
     let config = EngineConfig {
         viewport: Size::new(px(1480.0), px(930.0)),
-        ..EngineConfig::new(windowed_root::<Engine>())
+        ui_sets: gtop_nsh::ui_sets(),
+        limits: Limits::standalone(),
+        ..EngineConfig::new(App::from(bundle))
     };
     let mut app = Headless::start_with_text_engine(config, || Counting).unwrap();
     app.observe(|_, batch| {
@@ -149,12 +169,33 @@ fn main() {
         }
     });
     app.first_render().unwrap();
+    app.wait_for(ROW).unwrap();
+    let first_row = start.elapsed();
     app.wait(Duration::from_secs(5)).unwrap();
+    let first_layout = probe
+        .first_layout
+        .lock()
+        .unwrap()
+        .map(|(at, _)| at.duration_since(start));
 
     let ticks_before = probe.ticks.load(Ordering::Acquire);
     let counts = counters();
     let (cpu0, started) = (perf::process_cpu_seconds(), Instant::now());
-    app.wait(Duration::from_secs(seconds)).unwrap();
+    let mut missed_steps = 0_u32;
+    if active {
+        let end = started + Duration::from_secs(seconds);
+        let mut steps = STEPS.iter().cycle();
+        while Instant::now() < end {
+            // A step the screen does not offer, such as the close button of a row
+            // that left, is counted and skipped.
+            let step = steps.next().expect("a cycle has no end");
+            missed_steps += u32::from(app.press(step).is_err());
+            app.wait(STEP_EVERY.min(end.saturating_duration_since(Instant::now())))
+                .unwrap();
+        }
+    } else {
+        app.wait(Duration::from_secs(seconds)).unwrap();
+    }
     let wall = started.elapsed().as_secs_f64();
     let ticks = probe.ticks.load(Ordering::Acquire) - ticks_before;
     let cpu = cpu0
@@ -167,7 +208,9 @@ fn main() {
         |value: Option<f64>| value.map_or("null".to_owned(), |value| format!("{value:.3}"));
     let per_tick = |count: u64| format!("{:.1}", count as f64 / ticks.max(1) as f64);
     println!(
-        "{{\"probe\":\"engine_cost\",\"seconds\":{seconds},\"ticks\":{ticks},\"wall_seconds\":{wall:.3},\"cpu_seconds\":{},\"cpu_ms_per_s\":{},\"creates\":{creates},\"deletes\":{deletes},\"prepares\":{prepares},\"measures\":{measures},\"canvases\":{canvases},\"creates_per_tick\":{},\"deletes_per_tick\":{},\"prepares_per_tick\":{},\"measures_per_tick\":{},\"canvases_per_tick\":{}}}",
+        "{{\"probe\":\"engine_cost\",\"active\":{active},\"missed_steps\":{missed_steps},\"first_layout_ms\":{},\"first_row_ms\":{:.1},\"seconds\":{seconds},\"ticks\":{ticks},\"wall_seconds\":{wall:.3},\"cpu_seconds\":{},\"cpu_ms_per_s\":{},\"creates\":{creates},\"deletes\":{deletes},\"prepares\":{prepares},\"measures\":{measures},\"canvases\":{canvases},\"creates_per_tick\":{},\"deletes_per_tick\":{},\"prepares_per_tick\":{},\"measures_per_tick\":{},\"canvases_per_tick\":{}}}",
+        number(first_layout.map(|at| at.as_secs_f64() * 1000.0)),
+        first_row.as_secs_f64() * 1000.0,
         number(cpu),
         number(cpu.map(|cpu| cpu * 1000.0 / wall)),
         per_tick(creates),
@@ -183,16 +226,21 @@ fn counters() -> [u64; 5] {
     [&CREATES, &DELETES, &PREPARES, &MEASURES, &CANVASES].map(|count| count.load(Ordering::Relaxed))
 }
 
-/// The value of `--seconds`, 60 when absent.
-fn seconds_arg() -> u64 {
+/// The value of `--seconds`, 60 when absent, and whether `--active` is given.
+fn arguments() -> (u64, bool) {
     let mut args = std::env::args().skip(1);
-    let mut seconds = 60;
+    let (mut seconds, mut active) = (60, false);
     while let Some(arg) = args.next() {
-        assert_eq!(arg, "--seconds", "the only flag is --seconds N");
-        seconds = args
-            .next()
-            .and_then(|value| value.parse().ok())
-            .expect("--seconds takes a whole number");
+        match arg.as_str() {
+            "--active" => active = true,
+            "--seconds" => {
+                seconds = args
+                    .next()
+                    .and_then(|value| value.parse().ok())
+                    .expect("--seconds takes a whole number");
+            }
+            _ => panic!("the flags are --seconds N and --active"),
+        }
     }
-    seconds
+    (seconds, active)
 }

@@ -1,5 +1,5 @@
 //! The VFD primitives of the rack: lit text, unit glyphs, meter segments, lamps,
-//! keycaps, screws, hatch, readout wells, rack buttons and labels.
+//! screws, hatch, readout wells, rack buttons and labels.
 //!
 //! Each canvas widget has a pure `*_painter` function that records its drawing,
 //! so tests read the draw commands (`Painter::finish`) without a window. The
@@ -23,7 +23,7 @@ use nsh_core::{Bounds, Color, Point, Points, Size, element::CanvasView, prelude:
 
 use crate::{
     glow::{self, Face, Glow},
-    theme::{ARCHIVO_LABELS, DOTO_DISPLAY, SILKSCREEN},
+    theme::{ARCHIVO_LABELS, DOTO_DISPLAY},
 };
 
 /// Overflow ticks a CPU meter has.
@@ -456,34 +456,6 @@ pub fn lamp(color: u32, active: bool, t: &Tokens) -> View {
     } else {
         lamp
     }
-}
-
-/// A keyboard hint: the key in a box, then what it does.
-pub fn keycap(key: &str, description: &str, t: &Tokens) -> View {
-    view()
-        .flex_row()
-        .items_center()
-        .gap(px(5.))
-        .child(
-            view()
-                .border_1()
-                .border_color(rgb(t.rule_hi))
-                .px(px(4.))
-                .py(px(1.))
-                .child(
-                    text(key.to_string())
-                        .font_family(SILKSCREEN)
-                        .text_size(px(8.))
-                        .text_color(rgb(t.base.silk))
-                        .whitespace_nowrap(),
-                ),
-        )
-        .child(
-            text(description.to_string())
-                .text_size(px(10.))
-                .text_color(rgb(t.silk_dim))
-                .whitespace_nowrap(),
-        )
 }
 
 /// The four corner screws of a panel, over its whole box. `section` names it in

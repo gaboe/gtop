@@ -2,6 +2,8 @@
 //! (and its trace) with it, at the sample that no longer lists it, and the sort
 //! leaving COMMAND gives back the displays of the rows out of view.
 
+mod common;
+
 use std::{
     path::Path,
     sync::{
@@ -13,20 +15,14 @@ use std::{
 
 use gtop_core::Snapshot;
 use gtop_model::test_data;
-use gtop_nsh::{
-    AppConfig, AppModel, Source,
-    refresh::{self, DEFAULT_INTERVAL},
-    screen_with,
-};
+use gtop_nsh::{AppConfig, Source, refresh::DEFAULT_INTERVAL};
 use nsh_core::{
     Size,
     platform::{Idiom, Os},
     prelude::*,
 };
-use nsh_engine::EngineConfig;
-use nsh_testing::{Headless, windowed_root};
+use nsh_testing::Headless;
 
-static CONFIG: Mutex<Option<AppConfig>> = Mutex::new(None);
 static ONE_APP: Mutex<()> = Mutex::new(());
 /// Whether the fixture lists only its first process.
 static ONLY_FIRST: AtomicBool = AtomicBool::new(false);
@@ -48,37 +44,24 @@ fn snapshot() -> Snapshot {
     snapshot
 }
 
-#[component]
-fn Shell() -> impl IntoElement {
-    let config = CONFIG.lock().unwrap().clone().expect("a config to mount");
-    let (model, events, settings_events) = AppModel::new(&config);
-    refresh::start(&config, &model, events);
-    refresh::start_settings_writer(config.support_dir.clone(), settings_events, &model);
-    let (ticks, commands) = (model.ticks, model.commands.clone());
-    view()
-        .flex_1()
-        .flex_col()
-        .child(text(move || {
-            let _ = ticks.get();
-            format!("displays={}", commands.borrow().len())
-        }))
-        .child(screen_with(&model, config))
-}
-
 fn launch(support: &Path) -> (Headless, MutexGuard<'static, ()>) {
     let guard = ONE_APP.lock().unwrap_or_else(|e| e.into_inner());
     ONLY_FIRST.store(false, Ordering::SeqCst);
     MANY.store(false, Ordering::SeqCst);
-    *CONFIG.lock().unwrap() = Some(AppConfig {
+    let config = AppConfig {
         source: Source::Fixture { snapshot },
         support_dir: support.to_path_buf(),
         interval: DEFAULT_INTERVAL,
         probe: Default::default(),
-    });
-    let mut engine = EngineConfig {
-        viewport: Size::new(px(1480.0), px(930.0)),
-        ..EngineConfig::new(windowed_root::<Shell>())
     };
+    let app = common::app_with(config, |model| {
+        let (ticks, commands) = (model.ticks, model.commands.clone());
+        Some(view().child(text(move || {
+            let _ = ticks.get();
+            format!("displays={}", commands.borrow().len())
+        })))
+    });
+    let mut engine = common::engine(app, Size::new(px(1480.0), px(930.0)));
     engine.environment.os = Os::MacOs;
     engine.environment.idiom = Idiom::Desktop;
     let mut app = Headless::start(engine).unwrap();

@@ -2,6 +2,8 @@
 //! out: the one sample comes when the process
 //! is gone, however long that takes. Each kill follows only its own process.
 
+mod common;
+
 use std::{
     path::Path,
     sync::{Arc, Mutex, MutexGuard, atomic::Ordering},
@@ -11,22 +13,19 @@ use std::{
 use gtop_core::Snapshot;
 use gtop_model::{model::ProcessKey, test_data};
 use gtop_nsh::{
-    AppConfig, AppModel, Source,
+    AppConfig, Source,
     details::{
         fixture_exit_delay, fixture_exited, fixture_kills, fixture_reset, fixture_stop_polls,
     },
-    refresh::{self, DEFAULT_INTERVAL},
-    screen_with,
+    refresh::DEFAULT_INTERVAL,
 };
 use nsh_core::{
     Size,
     platform::{Idiom, Os},
     prelude::*,
 };
-use nsh_engine::EngineConfig;
-use nsh_testing::{Headless, windowed_root};
+use nsh_testing::Headless;
 
-static CONFIG: Mutex<Option<AppConfig>> = Mutex::new(None);
 static ONE_APP: Mutex<()> = Mutex::new(());
 
 /// The test snapshot without the processes a kill took out.
@@ -37,32 +36,19 @@ fn snapshot() -> Snapshot {
     snapshot
 }
 
-#[component]
-fn Shell() -> impl IntoElement {
-    let config = CONFIG.lock().unwrap().clone().expect("a config to mount");
-    let (model, events, settings_events) = AppModel::new(&config);
-    refresh::start(&config, &model, events);
-    refresh::start_settings_writer(config.support_dir.clone(), settings_events, &model);
-    let ticks = model.ticks;
-    view()
-        .flex_1()
-        .flex_col()
-        .child(text(move || format!("ticks={}", ticks.get())))
-        .child(screen_with(&model, config))
-}
-
 fn launch(support: &Path) -> (Headless, MutexGuard<'static, ()>) {
     let guard = ONE_APP.lock().unwrap_or_else(|e| e.into_inner());
-    *CONFIG.lock().unwrap() = Some(AppConfig {
+    let config = AppConfig {
         source: Source::Fixture { snapshot },
         support_dir: support.to_path_buf(),
         interval: DEFAULT_INTERVAL,
         probe: Default::default(),
-    });
-    let mut engine = EngineConfig {
-        viewport: Size::new(px(1480.0), px(930.0)),
-        ..EngineConfig::new(windowed_root::<Shell>())
     };
+    let app = common::app_with(config, |model| {
+        let ticks = model.ticks;
+        Some(view().child(text(move || format!("ticks={}", ticks.get()))))
+    });
+    let mut engine = common::engine(app, Size::new(px(1480.0), px(930.0)));
     engine.environment.os = Os::MacOs;
     engine.environment.idiom = Idiom::Desktop;
     let mut app = Headless::start(engine).unwrap();

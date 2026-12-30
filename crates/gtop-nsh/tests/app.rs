@@ -8,6 +8,8 @@
 //! The test shell starts the model itself to keep handles on it: probes print its
 //! signals as texts, and two hidden buttons set the palette and the moment.
 
+mod common;
+
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::{
     path::{Path, PathBuf},
@@ -23,12 +25,10 @@ use gtop_model::{
 use gtop_nsh::{
     AppConfig, AppModel, Source,
     disk::{Explorer, install},
-    refresh::{self, DEFAULT_INTERVAL},
-    screen_with,
+    refresh::DEFAULT_INTERVAL,
 };
 use nsh_core::{Size, prelude::*};
-use nsh_engine::EngineConfig;
-use nsh_testing::{Headless, windowed_root};
+use nsh_testing::Headless;
 
 struct Setup {
     config: AppConfig,
@@ -38,7 +38,6 @@ struct Setup {
     history_busy: bool,
 }
 
-static SETUP: Mutex<Option<Setup>> = Mutex::new(None);
 static ONE_APP: Mutex<()> = Mutex::new(());
 /// Set by a test to open the palette while the explorer covers the window's buttons.
 static OPEN_PALETTE: AtomicBool = AtomicBool::new(false);
@@ -61,23 +60,11 @@ fn keep_history_busy(model: &AppModel) {
     holds.recv().unwrap();
 }
 
-#[component]
-fn Shell() -> impl IntoElement {
-    let (config, scan_root, history_busy) = {
-        let setup = SETUP.lock().unwrap();
-        let setup = setup.as_ref().expect("a setup to mount");
-        (
-            setup.config.clone(),
-            setup.scan_root.clone(),
-            setup.history_busy,
-        )
-    };
-    let (model, events, settings_events) = AppModel::new(&config);
+/// The probes and the two hidden buttons above the app.
+fn shell(model: &AppModel, scan_root: PathBuf, history_busy: bool) -> Option<View> {
     if history_busy {
-        keep_history_busy(&model);
+        keep_history_busy(model);
     }
-    refresh::start(&config, &model, events);
-    refresh::start_settings_writer(config.support_dir.clone(), settings_events, &model);
     install(Owner::detached().run(|| Explorer::new(scan_root, Arc::default())));
     let (selected, palette_open, moment) = (model.selected, model.palette_open, model.moment);
     let (toggle, set_moment, later) = (model.clone(), model.clone(), model.clone());
@@ -89,39 +76,35 @@ fn Shell() -> impl IntoElement {
             }
         }
     });
-    view()
-        .flex_1()
-        .flex_col()
-        .child(
-            view()
-                .flex_row()
-                .flex_none()
-                .h(px(20.0))
-                .gap(px(10.0))
-                .child(text(move || {
-                    format!("selected={}", selected.get().map_or(0, |key| key.pid))
-                }))
-                .child(text(move || format!("palette={}", palette_open.get())))
-                .child(text(move || format!("moment={}", moment.get().is_some())))
-                .child(
-                    view()
-                        .test_id("toggle-palette")
-                        .on_press(move || toggle.palette_open.update(|open| *open = !*open))
-                        .child(text("toggle palette")),
-                )
-                .child(
-                    view()
-                        .test_id("set-moment")
-                        .on_press(move || {
-                            set_moment.moment.set(Some(MomentSelection {
-                                start_minute: 1,
-                                step: 1,
-                            }));
-                        })
-                        .child(text("set moment")),
-                ),
-        )
-        .child(screen_with(&model, config))
+    Some(
+        view()
+            .flex_row()
+            .flex_none()
+            .h(px(20.0))
+            .gap(px(10.0))
+            .child(text(move || {
+                format!("selected={}", selected.get().map_or(0, |key| key.pid))
+            }))
+            .child(text(move || format!("palette={}", palette_open.get())))
+            .child(text(move || format!("moment={}", moment.get().is_some())))
+            .child(
+                view()
+                    .test_id("toggle-palette")
+                    .on_press(move || toggle.palette_open.update(|open| *open = !*open))
+                    .child(text("toggle palette")),
+            )
+            .child(
+                view()
+                    .test_id("set-moment")
+                    .on_press(move || {
+                        set_moment.moment.set(Some(MomentSelection {
+                            start_minute: 1,
+                            step: 1,
+                        }));
+                    })
+                    .child(text("set moment")),
+            ),
+    )
 }
 
 struct Run {
@@ -153,11 +136,13 @@ fn launch_with(config: AppConfig, scan_root: &Path) -> Run {
 
 fn launch_setup(setup: Setup) -> Run {
     let guard = ONE_APP.lock().unwrap_or_else(|e| e.into_inner());
-    *SETUP.lock().unwrap() = Some(setup);
-    let engine = EngineConfig {
-        viewport: Size::new(px(1480.0), px(930.0)),
-        ..EngineConfig::new(windowed_root::<Shell>())
-    };
+    let Setup {
+        config,
+        scan_root,
+        history_busy,
+    } = setup;
+    let app = common::app_with(config, move |model| shell(model, scan_root, history_busy));
+    let engine = common::engine(app, Size::new(px(1480.0), px(930.0)));
     let mut app = Headless::start(engine).unwrap();
     app.first_render().unwrap();
     Run { app, _guard: guard }

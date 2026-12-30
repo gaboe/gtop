@@ -1,7 +1,7 @@
-//! The gtop app on NSH (AppKit backend).
+//! The gtop app on NSH (AppKit or GTK 4).
 //!
-//! `lib.rs` owns the module list. Every later slice fills its own file and adds
-//! one line at its slot marker in `app.rs`.
+//! The window and the layout are TSX (`App.tsx`); the model, its tasks and the
+//! views are Rust, which TSX imports as `gtop/native` ([`tsx`]).
 
 pub mod app;
 pub mod confirm;
@@ -17,53 +17,59 @@ pub mod refresh;
 pub mod theme;
 pub mod tower;
 pub mod treemap;
+pub mod tsx;
 pub mod vfd;
 
-use nsh_core::{
-    Points, Size,
-    desktop::WindowAttributes,
-    element::desktop::{quit, window as app_window},
-    prelude::*,
+use std::{
+    ffi::OsString,
+    path::{Path, PathBuf},
 };
 
-pub use app::{AppModel, screen, screen_with};
+use nsh_core::prelude::*;
+
+pub use app::AppModel;
 pub use refresh::{AppConfig, Probe, Source};
 
-/// The window's content size when it opens, in points.
+/// The window's content size when it opens, in points. `App.tsx` says the same.
 pub const WINDOW_SIZE: (i32, i32) = (1480, 930);
-/// The least content size the user may give the window, in points.
-pub const MIN_SIZE: (f32, f32) = (1200.0, 720.0);
 
-/// The attributes the main window sets over its defaults.
-pub fn window_attributes() -> WindowAttributes {
-    let mut attributes = WindowAttributes::default();
-    attributes.close_on_press = Some(false);
-    attributes.min_size = Some(Some(Size::new(Points(MIN_SIZE.0), Points(MIN_SIZE.1))));
-    attributes
+/// What `App.tsx` imports from `gtop/native`.
+#[native_module("gtop/native")]
+fn native(registry: &mut Registry) {
+    registry
+        .register::<tsx::AppHost>()
+        .register::<tsx::TowerPane>()
+        .register::<tsx::HistoryPane>()
+        .register::<tsx::KillQuestion>()
+        .register::<tsx::DiskPane>()
+        .register::<tsx::SidePane>()
+        .module::<tsx::Frame>();
 }
 
-/// The main window with the app in it, for the source `config` names. Its close
-/// button and Cmd+W quit the app, as nothing could open the window again. The
-/// window itself stays until then: its content saves the settings and the history.
-pub fn main_window(config: AppConfig) -> impl IntoElement {
-    app_window()
-        .id("main")
-        .title("gtop")
-        .attributes(window_attributes())
-        .on_close_press(|_| quit())
-        .content(move || screen(config.clone()))
+/// The sets of components and modules the engine that runs the TSX app serves.
+pub fn ui_sets() -> Vec<Registry> {
+    vec![
+        nsh_base::registry_of([nsh_base::parts::core as nsh_base::parts::Part]),
+        registry(),
+    ]
 }
 
-/// The app for the source `config` names: the application menu and the main window.
-pub fn app_with(config: AppConfig) -> impl IntoElement {
-    menu::install();
-    main_window(config)
-}
-
-/// The app's root: one window with the installed app in it.
-#[component]
-pub fn App() -> impl IntoElement {
-    app_with(AppConfig::system())
+/// The TSX app of the running binary `exe`: `bundle.js` in `dir` when
+/// `GTOP_NSH_BUNDLE_DIR` gives one, else in the resources of the package, `Resources/nsh`
+/// of the macOS bundle and `share/gtop/nsh` of the Linux archive.
+pub fn bundle_path(exe: &Path, dir: Option<OsString>) -> PathBuf {
+    let dir = dir.map_or_else(
+        || {
+            let above = exe.parent().and_then(Path::parent).unwrap_or(exe);
+            if cfg!(target_os = "macos") {
+                above.join("Resources/nsh")
+            } else {
+                above.join("share/gtop/nsh")
+            }
+        },
+        PathBuf::from,
+    );
+    dir.join("bundle.js")
 }
 
 #[cfg(test)]
@@ -71,8 +77,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_window_may_not_shrink_below_the_gpui_minimum() {
-        let size = window_attributes().min_size.flatten().unwrap();
-        assert_eq!((size.width.0, size.height.0), (1200.0, 720.0));
+    fn the_app_is_read_from_the_package_unless_a_folder_is_given() {
+        let exe = if cfg!(target_os = "macos") {
+            "/opt/gtop.app/Contents/MacOS/gtop"
+        } else {
+            "/opt/gtop/bin/gtop"
+        };
+        let packaged = if cfg!(target_os = "macos") {
+            "/opt/gtop.app/Contents/Resources/nsh/bundle.js"
+        } else {
+            "/opt/gtop/share/gtop/nsh/bundle.js"
+        };
+        assert_eq!(bundle_path(Path::new(exe), None), Path::new(packaged));
+        assert_eq!(
+            bundle_path(Path::new(exe), Some("/tmp/out".into())),
+            Path::new("/tmp/out/bundle.js")
+        );
     }
 }

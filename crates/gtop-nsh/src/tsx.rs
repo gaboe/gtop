@@ -1,0 +1,236 @@
+//! The TSX side of the app. `App.tsx` places [`AppHost`], the one owner of the model,
+//! its tasks, the fonts, the menu, the keys and the quit hooks, and inside it the
+//! Rust views of its three slots. The frame reads its colors and its key strip from
+//! [`Frame`]. No sample crosses to TSX.
+
+use std::{
+    sync::{Arc, Mutex, PoisonError},
+    time::Instant,
+};
+
+use nsh_core::prelude::*;
+
+use crate::{
+    app::{self, AppModel},
+    details::ProcessControl,
+    keys::{self, Keys},
+    menu,
+    refresh::{self, AppConfig, Probe},
+};
+
+/// What runs on the model before its tasks start; the view it returns shows above
+/// the frame.
+type Setup = Box<dyn FnOnce(&AppModel) -> Option<View> + Send>;
+
+static NEXT: Mutex<Option<(AppConfig, Setup)>> = Mutex::new(None);
+
+/// Gives the next [`AppHost`] of this process `config` in place of the machine and the
+/// user's folder, and runs `setup` on its model. For the tests and the examples: TSX
+/// cannot reach it.
+pub fn prepare(config: AppConfig, setup: impl FnOnce(&AppModel) -> Option<View> + Send + 'static) {
+    *NEXT.lock().unwrap_or_else(PoisonError::into_inner) = Some((config, Box::new(setup)));
+}
+
+/// The handles the views of the frame read, while an [`AppHost`] is up.
+#[derive(Default)]
+struct Installed(Option<(Keys, Arc<Probe>)>);
+
+fn installed() -> Keys {
+    global::<Installed>()
+        .with_untracked(|installed| installed.0.as_ref().map(|(keys, _)| keys.clone()))
+        .expect("AppHost holds the views of the frame")
+}
+
+/// The props of [`AppHost`].
+#[derive(Debug, Clone, PartialEq, Props)]
+pub struct AppHostProps {
+    /// The frame. TSX makes it only where [`AppHost`] places it, so its Rust views
+    /// find the handles the owner holds.
+    #[prop(lazy)]
+    pub children: Prop<Children>,
+}
+
+/// The app's one owner: the model, its tasks, the fonts, the menu, the keys and the
+/// quit hooks live as long as it does. Every other view goes inside it.
+#[component]
+pub fn AppHost(props: AppHostProps) -> impl IntoElement {
+    let next = NEXT.lock().unwrap_or_else(PoisonError::into_inner).take();
+    let (config, setup) = match next {
+        Some((config, setup)) => (config, Some(setup)),
+        None => (AppConfig::system(), None),
+    };
+    menu::install();
+    let (model, events, settings_events) = AppModel::new(&config);
+    let above = setup.and_then(|setup| setup(&model));
+    refresh::start(&config, &model, events);
+    refresh::start_settings_writer(config.support_dir.clone(), settings_events, &model);
+    let control = ProcessControl::for_source(config.source);
+    let keys = app::wire(&model, control, config.probe.clone());
+    global::<Installed>().set(Installed(Some((keys, config.probe))));
+    cleanup(|| global::<Installed>().set(Installed::default()));
+    view()
+        .flex_1()
+        .flex_col()
+        .children(above)
+        .child(props.children)
+}
+
+/// The tower: the readings of the machine.
+#[component]
+pub fn TowerPane() -> impl IntoElement {
+    crate::tower::tower(&installed().model).into_element()
+}
+
+/// The search bar, the views of the history and the process table.
+#[component]
+pub fn HistoryPane() -> impl IntoElement {
+    let Keys {
+        model,
+        table,
+        history,
+        ..
+    } = installed();
+    let search = table.clone();
+    crate::history_view::history_view_with(
+        &model,
+        history,
+        move || crate::processes::search_bar(&search),
+        move || table.list(),
+    )
+    .into_element()
+}
+
+/// The question a kill waits on, in the place of the key strip.
+#[component]
+pub fn KillQuestion() -> impl IntoElement {
+    let details = installed().details;
+    dynamic(move || details.kill_confirmation().into_iter().collect::<Vec<_>>())
+}
+
+/// The place of the disk explorer: it lies over the main area, and takes no pointer
+/// itself. An explorer placed by TSX in a view with no box would get no area.
+#[component]
+pub fn DiskPane() -> impl IntoElement {
+    let model = installed().model;
+    view()
+        .absolute()
+        .inset_0()
+        .pointer_events(PointerEvents::BoxNone)
+        .child(crate::disk::disk(&model))
+}
+
+/// The side slot: the details of the selected process, or the settings panel. One
+/// Rust view, so both panels keep the height of the window.
+#[component]
+pub fn SidePane() -> impl IntoElement {
+    let Keys {
+        details, palette, ..
+    } = installed();
+    view()
+        .test_id("side")
+        .flex_col()
+        .flex_none()
+        .min_h(px(0.0))
+        .child(details.view())
+        .child(crate::palette_panel::palette_panel(palette))
+}
+
+/// One key of the strip under the main area.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct KeyHint {
+    /// What the keycap says.
+    pub key: String,
+    /// What the key does.
+    pub description: String,
+}
+
+/// The colors of the active palette and the key strip.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct FrameView {
+    /// Behind the window.
+    pub ground: String,
+    /// The text.
+    pub silk: String,
+    /// Dimmed text.
+    pub silk_dim: String,
+    /// Behind the strip.
+    pub plate: String,
+    /// The border of the strip.
+    pub rule: String,
+    /// The border of a keycap.
+    pub rule_hi: String,
+    /// The keys that show now.
+    pub hints: Vec<KeyHint>,
+    /// What an operation says, while one does.
+    pub status: Option<String>,
+    /// The color of `status`.
+    pub status_color: String,
+    /// A kill waits for its answer: its question takes the place of the strip.
+    pub confirming_kill: bool,
+}
+
+fn hex(color: u32) -> String {
+    format!("#{color:06x}")
+}
+
+fn frame_view(keys: &Keys) -> FrameView {
+    let tokens = keys.model.tokens.get();
+    let (hints, status) = keys::strip(keys);
+    let status_color = if status.as_deref().is_some_and(|s| s.ends_with("stopped.")) {
+        tokens.base.ok
+    } else {
+        tokens.base.hot
+    };
+    FrameView {
+        ground: hex(tokens.base.ground),
+        silk: hex(tokens.base.silk),
+        silk_dim: hex(tokens.silk_dim),
+        plate: hex(tokens.base.plate),
+        rule: hex(tokens.rule),
+        rule_hi: hex(tokens.rule_hi),
+        hints: hints
+            .into_iter()
+            .map(|(key, description)| KeyHint {
+                key: key.to_owned(),
+                description: description.to_owned(),
+            })
+            .collect(),
+        status,
+        status_color: hex(status_color),
+        confirming_kill: keys.details.confirming_kill_tracked(),
+    }
+}
+
+/// What the TSX frame reads from the app.
+#[module]
+pub struct Frame;
+
+#[module]
+impl Frame {
+    /// The colors and the key strip, `null` until the app is up.
+    pub fn view(_cx: &mut ModuleCx) -> Memo<Option<FrameView>> {
+        let installed = global::<Installed>();
+        computed(move || installed.with(|i| i.0.as_ref().map(|(keys, _)| frame_view(keys))))
+    }
+
+    /// Records the first layout of the frame: the content size the window gave it, in
+    /// points. With GTOP_PERF it prints the same as one line.
+    pub fn first_layout(width: f64, height: f64, _cx: &mut ModuleCx) {
+        let Some(probe) =
+            global::<Installed>().with_untracked(|i| i.0.as_ref().map(|(_, probe)| probe.clone()))
+        else {
+            return;
+        };
+        let mut first = probe
+            .first_layout
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if first.is_some() {
+            return;
+        }
+        *first = Some((Instant::now(), (width as f32, height as f32)));
+        if gtop_core::perf_enabled() {
+            eprintln!("perf window content={width:.0}x{height:.0}");
+        }
+    }
+}

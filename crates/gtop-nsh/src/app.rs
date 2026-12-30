@@ -1,10 +1,9 @@
-//! The app shell: the model every view reads and the root layout with its three
-//! slots (tower, main, side).
+//! The app shell: the model every view reads and the state they share.
 //!
 //! [`AppModel`] owns the state the views share: the samples, the selected process,
-//! the palette panel, the memory breakdown and the history moment. The shell makes
+//! the palette panel, the memory breakdown and the history moment. [`wire`] makes
 //! one process table and one details panel and keeps the table compact while a panel
-//! sits beside it. S11 adds the key map and the menu here.
+//! sits beside it. `App.tsx` lays the three slots out (tower, main, side).
 
 use std::{
     cell::{Cell, RefCell},
@@ -20,24 +19,17 @@ use gtop_model::{
     model::ProcessKey,
     palette::{Settings, Tokens},
 };
-use nsh_core::{Bounds, Points, prelude::*};
+use nsh_core::prelude::*;
 
 use crate::{
     details::{Details, ProcessControl},
     history_view::HistoryState,
     keys::Keys,
-    palette_panel::{PaletteState, palette_panel},
+    palette_panel::PaletteState,
     processes::{CommandCache, ProcessTable},
     refresh::{self, AppConfig, Control, STARTING_STATUS, Traces},
-    theme::{self, JETBRAINS_MONO},
+    theme,
 };
-
-/// Padding of the root, in points.
-pub const ROOT_PADDING: f32 = 10.0;
-/// Gap between the three slots, in points.
-pub const SLOT_GAP: f32 = 8.0;
-/// Width of the tower slot, in points.
-pub const TOWER_WIDTH: f32 = 300.0;
 
 /// What every view reads and writes. Cloning it copies handles.
 #[derive(Clone)]
@@ -174,24 +166,9 @@ impl AppModel {
     }
 }
 
-/// A slot of the root: a column that holds one area's views.
-fn slot(id: &str) -> View {
-    view().test_id(id).flex_col().min_h(px(0.0))
-}
-
-/// The window's content: the model, its tasks, the fonts and the layout.
-pub fn screen(config: AppConfig) -> impl IntoElement {
-    let (model, events, settings_events) = AppModel::new(&config);
-    refresh::start(&config, &model, events);
-    refresh::start_settings_writer(config.support_dir.clone(), settings_events, &model);
-    screen_with(&model, config)
-}
-
-/// The fonts and the layout over a model whose tasks are running. The tests start
-/// the model themselves to keep a handle on it.
-pub fn screen_with(model: &AppModel, config: AppConfig) -> impl IntoElement + use<> {
-    let model = model.clone();
-    let probe = config.probe.clone();
+/// What a model whose tasks run needs besides them: the fonts, the appearance, the
+/// state the views share and the key map. Lives as long as the current owner.
+pub(crate) fn wire(model: &AppModel, control: ProcessControl, probe: Arc<refresh::Probe>) -> Keys {
     spawn(async move {
         let answer = theme::register_fonts().await;
         if let Err(error) = &answer {
@@ -204,19 +181,18 @@ pub fn screen_with(model: &AppModel, config: AppConfig) -> impl IntoElement + us
     });
     theme::apply_appearance(&model.tokens.get_untracked());
 
-    let tokens = model.tokens;
-    let table = ProcessTable::new(&model);
-    let details = Details::new(&model, ProcessControl::for_source(config.source));
-    let compact_for_hints = table.compact;
-    let palette = PaletteState::new(&model);
-    let history = HistoryState::new(&model);
-    crate::keys::install(&Keys {
+    let table = ProcessTable::new(model);
+    let details = Details::new(model, control);
+    let palette = PaletteState::new(model);
+    let history = HistoryState::new(model);
+    let keys = Keys {
         model: model.clone(),
         table: table.clone(),
         history,
-        palette: palette.clone(),
+        palette,
         details: details.clone(),
-    });
+    };
+    crate::keys::install(&keys);
     let palette_open = model.palette_open;
     let (compact, details_shown) = (table.compact, details.shown);
     // The table gives up its wide columns while a panel sits beside it.
@@ -227,54 +203,5 @@ pub fn screen_with(model: &AppModel, config: AppConfig) -> impl IntoElement + us
             untracked(|| crate::disk::explorer().close());
         }
     });
-
-    let tower = slot("tower").w(px(TOWER_WIDTH)).flex_none();
-    let tower = tower.child(crate::tower::tower(&model));
-    let main = slot("main").flex_1().min_w(px(0.0));
-    let search = table.clone();
-    let main = main.child(crate::history_view::history_view_with(
-        &model,
-        history,
-        move || crate::processes::search_bar(&search),
-        move || table.list(),
-    ));
-    let main = main.child(crate::keys::hint_strip(&model, compact_for_hints, &details));
-    let main = main.child(crate::disk::disk(&model)); // S9: the disk explorer, an overlay while open.
-    let side = slot("side").flex_none();
-    let side = side.child(details.view()).child(palette_panel(palette));
-
-    let probe = config.probe;
-    view()
-        .test_id("root")
-        .flex_1()
-        .flex_row()
-        .p(px(ROOT_PADDING))
-        .gap(px(SLOT_GAP))
-        .bg(move || rgb(tokens.get().base.ground))
-        .text_color(move || rgb(tokens.get().base.silk))
-        // The GPUI root sets the same two: a text with no style of its own is 12 point
-        // JetBrains Mono, not the system font at 14 points.
-        .font_family(JETBRAINS_MONO)
-        .text_size(px(12.0))
-        .on_layout(move |bounds: &Bounds<Points>| log_first_layout(&probe, bounds))
-        .child(tower)
-        .child(main)
-        .child(side)
-}
-
-/// Records the first layout of the root view: the content size the window
-/// gave it, in points. With GTOP_PERF it prints the same as one line.
-fn log_first_layout(probe: &refresh::Probe, bounds: &Bounds<Points>) {
-    let mut first = probe
-        .first_layout
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if first.is_some() {
-        return;
-    }
-    let (width, height) = (bounds.size.width.0, bounds.size.height.0);
-    *first = Some((Instant::now(), (width, height)));
-    if gtop_core::perf_enabled() {
-        eprintln!("perf window content={width:.0}x{height:.0}");
-    }
+    keys
 }

@@ -2,6 +2,8 @@
 //! with the interval, the files land in the support folder only, the root has
 //! its three slots, and the five fonts answer.
 
+mod common;
+
 use std::{
     path::Path,
     sync::{Arc, Mutex, MutexGuard, atomic::Ordering},
@@ -10,19 +12,11 @@ use std::{
 
 use gtop_nsh::{AppConfig, Probe, Source, refresh::DEFAULT_INTERVAL};
 use nsh_core::{Size, prelude::*};
-use nsh_engine::EngineConfig;
-use nsh_testing::{Headless, windowed_root};
+use nsh_testing::Headless;
 
-/// The config the next `Shell` mounts. A `Shell` may mount after `launch` returns,
-/// so one test at a time owns it, through the guard `launch` hands back.
-static CONFIG: Mutex<Option<AppConfig>> = Mutex::new(None);
+/// The app may read its config after `launch` returns, so one test at a time owns
+/// it, through the guard `launch` hands back.
 static ONE_APP: Mutex<()> = Mutex::new(());
-
-#[component]
-fn Shell() -> impl IntoElement {
-    let config = CONFIG.lock().unwrap().clone().expect("a config to mount");
-    gtop_nsh::screen(config)
-}
 
 fn launch(support_dir: &Path) -> (Headless, Arc<Probe>, MutexGuard<'static, ()>) {
     let config = AppConfig {
@@ -35,11 +29,8 @@ fn launch(support_dir: &Path) -> (Headless, Arc<Probe>, MutexGuard<'static, ()>)
     };
     let probe = config.probe.clone();
     let guard = ONE_APP.lock().unwrap_or_else(|e| e.into_inner());
-    *CONFIG.lock().unwrap() = Some(config);
-    let engine = EngineConfig {
-        viewport: Size::new(px(1480.0), px(930.0)),
-        ..EngineConfig::new(windowed_root::<Shell>())
-    };
+    let app = common::app_with(config, |_| None);
+    let engine = common::engine(app, Size::new(px(1480.0), px(930.0)));
     let mut app = Headless::start(engine).unwrap();
     app.first_render().unwrap();
     (app, probe, guard)

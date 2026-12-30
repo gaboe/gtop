@@ -7,6 +7,8 @@
 //! unbroken path in it (the approximate text engine wraps by character). The
 //! window is the user's check.
 
+mod common;
+
 use std::{
     path::Path,
     sync::{
@@ -35,7 +37,6 @@ use gtop_nsh::{
 use nsh_core::{
     MountItem, Point, Points, Size,
     canvas::{CanvasOp, PathOp},
-    element::Root,
     platform::{Idiom, Os},
     prelude::*,
 };
@@ -97,12 +98,6 @@ static STATUS: Mutex<String> = Mutex::new(String::new());
 static SELECTION: Mutex<String> = Mutex::new(String::new());
 static HELD: Mutex<Option<Arc<Mutex<History>>>> = Mutex::new(None);
 
-#[component]
-fn Shell() -> impl IntoElement {
-    let config = CONFIG.lock().unwrap().clone().expect("a config to mount");
-    gtop_nsh::screen(config)
-}
-
 /// The panel alone, with a model of its own and the worker already selected.
 #[component]
 fn Panel() -> impl IntoElement {
@@ -162,9 +157,21 @@ fn config(dir: &Path, interval: Duration) -> AppConfig {
     }
 }
 
+/// An engine that runs the Rust component `C` alone.
+fn rust_root<C: Component>(_: AppConfig, viewport: Size<Points>) -> EngineConfig
+where
+    C::Props: Default,
+{
+    EngineConfig {
+        viewport,
+        ..EngineConfig::new(windowed_root::<C>())
+    }
+}
+
+/// Starts what `engine` makes of the config, once this test owns the fixtures.
 fn start(
     config: AppConfig,
-    root: Root,
+    engine: impl FnOnce(AppConfig, Size<Points>) -> EngineConfig,
     viewport: Size<Points>,
 ) -> (Headless, Arc<Probe>, MutexGuard<'static, ()>) {
     let probe = config.probe.clone();
@@ -173,11 +180,8 @@ fn start(
     fixture_kills().lock().unwrap().clear();
     STATUS.lock().unwrap().clear();
     SELECTION.lock().unwrap().clear();
-    *CONFIG.lock().unwrap() = Some(config);
-    let mut engine = EngineConfig {
-        viewport,
-        ..EngineConfig::new(root)
-    };
+    *CONFIG.lock().unwrap() = Some(config.clone());
+    let mut engine = engine(config, viewport);
     // The AppKit backend's own idiom: a mouse drag selects text.
     engine.environment.os = Os::MacOs;
     engine.environment.idiom = Idiom::Desktop;
@@ -196,7 +200,8 @@ fn launch_in(
     interval: Duration,
     viewport: Size<Points>,
 ) -> (Headless, Arc<Probe>, MutexGuard<'static, ()>) {
-    let (mut app, probe, guard) = start(config(dir, interval), windowed_root::<Shell>(), viewport);
+    let whole_app = |config, viewport| common::engine(common::app_with(config, |_| None), viewport);
+    let (mut app, probe, guard) = start(config(dir, interval), whole_app, viewport);
     run_until(&mut app, "the first sample", |_| ticks(&probe) >= 1);
     app.wait(Duration::from_millis(200)).unwrap();
     (app, probe, guard)
@@ -205,7 +210,7 @@ fn launch_in(
 fn launch_panel(dir: &Path) -> (Headless, MutexGuard<'static, ()>) {
     let (mut app, _probe, guard) = start(
         config(dir, Duration::from_secs(60)),
-        windowed_root::<Panel>(),
+        rust_root::<Panel>,
         Size::new(px(1480.0), px(900.0)),
     );
     app.wait(Duration::from_millis(300)).unwrap();
@@ -318,7 +323,7 @@ fn an_analysis_cut_short_by_a_sample_is_read_again() {
     let home = tempfile::tempdir().unwrap();
     let (mut app, _probe, _guard) = start(
         config(home.path(), Duration::from_millis(250)),
-        windowed_root::<HeldPanel>(),
+        rust_root::<HeldPanel>,
         Size::new(px(1480.0), px(900.0)),
     );
     gtop_model::format::skip_to_next_minute();
@@ -433,7 +438,7 @@ fn the_title_shows_no_tooltip_whether_it_fits_or_is_cut() {
             *TITLE_AND_MOUSE.lock().unwrap() = (name, mouse);
             let (mut app, _probe, guard) = start(
                 config(home.path(), Duration::from_secs(60)),
-                windowed_root::<PanelUnderMouse>(),
+                rust_root::<PanelUnderMouse>,
                 Size::new(px(1480.0), px(900.0)),
             );
             app.wait(Duration::from_millis(300)).unwrap();

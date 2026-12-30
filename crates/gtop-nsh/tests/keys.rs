@@ -5,6 +5,8 @@
 //! prints the signals the keys change. The environment is a Mac with a keyboard
 //! (the default one is a phone, which fires no app shortcut).
 
+mod common;
+
 use std::{
     path::{Path, PathBuf},
     sync::{
@@ -18,81 +20,61 @@ use gtop_model::{format, history::History, test_data};
 use gtop_nsh::{
     AppConfig, AppModel, Source,
     disk::{Explorer, install},
-    refresh::{self, DEFAULT_INTERVAL},
-    screen_with,
+    refresh::DEFAULT_INTERVAL,
 };
 use nsh_core::{
     Size,
     platform::{Idiom, Os},
     prelude::*,
 };
-use nsh_engine::EngineConfig;
-use nsh_testing::{Headless, windowed_root};
+use nsh_testing::Headless;
 
-struct Setup {
-    config: AppConfig,
-    scan_root: PathBuf,
-}
-
-static SETUP: Mutex<Option<Setup>> = Mutex::new(None);
 static ONE_APP: Mutex<()> = Mutex::new(());
 
-#[component]
-fn Shell() -> impl IntoElement {
-    let (config, scan_root) = {
-        let setup = SETUP.lock().unwrap();
-        let setup = setup.as_ref().expect("a setup to mount");
-        (setup.config.clone(), setup.scan_root.clone())
-    };
-    let (model, events, settings_events) = AppModel::new(&config);
-    refresh::start(&config, &model, events);
-    refresh::start_settings_writer(config.support_dir.clone(), settings_events, &model);
+/// The explorer over `scan_root` and the probes of the model, above the app.
+fn shell(model: &AppModel, scan_root: PathBuf) -> Option<View> {
     install(Owner::detached().run(|| Explorer::new(scan_root, Arc::default())));
     let probe = model.clone();
-    view()
-        .flex_1()
-        .flex_col()
-        .child(
-            view()
-                .flex_row()
-                .flex_none()
-                .h(px(20.0))
-                .gap(px(10.0))
-                .child(text({
-                    let m = probe.clone();
-                    move || format!("selected={}", m.selected.get().map_or(0, |key| key.pid))
-                }))
-                .child(text({
-                    let m = probe.clone();
-                    move || format!("palette={}", m.palette_open.get())
-                }))
-                .child(text({
-                    let m = probe.clone();
-                    move || {
-                        format!(
-                            "moment={}",
-                            m.moment.get().map_or(0, |moment| moment.start_minute)
-                        )
-                    }
-                }))
-                .child(text({
-                    let m = probe.clone();
-                    move || format!("paused={}", m.paused.get())
-                }))
-                .child(text({
-                    let m = probe.clone();
-                    move || format!("memory={}", m.memory_open.get())
-                }))
-                .child(text({
-                    let m = probe.clone();
-                    move || format!("ticks={}", m.ticks.get())
-                }))
-                .child(text({
-                    let m = probe.clone();
-                    move || format!("active={}", m.settings.get().active)
-                })),
-        )
-        .child(screen_with(&model, config))
+    Some(
+        view()
+            .flex_row()
+            .flex_none()
+            .h(px(20.0))
+            .gap(px(10.0))
+            .child(text({
+                let m = probe.clone();
+                move || format!("selected={}", m.selected.get().map_or(0, |key| key.pid))
+            }))
+            .child(text({
+                let m = probe.clone();
+                move || format!("palette={}", m.palette_open.get())
+            }))
+            .child(text({
+                let m = probe.clone();
+                move || {
+                    format!(
+                        "moment={}",
+                        m.moment.get().map_or(0, |moment| moment.start_minute)
+                    )
+                }
+            }))
+            .child(text({
+                let m = probe.clone();
+                move || format!("paused={}", m.paused.get())
+            }))
+            .child(text({
+                let m = probe.clone();
+                move || format!("memory={}", m.memory_open.get())
+            }))
+            .child(text({
+                let m = probe.clone();
+                move || format!("ticks={}", m.ticks.get())
+            }))
+            .child(text({
+                let m = probe.clone();
+                move || format!("active={}", m.settings.get().active)
+            })),
+    )
 }
 
 struct Run {
@@ -110,14 +92,9 @@ fn launch(support: &Path, scan_root: &Path) -> Run {
         interval: DEFAULT_INTERVAL,
         probe: Default::default(),
     };
-    *SETUP.lock().unwrap() = Some(Setup {
-        config,
-        scan_root: scan_root.to_path_buf(),
-    });
-    let mut engine = EngineConfig {
-        viewport: Size::new(px(1480.0), px(930.0)),
-        ..EngineConfig::new(windowed_root::<Shell>())
-    };
+    let scan_root = scan_root.to_path_buf();
+    let app = common::app_with(config, move |model| shell(model, scan_root));
+    let mut engine = common::engine(app, Size::new(px(1480.0), px(930.0)));
     engine.environment.os = Os::MacOs;
     engine.environment.idiom = Idiom::Desktop;
     let mut app = Headless::start(engine).unwrap();
@@ -679,14 +656,6 @@ fn closing_the_window_quits_the_app() {
 
 static QUIT_REQUESTS: AtomicUsize = AtomicUsize::new(0);
 
-#[component]
-fn FixtureApp() -> impl IntoElement {
-    // The headless platform only reports the request; it never quits the test.
-    gtop_nsh_listen();
-    let config = SETUP.lock().unwrap().as_ref().unwrap().config.clone();
-    gtop_nsh::app_with(config)
-}
-
 fn launch_app() -> (Headless, MutexGuard<'static, ()>) {
     let guard = ONE_APP.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
@@ -698,14 +667,12 @@ fn launch_app() -> (Headless, MutexGuard<'static, ()>) {
         interval: DEFAULT_INTERVAL,
         probe: Default::default(),
     };
-    *SETUP.lock().unwrap() = Some(Setup {
-        config,
-        scan_root: home.path().to_path_buf(),
+    // The headless platform only reports the request; it never quits the test.
+    let app = common::app_with(config, |_| {
+        gtop_nsh_listen();
+        None
     });
-    let mut engine = EngineConfig {
-        viewport: Size::new(px(1480.0), px(930.0)),
-        ..EngineConfig::new(nsh_core::element::Root::of::<FixtureApp>())
-    };
+    let mut engine = common::engine(app, Size::new(px(1480.0), px(930.0)));
     engine.environment.os = Os::MacOs;
     engine.environment.idiom = Idiom::Desktop;
     let mut app = Headless::start(engine).unwrap();

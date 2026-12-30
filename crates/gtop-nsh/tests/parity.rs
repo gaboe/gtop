@@ -14,6 +14,8 @@
 //! | press id:close-details, id:settings, id:close-settings | same ids |
 //! | scroll id:process-rows 0 100 and 0 -100 | scroll id:process-rows 100 and -100 |
 
+mod common;
+
 use std::{
     sync::{Arc, Mutex},
     time::Duration,
@@ -21,16 +23,14 @@ use std::{
 
 use gtop_core::Snapshot;
 use gtop_model::test_data;
-use gtop_nsh::{AppConfig, Source, refresh::DEFAULT_INTERVAL, screen};
+use gtop_nsh::{AppConfig, Source, refresh::DEFAULT_INTERVAL};
 use nsh_core::{
     Points, Size,
     platform::{Idiom, Os},
     prelude::*,
 };
-use nsh_engine::EngineConfig;
-use nsh_testing::{Headless, windowed_root};
+use nsh_testing::Headless;
 
-static CONFIG: Mutex<Option<AppConfig>> = Mutex::new(None);
 static ONE_APP: Mutex<()> = Mutex::new(());
 
 /// The first process of the script's fixture is pid 1000, as in the GPUI check.
@@ -44,25 +44,17 @@ fn snapshot() -> Snapshot {
     snapshot
 }
 
-#[component]
-fn Shell() -> impl IntoElement {
-    let config = CONFIG.lock().unwrap().clone().expect("a config to mount");
-    screen(config)
-}
-
 fn launch(dir: &std::path::Path) -> (Headless, std::sync::MutexGuard<'static, ()>) {
     let guard = ONE_APP.lock().unwrap_or_else(|e| e.into_inner());
-    *CONFIG.lock().unwrap() = Some(AppConfig {
+    let config = AppConfig {
         source: Source::Fixture { snapshot },
         support_dir: dir.to_path_buf(),
         interval: DEFAULT_INTERVAL,
         probe: Default::default(),
-    });
-    // The GPUI script runs 1480 by 950.
-    let mut engine = EngineConfig {
-        viewport: Size::new(px(1480.0), px(950.0)),
-        ..EngineConfig::new(windowed_root::<Shell>())
     };
+    // The GPUI script runs 1480 by 950.
+    let app = common::app_with(config, |_| None);
+    let mut engine = common::engine(app, Size::new(px(1480.0), px(950.0)));
     engine.environment.os = Os::MacOs;
     engine.environment.idiom = Idiom::Desktop;
     let mut app = Headless::start(engine).unwrap();
