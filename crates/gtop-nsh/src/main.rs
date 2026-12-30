@@ -89,11 +89,9 @@ fn main() -> std::process::ExitCode {
             ..Default::default()
         },
     );
-    if smoke {
-        if let Err(message) = gtop_nsh::smoke_run_outcome(gtop_nsh::tsx::laid_out()) {
-            eprintln!("{message}");
-            return std::process::ExitCode::FAILURE;
-        }
+    if smoke && let Err(message) = gtop_nsh::smoke_run_outcome(gtop_nsh::tsx::laid_out()) {
+        eprintln!("{message}");
+        return std::process::ExitCode::FAILURE;
     }
     std::process::Termination::report(exit)
 }
