@@ -91,14 +91,14 @@ fn the_patch_covers_each_crate_that_the_lock_takes_from_nsh() {
     let lock = "[[package]]\nname = \"chrono\"\nversion = \"0.4.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\n\n\
 [[package]]\nname = \"nsh-core\"\nversion = \"0.9.0\"\nsource = \"git+https://github.com/longbridge/nsh?branch=main#cff5125\"\n\n\
 [[package]]\nname = \"nsh-macros\"\nversion = \"0.9.0\"\nsource = \"git+https://github.com/longbridge/nsh?branch=main#cff5125\"\n";
-    let source = nsh_source(lock).unwrap();
+    let (source, _) = crate::package::nsh_source(lock).unwrap();
     assert_eq!(source, "https://github.com/longbridge/nsh");
     assert_eq!(
-        nsh_crates(lock, &source),
+        nsh_crates(lock, source),
         vec!["nsh-core".to_owned(), "nsh-macros".to_owned()]
     );
     assert_eq!(
-        patch_flags(&source, Path::new("/src/nsh"), &["nsh-core".to_owned()]),
+        patch_flags(source, Path::new("/src/nsh"), &["nsh-core".to_owned()]),
         vec![
             "--config".to_owned(),
             "patch.\"https://github.com/longbridge/nsh\".nsh-core.path=\"/src/nsh/crates/nsh-core\""
@@ -110,8 +110,8 @@ fn the_patch_covers_each_crate_that_the_lock_takes_from_nsh() {
 #[test]
 fn the_workspace_lock_names_the_source_that_nsh_compare_patches() {
     let lock = include_str!("../../../../Cargo.lock");
-    let source = nsh_source(lock).expect("Cargo.lock takes nsh-core from git");
-    assert!(nsh_crates(lock, &source).contains(&"nsh-core".to_owned()));
+    let (source, _) = crate::package::nsh_source(lock).expect("Cargo.lock takes nsh-core from git");
+    assert!(nsh_crates(lock, source).contains(&"nsh-core".to_owned()));
 }
 
 #[test]

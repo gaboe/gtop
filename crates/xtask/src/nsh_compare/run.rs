@@ -38,6 +38,7 @@ pub(super) fn spawn(app: App, root: &Path, home: &Path, log: &Path) -> Result<Ru
     let stderr = fs::File::create(log).with_context(|| format!("creating {}", log.display()))?;
     let child = Command::new(&binary)
         .env("HOME", home)
+        .env("GTOP_NSH_BUNDLE_DIR", app.bundle_dir(root))
         .env("GTOP_PERF", "1")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -234,25 +235,6 @@ pub(super) fn machine(root: &Path) -> Value {
     })
 }
 
-/// The git URL the lock file takes nsh-core from, without its query and revision.
-/// The patch table of a build is keyed by it, so it follows the dependency.
-pub fn nsh_source(lock: &str) -> Option<String> {
-    let mut name = None;
-    for line in lock.lines() {
-        if let Some(value) = line.strip_prefix("name = \"") {
-            name = value.strip_suffix('"');
-            continue;
-        }
-        if name == Some("nsh-core")
-            && let Some(source) = line.strip_prefix("source = \"git+")
-        {
-            let end = source.find(['?', '#', '"']).unwrap_or(source.len());
-            return Some(source[..end].to_owned());
-        }
-    }
-    None
-}
-
 /// The NSH crates that the lock file takes from the git source `source`, in lock order.
 pub fn nsh_crates(lock: &str, source: &str) -> Vec<String> {
     let mut crates: Vec<String> = Vec::new();
@@ -292,8 +274,9 @@ pub(super) fn patch_flags(source: &str, checkout: &Path, crates: &[String]) -> V
 pub(super) fn build_checkout(root: &Path, checkout: &Path, slot: &str) -> Result<()> {
     let lock_path = root.join("Cargo.lock");
     let lock = fs::read_to_string(&lock_path).context("reading Cargo.lock")?;
-    let source = nsh_source(&lock).context("Cargo.lock has no nsh-core from a git source")?;
-    let crates = nsh_crates(&lock, &source);
+    let (source, _) =
+        package::nsh_source(&lock).context("Cargo.lock has no nsh-core from a git source")?;
+    let crates = nsh_crates(&lock, source);
     for name in &crates {
         ensure!(
             checkout
@@ -308,7 +291,7 @@ pub(super) fn build_checkout(root: &Path, checkout: &Path, slot: &str) -> Result
     let status = Command::new("cargo")
         .current_dir(root)
         .args(["build", "--release", "-p", "gtop-nsh"])
-        .args(patch_flags(&source, checkout, &crates))
+        .args(patch_flags(source, checkout, &crates))
         .status()
         .context("starting cargo build")?;
     fs::write(&lock_path, &lock).context("restoring Cargo.lock")?;
@@ -321,6 +304,14 @@ pub(super) fn build_checkout(root: &Path, checkout: &Path, slot: &str) -> Result
     fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
     fs::copy(root.join("target/release/gtop-nsh"), dir.join("gtop-nsh"))
         .with_context(|| format!("copying gtop-nsh to {}", dir.display()))?;
+    // The bundle belongs to the NSH of this checkout, so its CLI builds it.
+    let cli = package::install_cli(
+        root,
+        &package::CliSource::Checkout(checkout),
+        &dir.join("cli"),
+    )?;
+    package::build_bundle_with(root, &cli, &dir.join("nsh"))
+        .with_context(|| format!("building the bundle with {}", checkout.display()))?;
     Ok(())
 }
 

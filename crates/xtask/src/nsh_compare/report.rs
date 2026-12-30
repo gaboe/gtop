@@ -172,6 +172,7 @@ pub(super) fn stamp() -> Result<String> {
 /// Starts gtop-nsh, waits the warm-up and prints the profiler commands for it.
 pub(super) fn profile(root: &Path, args: &Args) -> Result<ExitCode> {
     let app = App::Nsh;
+    package::build_bundle(root).context("building the TSX bundle for the profile")?;
     let folder = root
         .join("target/nsh-compare")
         .join(format!("profile-{}", app.name()));

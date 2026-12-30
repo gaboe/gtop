@@ -2,6 +2,7 @@
 //! licenses.
 
 use std::env;
+use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -43,7 +44,7 @@ pub fn app_executable(cargo_json: &str) -> Result<String> {
 }
 
 /// The Git repository and the commit of the NSH dependency that Cargo.lock pins.
-fn nsh_source(lock: &str) -> Option<(&str, &str)> {
+pub fn nsh_source(lock: &str) -> Option<(&str, &str)> {
     lock.lines().find_map(|line| {
         let source = line.strip_prefix("source = \"git+")?.strip_suffix('"')?;
         let (source, commit) = source.split_once('#')?;
@@ -118,30 +119,77 @@ fn output_dir(root: &Path) -> PathBuf {
         .join("gtop-native")
 }
 
-/// Builds the TSX app with the NSH CLI of the pinned commit and returns the folder of
-/// its `bundle.js`. Cargo installs the CLI into the build output once per commit.
-pub fn build_bundle(root: &Path) -> Result<PathBuf> {
-    let lock = fs::read_to_string(root.join("Cargo.lock")).context("reading Cargo.lock")?;
-    let (repository, commit) = nsh_source(&lock).context("Cargo.lock pins no NSH")?;
-    let tools = output_dir(root).join("nsh-cli");
+/// Where the NSH command line tool comes from: the git commit that Cargo.lock pins, or
+/// a checkout of NSH on this Mac.
+pub enum CliSource<'a> {
+    Pinned {
+        repository: &'a str,
+        commit: &'a str,
+    },
+    Checkout(&'a Path),
+}
+
+/// The `cargo install` arguments that put the NSH command line tool from `source` into
+/// `tools`.
+pub fn cli_install_args(source: &CliSource, tools: &Path) -> Vec<OsString> {
+    let mut args: Vec<OsString> = ["install", "--locked"].map(OsString::from).to_vec();
+    match source {
+        CliSource::Pinned { repository, commit } => {
+            args.push("--git".into());
+            args.push((*repository).into());
+            args.push("--rev".into());
+            args.push((*commit).into());
+            args.push("nsh-cli".into());
+        }
+        CliSource::Checkout(checkout) => {
+            args.push("--path".into());
+            args.push(checkout.join("crates/nsh-cli").into_os_string());
+        }
+    }
+    args.push("--root".into());
+    args.push(tools.as_os_str().to_owned());
+    args
+}
+
+/// Installs the NSH command line tool from `source` into `tools` and returns its `bin/nsh`.
+pub fn install_cli(root: &Path, source: &CliSource, tools: &Path) -> Result<PathBuf> {
     proc::checked_stdout(
         Command::new("cargo")
             .current_dir(root)
-            .args([
-                "install", "--locked", "--git", repository, "--rev", commit, "nsh-cli",
-            ])
-            .arg("--root")
-            .arg(&tools),
+            .args(cli_install_args(source, tools)),
     )
     .context("installing the NSH CLI failed")?;
+    Ok(tools.join("bin/nsh"))
+}
+
+/// The `nsh build` arguments that write the TSX app of this repository into `out`.
+pub fn bundle_args(out: &Path) -> Vec<OsString> {
+    let mut args: Vec<OsString> = ["build", "crates/gtop-nsh", "--release", "--out"]
+        .map(OsString::from)
+        .to_vec();
+    args.push(out.as_os_str().to_owned());
+    args
+}
+
+/// Builds the TSX app into `out` with the NSH command line tool `cli`.
+pub fn build_bundle_with(root: &Path, cli: &Path, out: &Path) -> Result<()> {
+    proc::checked_stdout(Command::new(cli).current_dir(root).args(bundle_args(out)))
+        .context("nsh build failed")?;
+    Ok(())
+}
+
+/// Builds the TSX app with the NSH CLI of the pinned commit and returns the folder of
+/// its `bundle.js`.
+pub fn build_bundle(root: &Path) -> Result<PathBuf> {
+    let lock = fs::read_to_string(root.join("Cargo.lock")).context("reading Cargo.lock")?;
+    let (repository, commit) = nsh_source(&lock).context("Cargo.lock pins no NSH")?;
+    let cli = install_cli(
+        root,
+        &CliSource::Pinned { repository, commit },
+        &output_dir(root).join("nsh-cli"),
+    )?;
     let out = fresh_dir(root, "nsh")?;
-    proc::checked_stdout(
-        Command::new(tools.join("bin/nsh"))
-            .current_dir(root)
-            .args(["build", "crates/gtop-nsh", "--release", "--out"])
-            .arg(&out),
-    )
-    .context("nsh build failed")?;
+    build_bundle_with(root, &cli, &out)?;
     Ok(out)
 }
 
@@ -197,7 +245,13 @@ pub fn copy_licenses(root: &Path, licenses: &Path) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{app_executable, nsh_license, nsh_revision, nsh_source};
+    use std::ffi::OsString;
+    use std::path::Path;
+
+    use super::{
+        CliSource, app_executable, bundle_args, cli_install_args, nsh_license, nsh_revision,
+        nsh_source,
+    };
 
     #[test]
     fn picks_the_app_binary_artifact() {
@@ -247,6 +301,50 @@ mod tests {
         assert_eq!(
             nsh_source(&LOCK.replace("longbridge/nsh", "someone/nsh")),
             None
+        );
+    }
+
+    #[test]
+    fn the_cli_comes_from_the_pinned_commit_or_from_a_checkout() {
+        let tools = Path::new("/out/nsh-cli");
+        let pinned = CliSource::Pinned {
+            repository: "https://github.com/longbridge/nsh",
+            commit: "cff5125",
+        };
+        assert_eq!(
+            cli_install_args(&pinned, tools),
+            [
+                "install",
+                "--locked",
+                "--git",
+                "https://github.com/longbridge/nsh",
+                "--rev",
+                "cff5125",
+                "nsh-cli",
+                "--root",
+                "/out/nsh-cli",
+            ]
+            .map(OsString::from)
+        );
+        assert_eq!(
+            cli_install_args(&CliSource::Checkout(Path::new("/src/nsh")), tools),
+            [
+                "install",
+                "--locked",
+                "--path",
+                "/src/nsh/crates/nsh-cli",
+                "--root",
+                "/out/nsh-cli",
+            ]
+            .map(OsString::from)
+        );
+    }
+
+    #[test]
+    fn the_bundle_is_built_from_this_repository_into_the_folder_given() {
+        assert_eq!(
+            bundle_args(Path::new("/out/nsh")),
+            ["build", "crates/gtop-nsh", "--release", "--out", "/out/nsh",].map(OsString::from)
         );
     }
 

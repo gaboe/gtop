@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Map, Value, json};
 
-use crate::arg_value;
+use crate::{arg_value, package};
 
 mod system;
 use system::*;
@@ -172,6 +172,15 @@ impl App {
             Self::NshA => root.join(AB_DIR).join("a").join("gtop-nsh"),
             Self::NshB => root.join(AB_DIR).join("b").join("gtop-nsh"),
             Self::Nsh => root.join("target/release").join(self.name()),
+        }
+    }
+
+    /// The TSX bundle the build reads: the one its own NSH CLI built.
+    fn bundle_dir(self, root: &Path) -> PathBuf {
+        match self {
+            Self::NshA => root.join(AB_DIR).join("a").join("nsh"),
+            Self::NshB => root.join(AB_DIR).join("b").join("nsh"),
+            Self::Nsh => root.join("target/gtop-native/nsh"),
         }
     }
 }
