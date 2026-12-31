@@ -14,7 +14,10 @@ use std::{
 };
 
 use gtop_model::palette::Tokens;
-use nsh_core::prelude::*;
+use nsh_core::{
+    element::{ClassDef, JsHost, JsOwned, JsValue, PropError, Ret, TsTypes},
+    prelude::*,
+};
 
 use crate::{
     app::{self, AppModel},
@@ -93,7 +96,7 @@ pub fn AppHost(props: AppHostProps) -> impl IntoElement {
     refresh::start_settings_writer(config.support_dir.clone(), settings_events, &model);
     let control = ProcessControl::for_source(config.source);
     let keys = app::wire(&model, control, config.probe.clone());
-    history_view::follow(&model, keys.history, config.probe.clone());
+    history_view::follow(&model, keys.history, config.probe.span_reads.clone());
     let details = projection::project(&keys.details, config.probe.clone());
     global::<Installed>().set(Installed(Some(AppParts {
         keys,
@@ -257,12 +260,69 @@ pub(crate) fn history_memo<T: Clone + PartialEq + 'static>(
 pub(crate) fn disk_memo<T: Clone + PartialEq + 'static>(
     part: DiskPart,
     project: impl Fn(Signal<Tokens>) -> Option<T> + 'static,
-) -> Memo<Option<T>> {
-    counted_memo(
+) -> Memo<Sent<T>> {
+    let part = part as usize;
+    let view = projected(
         |probe, part| (&probe.disk_projections[part], &probe.disk_updates[part]),
-        part as usize,
+        part,
         move |keys| project(keys.model.tokens),
-    )
+    );
+    let installed = global::<Installed>();
+    computed(move || Sent {
+        value: view.get(),
+        probe: installed.with_untracked(|i| i.0.as_ref().map(|parts| parts.probe.clone())),
+        part,
+    })
+}
+
+/// A disk value on its way to TSX. It counts itself in [`Probe::disk_updates`] when
+/// the engine turns it into what the accessor TSX reads gets.
+#[derive(Clone)]
+pub struct Sent<T> {
+    value: Option<T>,
+    probe: Option<Arc<Probe>>,
+    part: usize,
+}
+
+impl<T: PartialEq> PartialEq for Sent<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.value == other.value
+    }
+}
+
+impl<T: JsValue> Ret for Sent<T> {
+    fn ts_type(types: &mut TsTypes) -> String {
+        <Option<T> as Ret>::ts_type(types)
+    }
+
+    fn into_js<'a>(self, host: &'a dyn JsHost) -> Result<JsOwned<'a>, PropError> {
+        if let Some(probe) = &self.probe {
+            probe.disk_updates[self.part].fetch_add(1, Ordering::Relaxed);
+        }
+        Ret::into_js(self.value, host)
+    }
+
+    fn classes(out: &mut Vec<&'static ClassDef>) {
+        <Option<T> as Ret>::classes(out);
+    }
+}
+
+/// The memo of a read, which counts the runs of its projection.
+fn projected<T: Clone + PartialEq + 'static>(
+    counters: Counters,
+    part: usize,
+    project: impl Fn(&Keys) -> Option<T> + 'static,
+) -> Memo<Option<T>> {
+    let installed = global::<Installed>();
+    computed(move || {
+        installed.with(|i| {
+            let AppParts { keys, probe, .. } = i.0.as_ref()?;
+            // Counted before the part decides whether it is on screen, so that work
+            // done before that decision is seen.
+            counters(probe, part).0.fetch_add(1, Ordering::Relaxed);
+            project(keys)
+        })
+    })
 }
 
 fn counted_memo<T: Clone + PartialEq + 'static>(
@@ -271,15 +331,7 @@ fn counted_memo<T: Clone + PartialEq + 'static>(
     project: impl Fn(&Keys) -> Option<T> + 'static,
 ) -> Memo<Option<T>> {
     let installed = global::<Installed>();
-    let view = computed(move || {
-        installed.with(|i| {
-            let AppParts { keys, probe, .. } = i.0.as_ref()?;
-            // Counted before the part decides whether it is on screen, so that work
-            // done before that decision is seen.
-            counters(probe, part).0.fetch_add(1, Ordering::Relaxed);
-            project(keys)
-        })
-    });
+    let view = projected(counters, part, project);
     // Counts what TSX reads: each value, and the one change to none.
     let was_shown = Cell::new(false);
     effect(move || {

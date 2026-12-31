@@ -2,7 +2,7 @@
 // Trash. Both draw their pair of buttons here. An answer acts on what the question
 // showed when the press began.
 import { ProcessDetails, type KillView } from "gtop/native";
-import { Text, View, type ViewRef } from "nsh";
+import { effect, Text, View, type ViewRef } from "nsh";
 
 import { labelStyle } from "./label";
 import { pressShown } from "./pressShown";
@@ -67,9 +67,20 @@ export function Answers<T>(props: {
   colors: QuestionColors;
   answer: (shown: T, yes: boolean) => void;
   ref?: (view: ViewRef) => void;
+  /** The buttons have their place. */
+  onLayout?: () => void;
   /** The question is on screen. */
-  onLayout: () => void;
+  drawn: (shown: T) => void;
 }) {
+  let frame: number | undefined;
+  effect(() => () => cancelAnimationFrame(frame));
+  const laidOut = () => {
+    props.onLayout?.();
+    // The batch with this layout is not on screen yet: it is when the next frame starts.
+    const shown = props.shown;
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(() => props.drawn(shown));
+  };
   return (
     <>
       <AnswerButton
@@ -80,7 +91,7 @@ export function Answers<T>(props: {
         shown={props.shown}
         press={(shown) => props.answer(shown, true)}
         ref={props.ref}
-        onLayout={props.onLayout}
+        onLayout={laidOut}
       />
       <AnswerButton
         testID={props.no.testID}
@@ -131,8 +142,8 @@ function KillStrip(props: { view: KillView; silk: string; ruleHi: string }) {
         shown={props.view.number}
         answer={(number, yes) => ProcessDetails.answerKill(number, yes)}
         ref={(view) => (confirm = view)}
+        drawn={(number) => ProcessDetails.questionDrawn(number)}
         onLayout={() => {
-          ProcessDetails.questionDrawn(props.view.number);
           if (props.view.takesFocus && props.view.number !== focused) {
             focused = props.view.number;
             confirm?.focus();

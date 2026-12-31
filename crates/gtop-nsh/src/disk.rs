@@ -118,6 +118,8 @@ struct Shared {
     lists: Lists,
     /// The proposal whose strip TSX drew last: a key answers no other.
     drawn: Cell<u64>,
+    /// The keys of the paths the reads showed, see [`Explorer::key_of`].
+    keys: RefCell<std::collections::HashMap<PathBuf, String>>,
     probe: Arc<PaintProbe>,
 }
 
@@ -168,6 +170,7 @@ impl Explorer {
             was_filtering: Cell::new(false),
             lists: Lists::default(),
             drawn: Cell::new(0),
+            keys: Default::default(),
             probe,
         }))
     }

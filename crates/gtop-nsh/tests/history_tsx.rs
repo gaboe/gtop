@@ -64,7 +64,10 @@ fn launch_with(snapshot: fn() -> Snapshot, interval: Duration) -> Run {
         source: Source::Fixture { snapshot },
         support_dir: home.path().to_path_buf(),
         interval,
-        probe: Default::default(),
+        probe: Arc::new(Probe {
+            span_reads: Some(Default::default()),
+            ..Default::default()
+        }),
     };
     let probe = config.probe.clone();
     let app = common::app_with(config, |model| {
@@ -713,7 +716,8 @@ fn a_late_answer_of_the_old_span_draws_nothing() {
     run.wait();
     let (started, reading) = mpsc::sync_channel(1);
     let (resume, held) = mpsc::sync_channel(1);
-    *run.probe.span_read_gate.lock().unwrap() = Some((1, started, held));
+    let reads = run.probe.span_reads.clone().expect("the span reads");
+    *reads.gate.lock().unwrap() = Some((1, started, held));
     // The 1 h read reads the store and is held before it answers.
     run.app.press("id:view-1h").unwrap();
     reading
@@ -728,9 +732,8 @@ fn a_late_answer_of_the_old_span_draws_nothing() {
     let seen = batch_texts(&mut run.app);
     resume.send(()).unwrap();
     // Both span reads are over: the one of 24 h and the one of 1 h.
-    let probe = run.probe.clone();
     run.until("the drop of the 1 h read", |_| {
-        probe.ended_span_reads.load(Ordering::Acquire) == 2
+        reads.ended.load(Ordering::Acquire) == 2
     });
     run.wait();
     assert_eq!(clocks(&run.app), axis, "the axis of the 24 h read");

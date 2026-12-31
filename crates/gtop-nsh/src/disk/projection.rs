@@ -2,12 +2,12 @@
 //! `null` while the explorer is closed, when it computes nothing. No tile, row, hover,
 //! wheel delta or list count crosses.
 
-use std::path::Path;
+use std::{fmt::Write as _, path::Path};
 
 use super::*;
 use crate::{
     palette_panel::format_hex,
-    tsx::{self, DiskPart},
+    tsx::{self, DiskPart, Sent},
 };
 
 const RESTORE: &str = if cfg!(target_os = "macos") {
@@ -163,8 +163,46 @@ pub struct QuestionView {
 /// A path as a press carries it: every byte of it, because two names that show
 /// the same text can be two folders.
 fn path_key(path: &Path) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
     let bytes = path.as_os_str().as_encoded_bytes();
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    let mut key = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        key.push(char::from(HEX[usize::from(byte >> 4)]));
+        key.push(char::from(HEX[usize::from(byte & 15)]));
+    }
+    key
+}
+
+impl Explorer {
+    /// [`path_key`] of a path a read shows, made once for each path: a scan step
+    /// computes it again for none.
+    fn key_of(&self, path: &Path) -> String {
+        let mut keys = self.0.keys.borrow_mut();
+        if let Some(key) = keys.get(path) {
+            return key.clone();
+        }
+        // The folders and items of a long session; the shown ones are made again.
+        if keys.len() >= 512 {
+            keys.clear();
+        }
+        keys.entry(path.to_path_buf())
+            .or_insert_with(|| path_key(path))
+            .clone()
+    }
+}
+
+/// A path as a question names it. A valid one is shown as it is; in another each
+/// byte that is no text shows as `\xNN`, so two such names do not look the same.
+fn shown_path(bytes: &[u8]) -> String {
+    let mut shown = String::with_capacity(bytes.len());
+    for chunk in bytes.utf8_chunks() {
+        shown.push_str(chunk.valid());
+        for byte in chunk.invalid() {
+            // Writing to a string cannot fail.
+            let _ = write!(shown, "\\x{byte:02x}");
+        }
+    }
+    shown
 }
 
 fn shelf(ex: &Explorer, tokens: Tokens) -> Option<ShelfView> {
@@ -216,7 +254,7 @@ fn navigation(ex: &Explorer, _: Tokens) -> Option<NavigationView> {
             .into_iter()
             .map(|(label, path)| Crumb {
                 label,
-                key: path_key(&path),
+                key: ex.key_of(&path),
             })
             .collect(),
         siblings: disk.map.siblings.is_some(),
@@ -328,7 +366,7 @@ fn inspector(ex: &Explorer, width: f32) -> Option<InspectorView> {
         width: width.into(),
         node: disk.map_row().map(|row| SelectedNode {
             path: row.path.display().to_string(),
-            key: path_key(&row.path),
+            key: ex.key_of(&row.path),
             name: row
                 .path
                 .file_name()
@@ -359,7 +397,7 @@ fn question(ex: &Explorer, tokens: Tokens) -> Option<QuestionView> {
             message: format!(
                 "Move {} to Trash? Scanned size {}. Allocated size is a past observation. \
                  Incomplete folders may contain more. Trash retains disk space. {RESTORE}",
-                confirmation.path.display(),
+                shown_path(confirmation.path.as_os_str().as_encoded_bytes()),
                 bytes(confirmation.allocated)
             ),
             on_led: format_hex(tokens.on_led),
@@ -372,7 +410,7 @@ fn question(ex: &Explorer, tokens: Tokens) -> Option<QuestionView> {
 fn memo<T: Clone + PartialEq + 'static>(
     part: DiskPart,
     project: fn(&Explorer, Tokens) -> Option<T>,
-) -> Memo<Option<T>> {
+) -> Memo<Sent<T>> {
     tsx::disk_memo(part, move |tokens| {
         let explorer = explorer();
         if !explorer.is_open() {
@@ -404,32 +442,32 @@ pub struct Disk;
 #[module]
 impl Disk {
     /// The scan shelf.
-    pub fn shelf(_cx: &mut ModuleCx) -> Memo<Option<ShelfView>> {
+    pub fn shelf(_cx: &mut ModuleCx) -> Memo<Sent<ShelfView>> {
         memo(DiskPart::Shelf, shelf)
     }
 
     /// The breadcrumbs.
-    pub fn navigation(_cx: &mut ModuleCx) -> Memo<Option<NavigationView>> {
+    pub fn navigation(_cx: &mut ModuleCx) -> Memo<Sent<NavigationView>> {
         memo(DiskPart::Navigation, navigation)
     }
 
     /// The map's mode and lines.
-    pub fn map(_cx: &mut ModuleCx) -> Memo<Option<MapView>> {
+    pub fn map(_cx: &mut ModuleCx) -> Memo<Sent<MapView>> {
         memo(DiskPart::Map, map)
     }
 
     /// The kinds of the map and their colors.
-    pub fn legend(_cx: &mut ModuleCx) -> Memo<Option<Vec<KindLegend>>> {
+    pub fn legend(_cx: &mut ModuleCx) -> Memo<Sent<Vec<KindLegend>>> {
         memo(DiskPart::Legend, legend)
     }
 
     /// The open menu; null without one.
-    pub fn disclosure(_cx: &mut ModuleCx) -> Memo<Option<DisclosureView>> {
+    pub fn disclosure(_cx: &mut ModuleCx) -> Memo<Sent<DisclosureView>> {
         memo(DiskPart::Disclosure, disclosure)
     }
 
     /// The inspector panel.
-    pub fn inspector(_cx: &mut ModuleCx) -> Memo<Option<InspectorView>> {
+    pub fn inspector(_cx: &mut ModuleCx) -> Memo<Sent<InspectorView>> {
         tsx::disk_memo(DiskPart::Inspector, |_| {
             let explorer = explorer();
             if !explorer.is_open() {
@@ -441,7 +479,7 @@ impl Disk {
     }
 
     /// The Trash question; null without one.
-    pub fn question(_cx: &mut ModuleCx) -> Memo<Option<QuestionView>> {
+    pub fn question(_cx: &mut ModuleCx) -> Memo<Sent<QuestionView>> {
         memo(DiskPart::Question, question)
     }
 
@@ -523,14 +561,21 @@ impl Disk {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
-    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
-
     use super::*;
 
     #[test]
+    fn a_question_shows_the_bytes_of_a_path_that_are_no_text() {
+        assert_eq!(shown_path("/tmp/čaj \\xff".as_bytes()), "/tmp/čaj \\xff");
+        assert_eq!(shown_path(b"/tmp/tie\xff"), "/tmp/tie\\xff");
+        assert_ne!(shown_path(b"/tmp/tie\xfe"), shown_path(b"/tmp/tie\xff"));
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn a_key_keeps_every_byte_of_a_path_that_shows_the_same_as_another() {
+        use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
         let broken = Path::new(OsStr::from_bytes(b"/tmp/tie\xff"));
         let replaced = Path::new("/tmp/tie\u{fffd}");
         assert_eq!(broken.display().to_string(), replaced.display().to_string());

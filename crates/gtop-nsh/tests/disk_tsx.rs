@@ -25,7 +25,7 @@ use gtop_nsh::{
     refresh::Probe,
     tsx,
 };
-use nsh_core::{MountItem, Point, Points, Size, platform::Os, prelude::*};
+use nsh_core::{MountItem, Point, Points, Size, platform::Os, prelude::*, time::Clock};
 use nsh_testing::Headless;
 
 static ONE_APP: Mutex<()> = Mutex::new(());
@@ -197,6 +197,16 @@ fn poke_buttons(explorer: Explorer) -> View {
 }
 
 fn launch() -> Run {
+    launch_on(None)
+}
+
+/// The app on a clock that only the test moves, so it can stand between a layout
+/// and the next display frame.
+fn launch_between_frames() -> Run {
+    launch_on(Some(Clock::manual(std::time::SystemTime::now())))
+}
+
+fn launch_on(clock: Option<Clock>) -> Run {
     let guard = ONE_APP.lock().unwrap_or_else(|e| e.into_inner());
     CARGO.store(0, Ordering::SeqCst);
     fixture_reset();
@@ -233,6 +243,9 @@ fn launch() -> Run {
     });
     let mut engine = common::engine(app, Size::new(px(1480.0), px(930.0)));
     engine.environment.os = Os::MacOs;
+    if let Some(clock) = clock {
+        engine.clock = clock;
+    }
     let mut app = Headless::start(engine).unwrap();
     app.first_render().unwrap();
     Run {
@@ -391,8 +404,8 @@ impl Run {
         found.map_or_else(String::new, |text| (*text).to_owned())
     }
 
-    /// How far the list of entries has moved its first row from its own top.
-    fn scrolled(&self) -> f32 {
+    /// How far the list `list` has moved its first row `row` from its own top.
+    fn scrolled(&self, row: &'static str, list: &'static str) -> f32 {
         let nodes = self.app.screen().layout_nodes();
         let tops = |id: &'static str| {
             let named = nodes
@@ -400,8 +413,8 @@ impl Run {
                 .filter(move |n| n.test_id.as_deref() == Some(id));
             named.map(|n| n.bounds.origin.y.0)
         };
-        let first = tops("map-entry").min_by(f32::total_cmp);
-        first.expect("a row") - tops("map-folder-list").next().expect("the list")
+        let first = tops(row).min_by(f32::total_cmp);
+        first.expect("a row") - tops(list).next().expect("the list")
     }
 
     /// Moves the pointer to `at` in the view `target`.
@@ -488,10 +501,14 @@ fn a_hover_a_wheel_and_a_list_scroll_change_the_screen_and_send_nothing_to_tsx()
     run.wait();
     assert!(painted().is_some(), "the wheel drew no map");
     assert_ne!(painted(), at_rest, "the wheel did not zoom the map");
-    let top = run.scrolled();
+    let top = run.scrolled("map-entry", "map-folder-list");
     run.app.scroll("id:map-entry >> nth=2", px(40.0)).unwrap();
     run.wait();
-    assert_ne!(run.scrolled(), top, "the list did not scroll");
+    assert_ne!(
+        run.scrolled("map-entry", "map-folder-list"),
+        top,
+        "the list did not scroll"
+    );
     assert_eq!(
         run.updates(),
         before,
@@ -560,6 +577,21 @@ fn a_held_trash_answer_does_not_answer_the_next_question() {
     run.poke(Poke::Answer(second, true));
     run.until("the move", |run| !run.file("notes.txt"));
     assert!(run.trashed("notes.txt"));
+}
+
+#[test]
+fn a_click_and_a_key_in_one_turn_move_the_file_once() {
+    let mut run = launch();
+    run.open();
+    run.select("notes.txt");
+    run.press("map-trash");
+    run.until("the question", |run| run.count("disk-confirm") == 1);
+    run.click_and_y("disk-confirm");
+    run.until("the move", |run| !run.file("notes.txt"));
+    assert_eq!(run.look().trash_answers, 1, "accepted answers");
+    assert!(run.trashed("notes.txt"));
+    assert!(!run.trashed("notes.txt 2"), "moved twice");
+    assert!(!run.shows("refused") && !run.shows("unconfirmed"));
 }
 
 #[test]
@@ -644,17 +676,53 @@ fn the_filter_keeps_its_text_and_caret_over_a_mode_a_scan_step_and_a_palette() {
 fn the_list_keeps_its_scroll_over_a_scan_step_a_mode_and_a_palette() {
     let mut run = launch();
     run.open();
-    let top = run.scrolled();
+    let top = run.scrolled("map-entry", "map-folder-list");
     run.app.scroll("id:map-entry >> nth=2", px(200.0)).unwrap();
     run.wait();
-    let scrolled = run.scrolled();
+    let scrolled = run.scrolled("map-entry", "map-folder-list");
     assert_ne!(scrolled, top, "the list did not scroll");
     run.poke(Poke::Bytes(5_000_000));
-    assert_eq!(run.scrolled(), scrolled, "after the scan step");
+    assert_eq!(
+        run.scrolled("map-entry", "map-folder-list"),
+        scrolled,
+        "after the scan step"
+    );
     run.press("map-mode-1");
-    assert_eq!(run.scrolled(), scrolled, "after the mode");
+    assert_eq!(
+        run.scrolled("map-entry", "map-folder-list"),
+        scrolled,
+        "after the mode"
+    );
     run.poke(Poke::Palette(1));
-    assert_eq!(run.scrolled(), scrolled, "after the palette");
+    assert_eq!(
+        run.scrolled("map-entry", "map-folder-list"),
+        scrolled,
+        "after the palette"
+    );
+}
+
+#[test]
+fn the_findings_keep_their_scroll_over_a_scan_step_and_a_mode() {
+    let mut run = launch();
+    for project in ["projects/one", "projects/two"] {
+        let project = run.root.join(project);
+        fs::create_dir_all(project.join("target")).unwrap();
+        fs::write(project.join("Cargo.toml"), vec![1u8; 1024]).unwrap();
+        fs::write(project.join("target/big"), vec![1u8; 66 << 20]).unwrap();
+    }
+    run.open();
+    run.until("the findings", |run| run.count("disk-findings") == 1);
+    let scrolled = |run: &Run| run.scrolled("disk-finding", "disk-findings");
+    let top = scrolled(&run);
+    run.app.scroll("id:disk-findings", px(200.0)).unwrap();
+    run.wait();
+    let moved = scrolled(&run);
+    assert_ne!(moved, top, "the findings did not scroll");
+    run.poke(Poke::Bytes(5_000_000));
+    assert_eq!(scrolled(&run), moved, "after the scan step");
+    run.press("map-mode-1");
+    assert_eq!(scrolled(&run), moved, "after the mode");
+    // A new palette makes this list again, as it made the whole inspector before.
 }
 
 #[test]
@@ -813,8 +881,46 @@ fn a_key_before_the_trash_question_is_drawn_does_nothing() {
 }
 
 #[test]
+fn a_key_after_the_layout_and_before_the_next_frame_does_not_kill() {
+    let mut run = launch_between_frames();
+    run.app.wait_for("label:/^cargo PID /").unwrap();
+    run.app.press("label:/^cargo PID /").unwrap();
+    run.until("the details", |run| run.count("kill") == 1);
+    run.app.pause_clock().unwrap();
+    run.key("x");
+    run.until("the question", |run| run.count("confirm-kill") == 1);
+    run.key("y");
+    assert_eq!(kills(), [], "y answered before the question was on screen");
+    run.app.resume_clock().unwrap();
+    run.wait();
+    run.key("y");
+    run.until("the kill", |_| !kills().is_empty());
+}
+
+#[test]
+fn a_key_after_the_layout_and_before_the_next_frame_does_not_trash() {
+    let mut run = launch_between_frames();
+    run.open();
+    run.select("notes.txt");
+    run.app.pause_clock().unwrap();
+    run.press("map-trash");
+    run.until("the question", |run| run.count("disk-confirm") == 1);
+    run.key("y");
+    run.wait();
+    assert!(
+        run.file("notes.txt"),
+        "y answered before the question was on screen"
+    );
+    assert_eq!(run.count("disk-confirm"), 1);
+    run.app.resume_clock().unwrap();
+    run.wait();
+    run.key("y");
+    run.until("the move", |run| !run.file("notes.txt"));
+}
+
+#[test]
 fn a_press_with_y_and_a_double_click_answer_the_trash_question_once() {
-    for gesture in [Run::click_and_y, Run::double_click] {
+    for gesture in [Run::double_click, Run::click_and_y] {
         let mut run = launch();
         run.open();
         run.select("notes.txt");

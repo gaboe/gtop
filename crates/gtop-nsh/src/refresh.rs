@@ -74,11 +74,9 @@ pub struct Probe {
     pub history_projections: [AtomicU64; 4],
     /// Values each history accessor TSX reads got, by the same parts.
     pub history_updates: [AtomicU64; 4],
-    /// Span reads that are over: answered, or dropped because another span
-    /// was picked.
-    pub ended_span_reads: AtomicU64,
-    /// A test holds the next read of one span here, after it read the store.
-    pub span_read_gate: Mutex<Option<SpanReadGate>>,
+    /// Set by the test that orders the reads of the history spans; `None` in the
+    /// app, whose reads then do nothing for it.
+    pub span_reads: Option<Arc<SpanReads>>,
     /// Runs of the disk explorer's projections, by [`crate::tsx::DiskPart`].
     pub disk_projections: [AtomicU64; 7],
     /// Values each disk accessor TSX reads got, by the same parts.
@@ -99,11 +97,21 @@ pub type SpanReadGate = (
     std::sync::mpsc::Receiver<()>,
 );
 
-impl Probe {
+/// What a test holds and counts of the span reads.
+#[derive(Default)]
+pub struct SpanReads {
+    /// Holds the next read of one span, after it read the store.
+    pub gate: Mutex<Option<SpanReadGate>>,
+    /// Span reads that are over: answered, or dropped because another span
+    /// was picked.
+    pub ended: AtomicU64,
+}
+
+impl SpanReads {
     /// Waits where a test holds the read of `hours`. Blocks.
-    pub(crate) fn hold_span_read(&self, hours: usize) {
+    pub(crate) fn hold(&self, hours: usize) {
         let held = self
-            .span_read_gate
+            .gate
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take_if(|(span, ..)| *span == hours);
@@ -115,12 +123,12 @@ impl Probe {
     }
 }
 
-/// Counts a span read in [`Probe::ended_span_reads`] when its task goes away.
-pub(crate) struct SpanRead(pub(crate) Arc<Probe>);
+/// Counts a span read in [`SpanReads::ended`] when its task goes away.
+pub(crate) struct SpanRead(pub(crate) Arc<SpanReads>);
 
 impl Drop for SpanRead {
     fn drop(&mut self) {
-        self.0.ended_span_reads.fetch_add(1, Ordering::SeqCst);
+        self.0.ended.fetch_add(1, Ordering::SeqCst);
     }
 }
 

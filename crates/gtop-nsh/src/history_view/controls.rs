@@ -1,11 +1,11 @@
 //! Follow tasks and table data of the history view.
 
 use super::*;
-use crate::refresh::SpanRead;
+use crate::refresh::{SpanRead, SpanReads};
 
 /// Reads the span on a blocking thread when picked and with the first sample of
 /// each minute. A failed read is made again with the next sample.
-pub(super) fn follow_store(model: &AppModel, state: HistoryState, probe: Arc<Probe>) {
+pub(super) fn follow_store(model: &AppModel, state: HistoryState, reads: Option<Arc<SpanReads>>) {
     let model = model.clone();
     let read = Rc::new(Cell::new(None::<(usize, u64)>));
     let shown = Cell::new(None::<usize>);
@@ -24,8 +24,8 @@ pub(super) fn follow_store(model: &AppModel, state: HistoryState, probe: Arc<Pro
             return;
         }
         let (model, history, read) = (model.clone(), model.history.clone(), read.clone());
-        let task = SpanRead(probe.clone());
-        let held = probe.clone();
+        let task = reads.clone().map(SpanRead);
+        let held = reads.clone();
         spawn(async move {
             let _task = task;
             let answer = blocking(move || {
@@ -33,7 +33,9 @@ pub(super) fn follow_store(model: &AppModel, state: HistoryState, probe: Arc<Pro
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
                     .view(hours, now);
-                held.hold_span_read(hours);
+                if let Some(held) = held {
+                    held.hold(hours);
+                }
                 view
             })
             .await;

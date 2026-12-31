@@ -103,7 +103,7 @@ function TrashQuestion(props: { theme: DiskTheme; view: QuestionView }) {
           colors={{ ...props.theme, onLed: props.view.onLed }}
           shown={props.view.proposal}
           answer={(proposal, yes) => Rust.answerTrash(proposal, yes)}
-          onLayout={() => Rust.questionDrawn(props.view.proposal)}
+          drawn={(proposal) => Rust.questionDrawn(proposal)}
         />
       </View>
     </View>
