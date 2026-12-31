@@ -73,6 +73,8 @@ pub struct Probe {
     pub counters: Arc<perf::PerfCounters>,
     /// How many times the port table was collected.
     pub port_reads: AtomicU64,
+    /// Samples the hidden app has kept back.
+    pub held: AtomicU64,
     /// The port table a test gives the fixture source; the machine is not asked.
     pub fixture_ports: Mutex<HashMap<u32, Vec<u16>>>,
 }
@@ -168,6 +170,9 @@ impl Control {
 struct Ports {
     cache: Arc<Mutex<HashMap<u32, Vec<u16>>>>,
     collecting: Arc<Mutex<()>>,
+    /// The window came back and no sample has read the ports since: the cache
+    /// may be from before it left.
+    stale: Arc<AtomicBool>,
     source: Source,
     probe: Arc<Probe>,
 }
@@ -177,6 +182,7 @@ impl Ports {
         Self {
             cache: Arc::default(),
             collecting: Arc::default(),
+            stale: Arc::default(),
             source: config.source,
             probe: config.probe.clone(),
         }
@@ -191,18 +197,6 @@ impl Ports {
         };
         *locked(&self.cache) = table;
         self.probe.port_reads.fetch_add(1, Ordering::Release);
-    }
-
-    /// Gives the rows of a sample that was read in the background the ports of
-    /// the cache. Such a sample has no other owner yet.
-    fn attach(&self, snapshot: &mut Arc<Snapshot>) {
-        let Some(snapshot) = Arc::get_mut(snapshot) else {
-            return;
-        };
-        let cache = locked(&self.cache);
-        for row in Arc::make_mut(&mut snapshot.processes) {
-            row.ports = cache.get(&row.pid).cloned().unwrap_or_default();
-        }
     }
 }
 
@@ -243,21 +237,23 @@ pub fn start(config: &AppConfig, model: &AppModel, events: mpsc::Receiver<()>) {
     });
     let shown = model.clone();
     let probe = config.probe.clone();
+    let (control, paused) = (model.control.clone(), model.paused);
     let was_hidden = Cell::new(false);
     effect(move || {
         let state = lifecycle();
         locked(&meter).switch(window_state(state));
         let hidden = state == Lifecycle::Background;
-        if was_hidden.replace(hidden) && !hidden {
-            // The ports are not collected in the background: the Ports column must
-            // not show what they were before it.
-            ports.collect();
-            if let Some(held) = shown.held.borrow_mut().as_mut() {
-                ports.attach(&mut held.snapshot);
-            }
-        }
+        let returned = was_hidden.replace(hidden) && !hidden;
         if !hidden {
             show_held(&shown, &probe);
+        }
+        if returned {
+            // The ports are not collected in the background: the loop takes the
+            // next sample now and reads them on its blocking thread.
+            ports.stale.store(true, Ordering::Release);
+            if !paused.get_untracked() {
+                control.wake();
+            }
         }
     });
 }
@@ -358,7 +354,9 @@ async fn sample_loop(
     };
     let mut cached_minute = None;
     loop {
-        if refresh_stopped(&mut events) {
+        // The first sample was read before the history opened: a wake that came
+        // since then asks for the sample after it, so it stays queued.
+        if first.is_none() && refresh_stopped(&mut events) {
             break;
         }
         let forced = take_forced_refresh(&model.control.forced);
@@ -376,6 +374,13 @@ async fn sample_loop(
             }
             continue;
         }
+        let taken = first.take().filter(|_| !forced);
+        // Nothing reads the ports in the background, a forced sample included.
+        let ports_wanted = taken.is_none()
+            && !in_background()
+            && (ports.stale.swap(false, Ordering::AcqRel)
+                || forced
+                || model.needs_ports.get_untracked());
         let job = Job {
             source,
             core: model.core.clone(),
@@ -383,14 +388,13 @@ async fn sample_loop(
             history: history.clone(),
             counters: counters.clone(),
             forced,
-            ports_wanted: model.needs_ports.get_untracked() && !in_background(),
+            ports_wanted,
             paused,
             interval,
             cached_minute,
-            taken: first.take().filter(|_| !forced),
+            taken,
         };
-        let read_hidden = in_background();
-        let mut sampled = match blocking(move || take_sample(job)).await {
+        let sampled = match blocking(move || take_sample(job)).await {
             Ok(sampled) => sampled,
             // The sample panicked: say so and take the next one. At quit the closed
             // wake channel ends the loop.
@@ -404,13 +408,6 @@ async fn sample_loop(
         };
         cached_minute = sampled.minute.or(cached_minute);
         let visible = !in_background();
-        // The app came back while this sample was read.
-        if read_hidden
-            && visible
-            && let Ok(snapshot) = &mut sampled.snapshot
-        {
-            ports.attach(snapshot);
-        }
         publish(
             &model,
             &config,
@@ -469,12 +466,12 @@ fn read_snapshot(
     ports_wanted: bool,
 ) -> Taken {
     let start = Instant::now();
+    if ports_wanted {
+        ports.collect();
+    }
     let snapshot = match (source, core.get()) {
-        (Source::Fixture { snapshot }, _) => Ok(snapshot()),
+        (Source::Fixture { snapshot }, _) => Ok(fixture_sample(snapshot(), ports)),
         (Source::System, Some(state)) => {
-            if forced || ports_wanted {
-                ports.collect();
-            }
             let cache = locked(&ports.cache);
             if forced {
                 state.snapshot_with_fresh_power_source_times(&cache)
@@ -493,6 +490,20 @@ fn read_snapshot(
         sampled_at,
         sample_time,
     }
+}
+
+/// Gives the fixture's rows the ports the test listed, as the system source
+/// gives its rows the ports of the cache.
+fn fixture_sample(mut snapshot: Snapshot, ports: &Ports) -> Snapshot {
+    let cache = locked(&ports.cache);
+    if !cache.is_empty() {
+        for row in Arc::make_mut(&mut snapshot.processes) {
+            if let Some(found) = cache.get(&row.pid) {
+                row.ports = found.clone();
+            }
+        }
+    }
+    snapshot
 }
 
 fn take_sample(job: Job) -> Sampled {
@@ -624,6 +635,7 @@ fn publish(
                     show(model, &config.probe, held);
                 } else {
                     *model.held.borrow_mut() = Some(held);
+                    config.probe.held.fetch_add(1, Ordering::Release);
                 }
                 if gtop_core::perf_enabled() {
                     eprintln!(

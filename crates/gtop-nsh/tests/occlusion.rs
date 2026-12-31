@@ -4,7 +4,10 @@
 
 use std::{
     path::Path,
-    sync::{Arc, Mutex, MutexGuard, atomic::Ordering},
+    sync::{
+        Arc, Mutex, MutexGuard,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
     time::{Duration, Instant, SystemTime},
 };
 
@@ -108,14 +111,21 @@ fn a_hidden_app_takes_samples_but_shows_none() {
 #[test]
 fn the_newest_hidden_sample_shows_once_when_the_app_returns() {
     let home = tempfile::tempdir().unwrap();
-    let (mut app, probe, _guard) = launch(home.path());
+    let (mut app, probe, _guard) =
+        launch_on(home.path(), gtop_model::test_data::snapshot, manual_clock());
     run_until(&mut app, "the first sample", || ticks(&probe) >= 1);
     set_lifecycle(&mut app, Lifecycle::Background);
     let hidden_from = ticks(&probe);
-    run_for(&mut app, Duration::from_millis(2500));
+    hidden_samples(&mut app, &probe, 2);
     assert_eq!(ticks(&probe), hidden_from, "no sample reaches the views");
+    app.pause_clock().unwrap();
     set_lifecycle(&mut app, Lifecycle::Active);
-    assert_eq!(ticks(&probe), hidden_from + 1, "the held sample shows once");
+    // The held sample, and the one the return asks for.
+    run_until(&mut app, "the sample of the return", || {
+        ticks(&probe) >= hidden_from + 2
+    });
+    run_for(&mut app, Duration::from_millis(500));
+    assert_eq!(ticks(&probe), hidden_from + 2, "the held sample shows once");
 }
 
 #[test]
@@ -131,47 +141,164 @@ fn the_time_before_and_after_a_hide_counts_under_its_own_state() {
     assert!(row.process_cpu_seconds > 0.0);
 }
 
-/// Moves a manual clock by `seconds`, one second at a time, so that each timer
-/// that comes due runs, and the work it starts has real time to end.
-fn pass(app: &mut Headless, seconds: u32) {
-    for _ in 0..seconds {
-        app.wait(Duration::from_secs(1)).unwrap();
-        std::thread::sleep(Duration::from_millis(10));
-    }
-}
-
 fn port_reads(probe: &Probe) -> u64 {
     probe.port_reads.load(Ordering::Acquire)
 }
 
-#[test]
-fn a_hidden_app_reads_no_ports_and_reads_them_at_once_on_return() {
-    let home = tempfile::tempdir().unwrap();
-    let (mut app, probe, _guard) =
-        launch_on(home.path(), gtop_model::test_data::snapshot, manual_clock());
-    run_until(&mut app, "the first sample", || ticks(&probe) >= 1);
-    run_until(&mut app, "a second port read", || port_reads(&probe) >= 2);
-    set_lifecycle(&mut app, Lifecycle::Background);
-    pass(&mut app, 2);
-    let hidden_from = port_reads(&probe);
-    pass(&mut app, 35);
-    assert_eq!(port_reads(&probe), hidden_from, "no read while hidden");
-    set_lifecycle(&mut app, Lifecycle::Active);
-    assert_eq!(port_reads(&probe), hidden_from + 1, "read at the return");
+fn held(probe: &Probe) -> u64 {
+    probe.held.load(Ordering::Acquire)
+}
+
+/// Moves a manual clock until the hidden app has held back `samples` more.
+fn hidden_samples(app: &mut Headless, probe: &Probe, samples: u64) {
+    let target = held(probe) + samples;
+    run_until(app, "a hidden sample", || held(probe) >= target);
+}
+
+/// The fixture's fourth process, listing port 4321.
+const ROW_WITH_PORT: &str = "label:/^quiet PID 4 .* ports 4321$/";
+
+fn open_port(probe: &Probe) {
+    probe.fixture_ports.lock().unwrap().insert(4, vec![4321]);
+}
+
+/// Waits until `selector` is on screen. With the clock paused no interval passes.
+fn until_shown(app: &mut Headless, selector: &str) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while app.screen().count(selector).unwrap() == 0 {
+        assert!(Instant::now() < deadline, "{selector} never showed");
+        app.wait(Duration::from_millis(50)).unwrap();
+    }
 }
 
 #[test]
-fn the_sample_held_while_hidden_shows_the_ports_of_the_return() {
+fn a_hidden_app_reads_no_ports_also_with_a_port_search() {
+    let home = tempfile::tempdir().unwrap();
+    let (mut app, probe, _guard) =
+        launch_on(home.path(), gtop_model::test_data::snapshot, manual_clock());
+    run_until(&mut app, "the first sample", || ticks(&probe) >= 1);
+    app.type_text("id:search", ":9999").unwrap();
+    run_until(&mut app, "the port reads of the search", || {
+        port_reads(&probe) >= 3
+    });
+    set_lifecycle(&mut app, Lifecycle::Background);
+    hidden_samples(&mut app, &probe, 1);
+    let hidden_from = port_reads(&probe);
+    hidden_samples(&mut app, &probe, 25);
+    assert_eq!(port_reads(&probe), hidden_from, "no read while hidden");
+}
+
+#[test]
+fn a_forced_sample_of_a_hidden_app_reads_no_ports() {
     let home = tempfile::tempdir().unwrap();
     let (mut app, probe, _guard) =
         launch_on(home.path(), gtop_model::test_data::snapshot, manual_clock());
     run_until(&mut app, "the first sample", || ticks(&probe) >= 1);
     set_lifecycle(&mut app, Lifecycle::Background);
-    pass(&mut app, 3);
-    probe.fixture_ports.lock().unwrap().insert(4, vec![4321]);
+    hidden_samples(&mut app, &probe, 1);
+    app.pause_clock().unwrap();
+    let hidden_from = port_reads(&probe);
+    // The press may already take the sample, so count from before it.
+    let target = held(&probe) + 1;
+    app.press_key("r").unwrap();
+    run_until(&mut app, "the forced sample", || held(&probe) >= target);
+    assert_eq!(port_reads(&probe), hidden_from, "no read while hidden");
+}
+
+#[test]
+fn a_return_before_any_hidden_sample_reads_the_ports_at_once() {
+    let home = tempfile::tempdir().unwrap();
+    let (mut app, probe, _guard) =
+        launch_on(home.path(), gtop_model::test_data::snapshot, manual_clock());
+    run_until(&mut app, "the first sample", || ticks(&probe) >= 1);
+    app.pause_clock().unwrap();
+    set_lifecycle(&mut app, Lifecycle::Background);
+    open_port(&probe);
+    assert_eq!(held(&probe), 0);
     set_lifecycle(&mut app, Lifecycle::Active);
-    let row = "label:/^quiet PID 4 .* ports 4321$/";
-    assert_eq!(app.screen().count(row).unwrap(), 1);
+    until_shown(&mut app, ROW_WITH_PORT);
+}
+
+#[test]
+fn the_sample_after_the_held_one_has_the_ports_of_the_return() {
+    let home = tempfile::tempdir().unwrap();
+    let (mut app, probe, _guard) =
+        launch_on(home.path(), gtop_model::test_data::snapshot, manual_clock());
+    run_until(&mut app, "the first sample", || ticks(&probe) >= 1);
+    set_lifecycle(&mut app, Lifecycle::Background);
+    hidden_samples(&mut app, &probe, 1);
+    app.pause_clock().unwrap();
+    open_port(&probe);
+    set_lifecycle(&mut app, Lifecycle::Active);
+    until_shown(&mut app, ROW_WITH_PORT);
+}
+
+#[test]
+fn a_return_while_the_first_sample_waits_for_the_history_reads_the_ports() {
+    let home = tempfile::tempdir().unwrap();
+    // The app waits for this lock before it can open the history.
+    let lock = rusqlite::Connection::open(home.path().join("history.sqlite")).unwrap();
+    lock.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    let (mut app, probe, _guard) =
+        launch_on(home.path(), gtop_model::test_data::snapshot, manual_clock());
+    until_shown(&mut app, "label:/^quiet PID 4 /");
+    app.pause_clock().unwrap();
+    set_lifecycle(&mut app, Lifecycle::Background);
+    open_port(&probe);
+    set_lifecycle(&mut app, Lifecycle::Active);
+    assert_eq!(ticks(&probe), 0, "the history is still closed");
+    lock.execute_batch("COMMIT").unwrap();
+    until_shown(&mut app, ROW_WITH_PORT);
+}
+
+/// While set, [`slow_snapshot`] does not return.
+static HOLD_SAMPLE: AtomicBool = AtomicBool::new(false);
+/// How many samples have waited in [`slow_snapshot`].
+static HELD_READS: AtomicU64 = AtomicU64::new(0);
+
+fn slow_snapshot() -> Snapshot {
+    if HOLD_SAMPLE.load(Ordering::Acquire) {
+        HELD_READS.fetch_add(1, Ordering::Release);
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while HOLD_SAMPLE.load(Ordering::Acquire) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+    gtop_model::test_data::snapshot()
+}
+
+#[test]
+fn a_return_while_a_sample_is_read_reads_the_ports_after_it() {
+    let home = tempfile::tempdir().unwrap();
+    let (mut app, probe, _guard) = launch_on(home.path(), slow_snapshot, manual_clock());
+    run_until(&mut app, "the first sample", || ticks(&probe) >= 1);
+    set_lifecycle(&mut app, Lifecycle::Background);
+    HOLD_SAMPLE.store(true, Ordering::Release);
+    run_until(&mut app, "a sample being read", || {
+        HELD_READS.load(Ordering::Acquire) >= 1
+    });
+    app.pause_clock().unwrap();
+    open_port(&probe);
+    set_lifecycle(&mut app, Lifecycle::Active);
+    HOLD_SAMPLE.store(false, Ordering::Release);
+    until_shown(&mut app, ROW_WITH_PORT);
+}
+
+#[test]
+fn a_return_while_paused_takes_no_sample_and_reads_no_ports() {
+    let home = tempfile::tempdir().unwrap();
+    let (mut app, probe, _guard) =
+        launch_on(home.path(), gtop_model::test_data::snapshot, manual_clock());
+    run_until(&mut app, "the first sample", || ticks(&probe) >= 1);
+    app.press_key("space").unwrap();
+    // Long enough for the loop and the port timer to see the pause.
+    app.wait(Duration::from_secs(11)).unwrap();
+    app.pause_clock().unwrap();
+    set_lifecycle(&mut app, Lifecycle::Background);
+    let before = (ticks(&probe), held(&probe), port_reads(&probe));
+    set_lifecycle(&mut app, Lifecycle::Active);
+    run_for(&mut app, Duration::from_millis(500));
+    assert_eq!((ticks(&probe), held(&probe), port_reads(&probe)), before);
 }
 
 /// The fixture with one process hot enough to blink its lamp.
