@@ -5,7 +5,11 @@ import {
   DiskPane,
   Frame,
   type FrameView,
-  HistoryPane,
+  History,
+  type ControlsView,
+  type LiveView,
+  type MomentView,
+  type SpanView,
   KillQuestion,
   ProcessDetails as Details,
   type DetailsView,
@@ -15,6 +19,7 @@ import {
 } from "gtop/native";
 import { mount, signal, View } from "nsh";
 import { Application, Window } from "nsh/desktop";
+import { History as HistoryViews } from "./ui/History";
 import { KeyStrip } from "./ui/KeyStrip";
 import { ProcessDetails } from "./ui/ProcessDetails";
 import { PalettePanel } from "./ui/PalettePanel";
@@ -33,6 +38,14 @@ function App() {
     const view = details()?.read();
     return view ? [view] : [];
   };
+  const controls = signal<{ read: () => ControlsView | null } | null>(null);
+  History.controls().then((read) => controls.set({ read }));
+  const live = signal<{ read: () => LiveView | null } | null>(null);
+  History.live().then((read) => live.set({ read }));
+  const span = signal<{ read: () => SpanView | null } | null>(null);
+  History.span().then((read) => span.set({ read }));
+  const moment = signal<{ read: () => MomentView | null } | null>(null);
+  History.moment().then((read) => moment.set({ read }));
   // The text styles the Rust views inside inherit. A view's `style` has no key for them.
   const lettering = () => {
     const color = frame()?.silk;
@@ -57,7 +70,16 @@ function App() {
             <TowerPane />
           </View>
           <View testID="main" style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
-            <HistoryPane />
+            <If when={controls()?.read()}>
+              {(view) => (
+                <HistoryViews
+                  controls={view()}
+                  live={() => live()?.read()}
+                  span={() => span()?.read()}
+                  moment={() => moment()?.read()}
+                />
+              )}
+            </If>
             <If when={frame()?.confirmingKill} else={<If when={frame()}>{(view) => <KeyStrip view={view()} />}</If>}>
               <KillQuestion />
             </If>

@@ -1,7 +1,8 @@
 //! The TSX side of the app. `App.tsx` places [`AppHost`], the one owner of the model,
 //! its tasks, the fonts, the menu, the keys and the quit hooks, and inside it the
-//! Rust views of its three slots. The frame reads its colors and its key strip from
-//! [`Frame`]. No sample crosses to TSX.
+//! three slots with their Rust views. The frame reads its colors and its key strip
+//! from [`Frame`], the history view its texts from the memos of [`history_memo`]. A
+//! sample that changes no shown text crosses nothing to TSX.
 
 use std::{
     cell::Cell,
@@ -20,6 +21,7 @@ use crate::{
         Details, ProcessControl,
         projection::{self, CommandText, DetailsProjection, DetailsView},
     },
+    history_view,
     keys::{self, Keys},
     menu,
     palette_panel::PaletteState,
@@ -58,7 +60,7 @@ struct AppParts {
     details: DetailsProjection,
 }
 
-fn installed() -> Keys {
+pub(crate) fn keys() -> Keys {
     global::<Installed>()
         .with_untracked(|installed| installed.0.as_ref().map(|parts| parts.keys.clone()))
         .expect("AppHost holds the views of the frame")
@@ -89,6 +91,7 @@ pub fn AppHost(props: AppHostProps) -> impl IntoElement {
     refresh::start_settings_writer(config.support_dir.clone(), settings_events, &model);
     let control = ProcessControl::for_source(config.source);
     let keys = app::wire(&model, control, config.probe.clone());
+    history_view::follow(&model, keys.history);
     let details = projection::project(&keys.details, config.probe.clone());
     global::<Installed>().set(Installed(Some(AppParts {
         keys,
@@ -106,32 +109,13 @@ pub fn AppHost(props: AppHostProps) -> impl IntoElement {
 /// The tower: the readings of the machine.
 #[component]
 pub fn TowerPane() -> impl IntoElement {
-    crate::tower::tower(&installed().model).into_element()
-}
-
-/// The search bar, the views of the history and the process table.
-#[component]
-pub fn HistoryPane() -> impl IntoElement {
-    let Keys {
-        model,
-        table,
-        history,
-        ..
-    } = installed();
-    let search = table.clone();
-    crate::history_view::history_view_with(
-        &model,
-        history,
-        move || crate::processes::search_bar(&search),
-        move || table.list(),
-    )
-    .into_element()
+    crate::tower::tower(&keys().model).into_element()
 }
 
 /// The question a kill waits on, in the place of the key strip.
 #[component]
 pub fn KillQuestion() -> impl IntoElement {
-    let details = installed().details;
+    let details = keys().details;
     dynamic(move || details.kill_confirmation().into_iter().collect::<Vec<_>>())
 }
 
@@ -139,7 +123,7 @@ pub fn KillQuestion() -> impl IntoElement {
 /// itself. An explorer placed by TSX in a view with no box would get no area.
 #[component]
 pub fn DiskPane() -> impl IntoElement {
-    let model = installed().model;
+    let model = keys().model;
     view()
         .absolute()
         .inset_0()
@@ -149,7 +133,7 @@ pub fn DiskPane() -> impl IntoElement {
 
 /// The current app’s details state.
 pub fn details_state() -> Details {
-    installed().details
+    keys().details
 }
 
 pub(crate) fn details_view() -> Memo<Option<DetailsView>> {
@@ -183,7 +167,7 @@ pub(crate) fn details_commands() -> Memo<Option<CommandText>> {
 
 /// The current app's palette state.
 pub fn palette_state() -> PaletteState {
-    installed().palette
+    keys().palette
 }
 
 pub(crate) fn palette_view() -> Memo<Option<PaletteView>> {
@@ -198,6 +182,45 @@ pub(crate) fn palette_view() -> Memo<Option<PaletteView>> {
             Some(settings::project(&keys.palette))
         })
     })
+}
+
+/// The reads of the history view, as [`Probe`] counts them.
+#[derive(Debug, Clone, Copy)]
+pub enum HistoryPart {
+    Controls,
+    Live,
+    Span,
+    Moment,
+}
+
+/// One read of the history view: `project` over the app's state, `null` while its
+/// part is not on screen.
+pub(crate) fn history_memo<T: Clone + PartialEq + 'static>(
+    part: HistoryPart,
+    project: fn(&Keys) -> Option<T>,
+) -> Memo<Option<T>> {
+    let installed = global::<Installed>();
+    let view = computed(move || {
+        installed.with(|i| {
+            let AppParts { keys, probe, .. } = i.0.as_ref()?;
+            let view = project(keys)?;
+            probe.history_projections[part as usize].fetch_add(1, Ordering::Relaxed);
+            Some(view)
+        })
+    });
+    // Counts what TSX reads: each value, and the one change to none.
+    let was_shown = Cell::new(false);
+    effect(move || {
+        let shown = view.with(Option::is_some);
+        if was_shown.replace(shown) || shown {
+            installed.with_untracked(|i| {
+                if let Some(parts) = &i.0 {
+                    parts.probe.history_updates[part as usize].fetch_add(1, Ordering::Relaxed);
+                }
+            });
+        }
+    });
+    view
 }
 
 /// One key of the strip under the main area.

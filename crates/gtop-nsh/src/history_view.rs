@@ -1,7 +1,6 @@
-//! S8: the history view. It holds the span switch (LIVE, 1 H, 8 H, 24 H) and,
-//! for a span, the metric tabs, the tape, the I/O readout, the moment panel and
-//! the history table. LIVE shows the element the caller gives: the process table
-//! (S6) goes there.
+//! S8: the history view: the state, the reads of the store and the Rust parts.
+//! `History.tsx` draws the span switch (LIVE, 1 H, 8 H, 24 H), the metric tabs,
+//! the headings, the readouts and the moment panel around them.
 //!
 //! The store is read on blocking threads. A span is read when picked and with the
 //! first sample of each minute. A failed span read is made again with the next sample.
@@ -39,14 +38,14 @@ use crate::{app::AppModel, theme, vfd};
 
 mod controls;
 use controls::*;
-mod body;
-use body::*;
 mod tape;
 use tape::*;
 mod table;
 use table::*;
 mod moment;
 use moment::*;
+pub(crate) mod parts;
+pub(crate) mod projection;
 
 /// The spans the switch offers after LIVE, in hours.
 pub const SPANS: [usize; 3] = [1, 8, 24];
@@ -295,37 +294,64 @@ impl HistoryState {
     }
 }
 
-/// The history view under the span switch. `search` is the search bar of the nav
-/// row and `live` the process table that LIVE shows. The caller keeps the state:
-/// the key map holds it.
-pub fn history_view_with<E: IntoElement>(
-    model: &AppModel,
-    state: HistoryState,
-    search: impl Fn() -> View + 'static,
-    live: impl Fn() -> E + 'static,
-) -> impl IntoElement {
+/// Starts the reads of the store that keep `state`. Call it once, in the owner
+/// of the app: the reads live as long as it does, whatever TSX shows.
+pub(crate) fn follow(model: &AppModel, state: HistoryState) {
     follow_store(model, state);
     follow_live(model, state);
     follow_moment(model, state);
     build_table(model, state);
-    let model = model.clone();
-    view()
-        .flex_col()
-        .flex_1()
-        .min_w(px(0.0))
-        .gap(px(8.0))
-        .child(dynamic({
-            let model = model.clone();
-            move || span_switch(state, &model, search())
-        }))
-        .child(
-            when(move || state.span.get().is_none(), {
-                let model = model.clone();
-                move || live_body(&model, state, live())
-            })
-            .otherwise(move || {
-                let model = model.clone();
-                dynamic(move || history_body(&model, state, model.tokens))
-            }),
-        )
+}
+
+/// The small caps line of the I/O readout (totals and peaks; the mean of free space).
+fn io_readout(metric: Metric, loaded: Option<&HistoryView>) -> String {
+    if (metric as usize) < Metric::NetworkRx as usize {
+        return String::new();
+    }
+    let Some(view) = loaded else {
+        return "NO I/O SAMPLE".into();
+    };
+    if metric == Metric::DiskFree {
+        let mean = history::weighted_average(
+            view.columns
+                .iter()
+                .flatten()
+                .filter_map(|b| b.value(metric).map(|v| (v, b.weight(metric)))),
+        );
+        return match mean {
+            Some(value) => format!("MEAN {}", bytes(value as u64)),
+            None => "NO I/O SAMPLE".into(),
+        };
+    }
+    let index = metric as usize - Metric::NetworkRx as usize;
+    let totals: Vec<_> = view
+        .columns
+        .iter()
+        .flatten()
+        .filter(|b| b.io.bytes[index].is_some())
+        .collect();
+    if totals.is_empty() {
+        return "NO I/O SAMPLE".into();
+    }
+    let total: f64 = totals.iter().filter_map(|b| b.io.bytes[index]).sum();
+    let peak = totals
+        .iter()
+        .filter_map(|b| b.io.peaks[index])
+        .fold(0.0, f64::max);
+    format!(
+        "TOTAL {} · PEAK {}/s",
+        bytes(total as u64),
+        bytes(peak as u64)
+    )
+}
+
+/// How many minutes one tape column holds for a span of `columns` minutes.
+fn step_for(columns: usize) -> usize {
+    if columns > 480 {
+        10
+    } else if columns > 60 {
+        5
+    } else {
+        1
+    }
 }

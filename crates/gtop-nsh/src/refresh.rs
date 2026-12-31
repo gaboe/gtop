@@ -70,6 +70,10 @@ pub struct Probe {
     pub details_projections: AtomicU64,
     /// Values the details accessor TSX reads got, the one change to none included.
     pub details_updates: AtomicU64,
+    /// Runs of each history read while its part shows, by [`crate::tsx::HistoryPart`].
+    pub history_projections: [AtomicU64; 4],
+    /// Values each history accessor TSX reads got, by the same parts.
+    pub history_updates: [AtomicU64; 4],
     /// When the five fonts were answered, and their family names.
     pub fonts: Mutex<Option<FontsAnswer>>,
     /// When the root view was laid out first, and its content size in points.

@@ -539,14 +539,17 @@ pub fn well(t: &Tokens) -> View {
     if t.light {
         return well;
     }
+    well.child(well_dots(t))
+}
+
+/// The dot mesh over the whole box of a well. Only the dark palettes have it.
+pub fn well_dots(t: &Tokens) -> CanvasView {
     let color = dot_mesh_color(t);
-    well.child(
-        sized_canvas(move |size| dot_mesh_painter(size.width.0, size.height.0, color))
-            .test_id("well-dots")
-            .absolute()
-            .inset_0()
-            .pointer_events(PointerEvents::None),
-    )
+    sized_canvas(move |size| dot_mesh_painter(size.width.0, size.height.0, color))
+        .test_id("well-dots")
+        .absolute()
+        .inset_0()
+        .pointer_events(PointerEvents::None)
 }
 
 /// The dot mesh for a well `width` by `height` points, as dashed lines: one
