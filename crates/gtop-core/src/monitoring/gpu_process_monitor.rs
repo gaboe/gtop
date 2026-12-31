@@ -134,19 +134,6 @@ mod tests {
         assert!(monitor.collect().is_empty());
     }
 
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn a_known_gpu_client_is_not_asked_for_its_process_again() {
-        let mut monitor = GpuProcessMonitor::new();
-        monitor.collect();
-        // No process has this PID, so only the kept answer can give it.
-        let kept = u32::MAX;
-        monitor.client_pids.values_mut().for_each(|pid| *pid = kept);
-        let known = monitor.client_pids.len();
-        monitor.collect();
-        assert!(known == 0 || monitor.previous.contains_key(&kept));
-    }
-
     /// Percentages must stay non-negative and finite
     #[test]
     fn test_collected_usage_is_plausible() {

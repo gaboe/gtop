@@ -156,19 +156,18 @@ impl Accelerator {
         known: &HashMap<u64, u32>,
         seen: &mut HashMap<u64, u32>,
     ) {
-        for client in self.0.children() {
-            let id = client.registry_id();
-            let Some(pid) = id.and_then(|id| known.get(&id).copied()).or_else(|| {
-                client
-                    .property("IOUserClientCreator")
-                    .and_then(|value| value.downcast::<CFString>().ok())
-                    .and_then(|creator| parse_creator_pid(&creator.to_string()))
-            }) else {
-                continue;
-            };
-            if let Some(id) = id {
-                seen.insert(id, pid);
-            }
+        let clients = self
+            .0
+            .children()
+            .into_iter()
+            .map(|client| (client.registry_id(), client));
+        let creator = |client: &Object| {
+            client
+                .property("IOUserClientCreator")
+                .and_then(|value| value.downcast::<CFString>().ok())
+                .and_then(|creator| parse_creator_pid(&creator.to_string()))
+        };
+        for (pid, client) in client_processes(clients, known, seen, creator) {
             let Some(usage) = client
                 .property("AppUsage")
                 .and_then(|value| value.downcast::<CFArray>().ok())
@@ -193,6 +192,26 @@ impl Accelerator {
             .and_then(|value| value.downcast::<CFNumber>().ok())
             .and_then(|number| number.as_i64())
     }
+}
+
+/// The process behind each client: the one `known` has for its ID, else what
+/// `ask` reads. Every client with an ID goes into `seen`, so one that is gone
+/// is forgotten.
+fn client_processes<'a, C>(
+    clients: impl IntoIterator<Item = (Option<u64>, C)> + 'a,
+    known: &'a HashMap<u64, u32>,
+    seen: &'a mut HashMap<u64, u32>,
+    mut ask: impl FnMut(&C) -> Option<u32> + 'a,
+) -> impl Iterator<Item = (u32, C)> + 'a {
+    clients.into_iter().filter_map(move |(id, client)| {
+        let pid = id
+            .and_then(|id| known.get(&id).copied())
+            .or_else(|| ask(&client))?;
+        if let Some(id) = id {
+            seen.insert(id, pid);
+        }
+        Some((pid, client))
+    })
 }
 
 fn dictionary_number(dictionary: &CFDictionary, key: &'static str) -> Option<f64> {
@@ -338,6 +357,28 @@ fn parse_creator_pid(creator: &str) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_gpu_client_is_asked_for_its_process_only_while_it_is_unknown() {
+        let known = HashMap::from([(1, 10), (9, 90)]);
+        let clients = [(Some(1), 11), (Some(2), 20), (None, 30)];
+        let look = |known: &HashMap<u64, u32>| {
+            let (mut seen, mut asked) = (HashMap::new(), Vec::new());
+            let pids: Vec<u32> = client_processes(clients, known, &mut seen, |&pid| {
+                asked.push(pid);
+                Some(pid)
+            })
+            .map(|(pid, _)| pid)
+            .collect();
+            (pids, asked, seen)
+        };
+        let (pids, asked, seen) = look(&known);
+        assert_eq!(pids, [10, 20, 30]);
+        assert_eq!(asked, [20, 30], "a known client is not asked");
+        assert_eq!(seen, HashMap::from([(1, 10), (2, 20)]), "9 is gone");
+        let (_, asked, _) = look(&seen);
+        assert_eq!(asked, [30], "a client without an ID is asked each time");
+    }
 
     #[test]
     #[ignore = "measures one AppleSmartBattery registry read"]
