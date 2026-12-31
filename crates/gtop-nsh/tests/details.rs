@@ -61,6 +61,9 @@ fn worker() -> gtop_core::ProcessInfo {
         "4".into(),
         "two words".into(),
     ];
+    if WORKER_LONG.load(Ordering::SeqCst) {
+        process.argv.extend((0..60).map(|i| format!("--long-{i}")));
+    }
     process.command = if WORKER_DUPLICATE_COMMAND.load(Ordering::SeqCst) {
         process.argv.join(" ")
     } else {
@@ -88,6 +91,11 @@ static WORKER_RENAMED: AtomicBool = AtomicBool::new(false);
 /// Set to give the worker less CPU in the next samples.
 static WORKER_CALM: AtomicBool = AtomicBool::new(false);
 static WORKER_DUPLICATE_COMMAND: AtomicBool = AtomicBool::new(false);
+/// Set for a worker with a body longer than the panel.
+static WORKER_LONG: AtomicBool = AtomicBool::new(false);
+/// Set for a second worker whose panel has the same body.
+static WORKER_TWIN: AtomicBool = AtomicBool::new(false);
+const TWIN: u32 = 11;
 /// Dot meshes the engine sent to the platform.
 static MESHES: AtomicU64 = AtomicU64::new(0);
 
@@ -96,6 +104,12 @@ fn snapshot() -> Snapshot {
     let processes = Arc::make_mut(&mut snapshot.processes);
     if !WORKER_GONE.load(Ordering::SeqCst) {
         processes.push(worker());
+    }
+    if WORKER_TWIN.load(Ordering::SeqCst) {
+        let mut twin = worker();
+        twin.pid = TWIN;
+        twin.name = "twin".into();
+        processes.push(twin);
     }
     snapshot
 }
@@ -172,7 +186,9 @@ fn start(
 ) -> (Headless, Arc<Probe>, MutexGuard<'static, ()>) {
     let probe = config.probe.clone();
     let guard = ONE_APP.lock().unwrap_or_else(|e| e.into_inner());
-    WORKER_GONE.store(false, Ordering::SeqCst);
+    for flag in [&WORKER_GONE, &WORKER_LONG, &WORKER_TWIN] {
+        flag.store(false, Ordering::SeqCst);
+    }
     fixture_kills().lock().unwrap().clear();
     SELECTION.lock().unwrap().clear();
     let mut engine = engine(config, viewport);
@@ -336,7 +352,23 @@ fn live_readouts_and_resize_leave_the_details_accessor_unchanged() {
     WORKER_CALM.store(false, Ordering::SeqCst);
     assert_eq!(probe.details_updates.load(Ordering::Acquire), updates);
 
-    for (delta, expected) in [(-20.0, 400.0), (-20.0, 420.0)] {
+    let panel = app.screen().id("id:details").unwrap();
+    let widths = Arc::new(Mutex::new(Vec::new()));
+    let seen_widths = widths.clone();
+    app.observe(move |_, batch| {
+        for item in &batch.items {
+            if let MountItem::Frame { id, frame } = item
+                && *id == panel
+            {
+                seen_widths.lock().unwrap().push(frame.size.width.0);
+            }
+        }
+    });
+    for (delta, expected, moves) in [
+        (-20.0, 400.0, [390.0, 400.0]),
+        (-20.0, 420.0, [410.0, 420.0]),
+    ] {
+        widths.lock().unwrap().clear();
         app.wait(Duration::from_millis(700)).unwrap();
         app.drag_and_hold(
             "id:details-edge-grip",
@@ -345,9 +377,33 @@ fn live_readouts_and_resize_leave_the_details_accessor_unchanged() {
         )
         .unwrap();
         assert_eq!(width(app.screen(), "details"), expected);
+        assert_eq!(*widths.lock().unwrap(), moves, "one width for each move");
         assert_eq!(probe.details_updates.load(Ordering::Acquire), updates);
         app.drop_held().unwrap();
     }
+}
+
+#[test]
+fn a_closed_panel_counts_one_change_and_then_nothing() {
+    let home = tempfile::tempdir().unwrap();
+    let (mut app, probe, _guard) = launch(home.path(), Duration::from_secs(1));
+    select_worker(&mut app);
+    let counts = || {
+        (
+            probe.details_projections.load(Ordering::Acquire),
+            probe.details_updates.load(Ordering::Acquire),
+        )
+    };
+    let (_, updates) = counts();
+    app.press("id:close-details").unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    assert_eq!(app.screen().count("id:details").unwrap(), 0);
+    let closed = counts();
+    assert_eq!(closed.1, updates + 1, "closing is one change");
+    let seen = ticks(&probe);
+    run_until(&mut app, "a sample after closing", |_| ticks(&probe) > seen);
+    app.wait(Duration::from_millis(200)).unwrap();
+    assert_eq!(counts(), closed);
 }
 
 #[test]
@@ -417,11 +473,15 @@ fn the_analysis_names_the_process_and_says_when_the_history_has_none() {
 #[test]
 fn an_analysis_cut_short_by_a_sample_is_read_again() {
     let home = tempfile::tempdir().unwrap();
-    let (mut app, _probe, _guard) = start(
+    let (mut app, probe, _guard) = start(
         config(home.path(), Duration::from_secs(60)),
         app_root(held_setup),
         Size::new(px(1480.0), px(900.0)),
     );
+    // The sampler's first sample must not wait for the lock: it would come after the
+    // lock opens, as a second retry.
+    run_until(&mut app, "the first sample", |_| ticks(&probe) >= 1);
+    app.wait(Duration::from_millis(200)).unwrap();
     gtop_model::format::skip_to_next_minute();
     let minute = gtop_model::format::now() as u64 / 60;
     let store = HELD.lock().unwrap().take().expect("the mounted store");
@@ -508,18 +568,91 @@ fn a_press_on_the_previous_process_cannot_copy_the_next_process() {
     assert_eq!(clipboard(&app), before);
 }
 
+/// The whole app with a button that takes the worker out of the model, as a sample does.
+fn exit_setup(model: &AppModel) -> Option<View> {
+    let published = model.snapshot;
+    Some(
+        view().absolute().top_0().left_0().z_index(1).child(
+            view()
+                .w(px(100.0))
+                .h(px(32.0))
+                .test_id("drop-worker")
+                .on_press(move || {
+                    WORKER_GONE.store(true, Ordering::SeqCst);
+                    published.set(Some(Arc::new(snapshot())));
+                }),
+        ),
+    )
+}
+
+fn dispatch_press(app: &mut Headless, selector: &str) {
+    let screen = app.screen();
+    let target = screen.press_target(selector).unwrap().unwrap();
+    let bounds = screen.layout(selector).unwrap().unwrap().bounds;
+    let position = bounds.size.center();
+    let payload = EventPayload::Press(nsh_core::PressEvent {
+        position,
+        page_position: bounds.origin + position,
+        modifiers: Default::default(),
+        clicks: 1,
+    });
+    app.engine()
+        .control()
+        .dispatch_event(target, EventKind::Press, payload);
+}
+
 #[test]
 fn a_held_kill_cannot_ask_after_the_process_has_exited() {
     let home = tempfile::tempdir().unwrap();
-    let (mut app, _probe, _guard) = launch(&home.path().join("gtop-nsh"), Duration::from_secs(1));
+    let (mut app, probe, _guard) = start(
+        config(home.path(), Duration::from_secs(60)),
+        app_root(exit_setup),
+        Size::new(px(1480.0), px(930.0)),
+    );
+    run_until(&mut app, "the first sample", |_| ticks(&probe) >= 1);
+    app.wait(Duration::from_millis(200)).unwrap();
     select_worker(&mut app);
     press_edge(&mut app, "id:kill", EventKind::PressDown);
-    WORKER_GONE.store(true, Ordering::SeqCst);
-    run_until(&mut app, "the exit marker", |app| {
-        shows(app.screen(), "EXITED")
-    });
-    press_edge(&mut app, "id:kill", EventKind::Press);
+    // One engine turn: the release reaches the button before it shows the exit.
+    dispatch_press(&mut app, "id:drop-worker");
+    dispatch_press(&mut app, "id:kill");
+    app.wait(Duration::from_millis(300)).unwrap();
+    assert!(shows(app.screen(), "EXITED"));
     assert_eq!(app.screen().count("id:kill-confirmation").unwrap(), 0);
+}
+
+#[test]
+fn another_process_with_the_same_body_starts_at_the_top_with_no_selection() {
+    let home = tempfile::tempdir().unwrap();
+    let (mut app, probe, _guard) = launch(home.path(), Duration::from_secs(60));
+    WORKER_LONG.store(true, Ordering::SeqCst);
+    WORKER_TWIN.store(true, Ordering::SeqCst);
+    let seen = ticks(&probe);
+    app.press_key("r").unwrap();
+    run_until(&mut app, "the long workers", |app| {
+        ticks(&probe) > seen && app.screen().count("label:/^twin PID 11 /").unwrap() == 1
+    });
+    select_worker(&mut app);
+    app.drag(
+        "id:executable-value",
+        Point::new(px(0.), px(20.)),
+        DragOptions::default(),
+    )
+    .unwrap();
+    app.scroll("id:detail-body", px(150.)).unwrap();
+    app.wait(Duration::from_millis(200)).unwrap();
+    let origin =
+        |app: &Headless, id: &str| app.screen().layout(id).unwrap().unwrap().bounds.origin.y;
+    let offset = |app: &Headless| origin(app, "id:detail-body") - origin(app, "id:detail-cpu");
+    let scrolled = offset(&app);
+    assert!(scrolled.0 > 0.0);
+    assert!(!SELECTION.lock().unwrap().is_empty());
+
+    app.press("label:/^twin PID 11 /").unwrap();
+    app.wait_for("text:PID 11 · test").unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    assert_eq!(offset(&app), px(0.));
+    assert!(SELECTION.lock().unwrap().is_empty());
 }
 
 #[test]
@@ -899,6 +1032,8 @@ fn one_selection_runs_across_the_four_text_sections_and_leaves_the_labels_out() 
     app.wait(Duration::from_millis(200)).unwrap();
     let copied = SELECTION.lock().unwrap().clone();
     assert!(!copied.is_empty(), "the drag selected nothing");
+    app.press_key("mod+c").unwrap();
+    assert_eq!(clipboard(&app), copied);
     let first = copied.lines().next().unwrap();
     assert!(
         !first.is_empty() && EXECUTABLE.ends_with(first),

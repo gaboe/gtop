@@ -68,7 +68,7 @@ pub struct Probe {
     pub palette_projections: AtomicU64,
     /// Visible process details projection runs.
     pub details_projections: AtomicU64,
-    /// Changes to the visible details accessor.
+    /// Values the details accessor TSX reads got, the one change to none included.
     pub details_updates: AtomicU64,
     /// When the five fonts were answered, and their family names.
     pub fonts: Mutex<Option<FontsAnswer>>,

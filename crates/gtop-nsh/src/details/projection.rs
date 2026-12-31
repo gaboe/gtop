@@ -151,56 +151,49 @@ pub(crate) fn project(details: &Details, probe: Arc<crate::Probe>) -> DetailsPro
             })
         }
     });
-    let runs = probe.clone();
     let view = computed(move || {
-        let command = commands.get()?;
-        runs.details_projections.fetch_add(1, Ordering::Relaxed);
-        details.known.with(|known| {
-            let known = known.as_ref()?;
-            let exited = details.exited.get();
-            let tokens = details.model.tokens.get();
-            Some(DetailsView {
-                key: command.key,
-                title: known.process.name.to_uppercase(),
-                identity: format!("PID {} · {}", known.process.pid, known.process.user),
-                exit_line: exited.then(|| {
-                    format!(
-                        "EXITED · last seen {}",
-                        timestamp(known.seen_at, "%H:%M:%S")
-                    )
-                }),
-                exited,
-                directory: command.directory,
-                file: command.file,
-                arguments: command.arguments,
-                command: command.command,
-                silk: format_hex(tokens.base.silk),
-                silk_dim: format_hex(tokens.silk_dim),
-                led: format_hex(tokens.base.led),
-                on_led: format_hex(tokens.on_led),
-                hot: format_hex(tokens.base.hot),
-                cmd: format_hex(tokens.cmd),
-                rule: format_hex(tokens.rule),
-                rule_hi: format_hex(tokens.rule_hi),
-                plate2: format_hex(tokens.plate2),
-                well: format_hex(tokens.well),
+        commands.with(|command| {
+            let command = command.as_ref()?;
+            probe.details_projections.fetch_add(1, Ordering::Relaxed);
+            details.known.with(|known| {
+                let known = known.as_ref()?;
+                let exited = details.exited.get();
+                let tokens = details.model.tokens.get();
+                Some(DetailsView {
+                    key: command.key.clone(),
+                    title: known.process.name.to_uppercase(),
+                    identity: format!("PID {} · {}", known.process.pid, known.process.user),
+                    exit_line: exited.then(|| {
+                        format!(
+                            "EXITED · last seen {}",
+                            timestamp(known.seen_at, "%H:%M:%S")
+                        )
+                    }),
+                    exited,
+                    directory: command.directory.clone(),
+                    file: command.file.clone(),
+                    arguments: command.arguments.clone(),
+                    command: command.command.clone(),
+                    silk: format_hex(tokens.base.silk),
+                    silk_dim: format_hex(tokens.silk_dim),
+                    led: format_hex(tokens.base.led),
+                    on_led: format_hex(tokens.on_led),
+                    hot: format_hex(tokens.base.hot),
+                    cmd: format_hex(tokens.cmd),
+                    rule: format_hex(tokens.rule),
+                    rule_hi: format_hex(tokens.rule_hi),
+                    plate2: format_hex(tokens.plate2),
+                    well: format_hex(tokens.well),
+                })
             })
         })
-    });
-    effect(move || {
-        if view.with(Option::is_some) {
-            probe.details_updates.fetch_add(1, Ordering::Relaxed);
-        }
     });
     DetailsProjection { view, commands }
 }
 
-fn matches_shown(details: &Details, key: &str) -> bool {
-    details.shown.get_untracked()
-        && details
-            .key
-            .get_untracked()
-            .is_some_and(|shown| key_text(shown) == key)
+/// Whether `key`, taken by a press, still names the process the panel shows.
+fn matches_shown(shown: Option<ProcessKey>, key: &str) -> bool {
+    shown.is_some_and(|shown| key_text(shown) == key)
 }
 
 /// The values and actions of the selected process panel.
@@ -222,7 +215,7 @@ impl ProcessDetails {
     /// Asks to kill the process that was showing at the start of the press.
     pub fn request_kill(key: String, _cx: &mut ModuleCx) {
         let details = tsx::details_state();
-        if matches_shown(&details, &key) && !details.exited.get_untracked() {
+        if matches_shown(untracked(|| shown_key(&details)), &key) {
             details.request_kill_by_press();
         }
     }
@@ -230,7 +223,7 @@ impl ProcessDetails {
     /// Copies the requested part of the process that was showing at press-down.
     pub fn copy(part: String, key: String, _cx: &mut ModuleCx) {
         let details = tsx::details_state();
-        if !matches_shown(&details, &key) {
+        if !matches_shown(untracked(|| shown_key(&details)), &key) {
             return;
         }
         tsx::details_commands().with_untracked(|commands| {
@@ -250,5 +243,30 @@ impl ProcessDetails {
             };
             drop(set_clipboard_text(content.clone()));
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_press_key_names_only_the_process_the_panel_shows() {
+        let held = ProcessKey {
+            pid: 10,
+            start_time: 100,
+        };
+        let text = key_text(held);
+        assert!(matches_shown(Some(held), &text));
+        for shown in [
+            None,
+            Some(ProcessKey { pid: 3, ..held }),
+            Some(ProcessKey {
+                start_time: 101,
+                ..held
+            }),
+        ] {
+            assert!(!matches_shown(shown, &text));
+        }
     }
 }

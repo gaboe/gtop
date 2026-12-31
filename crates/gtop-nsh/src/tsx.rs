@@ -4,6 +4,7 @@
 //! [`Frame`]. No sample crosses to TSX.
 
 use std::{
+    cell::Cell,
     sync::{
         Arc, Mutex, PoisonError,
         atomic::{AtomicBool, Ordering},
@@ -152,8 +153,21 @@ pub fn details_state() -> Details {
 }
 
 pub(crate) fn details_view() -> Memo<Option<DetailsView>> {
-    let details = global::<Installed>();
-    computed(move || details.with(|d| d.0.as_ref()?.details.view.get()))
+    let installed = global::<Installed>();
+    let view = computed(move || installed.with(|i| i.0.as_ref()?.details.view.get()));
+    // Counts what TSX reads: each value, and the one change to none.
+    let was_shown = Cell::new(false);
+    effect(move || {
+        let shown = view.with(Option::is_some);
+        if was_shown.replace(shown) || shown {
+            installed.with_untracked(|i| {
+                if let Some(parts) = &i.0 {
+                    parts.probe.details_updates.fetch_add(1, Ordering::Relaxed);
+                }
+            });
+        }
+    });
+    view
 }
 
 pub(crate) fn details_commands() -> Memo<Option<CommandText>> {
