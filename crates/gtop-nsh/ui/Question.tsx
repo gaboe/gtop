@@ -17,12 +17,13 @@ export type QuestionColors = {
   onLed: string;
 };
 
-function AnswerButton(props: {
+function AnswerButton<T>(props: {
   testID: string;
   face: string;
   danger?: boolean;
   colors: QuestionColors;
-  press: () => void;
+  shown: T;
+  press: (shown: T) => void;
   ref?: (view: ViewRef) => void;
   onLayout?: () => void;
 }) {
@@ -31,7 +32,7 @@ function AnswerButton(props: {
       testID={props.testID}
       ref={props.ref}
       onLayout={props.onLayout}
-      {...pressShown(() => props.press, (press) => press())}
+      {...pressShown(() => props.shown, (shown) => props.press(shown))}
       hoverStyle={props.danger ? undefined : { backgroundColor: props.colors.plate2 }}
       style={{
         flexDirection: "row",
@@ -58,11 +59,13 @@ function AnswerButton(props: {
 }
 
 /** The answer that destroys, filled with the danger color, and the one that keeps. */
-export function Answers(props: {
+export function Answers<T>(props: {
+  /** What the question is about. */
+  shown: T;
   yes: { testID: string; face: string };
   no: { testID: string; face: string };
   colors: QuestionColors;
-  answer: (yes: boolean) => void;
+  answer: (shown: T, yes: boolean) => void;
   ref?: (view: ViewRef) => void;
   onLayout?: () => void;
 }) {
@@ -73,7 +76,8 @@ export function Answers(props: {
         face={props.yes.face}
         danger
         colors={props.colors}
-        press={() => props.answer(true)}
+        shown={props.shown}
+        press={(shown) => props.answer(shown, true)}
         ref={props.ref}
         onLayout={props.onLayout}
       />
@@ -81,7 +85,8 @@ export function Answers(props: {
         testID={props.no.testID}
         face={props.no.face}
         colors={props.colors}
-        press={() => props.answer(false)}
+        shown={props.shown}
+        press={(shown) => props.answer(shown, false)}
       />
     </>
   );
@@ -122,7 +127,8 @@ function KillStrip(props: { view: KillView; silk: string; ruleHi: string }) {
         yes={{ testID: "confirm-kill", face: "Kill · Y" }}
         no={{ testID: "cancel-kill", face: "Keep · N" }}
         colors={colors()}
-        answer={(yes) => ProcessDetails.answerKill(props.view.pid, props.view.startTime, yes)}
+        shown={{ pid: props.view.pid, startTime: props.view.startTime }}
+        answer={({ pid, startTime }, yes) => ProcessDetails.answerKill(pid, startTime, yes)}
         ref={(view) => (confirm = view)}
         onLayout={() => {
           if (props.view.focus !== 0 && props.view.focus !== focused) {

@@ -100,7 +100,8 @@ function TrashQuestion(props: { theme: DiskTheme; view: QuestionView }) {
           yes={{ testID: "disk-confirm", face: "Move to Trash · Y" }}
           no={{ testID: "disk-keep", face: "Keep · N" }}
           colors={{ ...props.theme, onLed: props.view.onLed }}
-          answer={(yes) => Rust.answerTrash(props.view.proposal, yes)}
+          shown={props.view.proposal}
+          answer={(proposal, yes) => Rust.answerTrash(proposal, yes)}
         />
       </View>
     </View>
