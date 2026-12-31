@@ -49,7 +49,6 @@ fn colors(t: &Tokens) -> HistoryColors {
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct MetricTab {
     pub id: String,
-    /// The mark of the shown metric, then its name.
     pub label: String,
 }
 
@@ -58,6 +57,8 @@ pub struct MetricTab {
 pub struct ControlsView {
     /// The span in hours; null is LIVE.
     pub span: Option<u32>,
+    /// The id of the shown metric's tab.
+    pub metric: String,
     pub tabs: Vec<MetricTab>,
     pub paused: bool,
     pub colors: HistoryColors,
@@ -115,17 +116,14 @@ pub struct MomentView {
 
 fn controls(keys: &Keys) -> Option<ControlsView> {
     let (model, state) = (&keys.model, keys.history);
-    let active = state.metric.get();
     Some(ControlsView {
         span: state.span.get().map(|hours| hours as u32),
+        metric: state.metric.get().label().to_owned(),
         tabs: Metric::ALL
             .into_iter()
-            .map(|metric| {
-                let mark = if metric == active { "■" } else { "□" };
-                MetricTab {
-                    id: metric.label().to_owned(),
-                    label: format!("{mark} {}", metric.label().to_uppercase()),
-                }
+            .map(|metric| MetricTab {
+                id: metric.label().to_owned(),
+                label: metric.label().to_uppercase(),
             })
             .collect(),
         paused: model.paused.get(),

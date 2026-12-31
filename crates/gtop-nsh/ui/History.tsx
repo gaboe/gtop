@@ -116,7 +116,7 @@ function MetricTabs(props: { view: ControlsView }) {
     <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 2 }}>
       <Each of={props.view.tabs} key={(tab) => tab.id}>
         {(tab) => {
-          const active = () => tab().label.startsWith("■");
+          const active = () => tab().id === props.view.metric;
           return (
             <View
               onPress={() => Rust.setMetric(tab().id)}
@@ -136,7 +136,7 @@ function MetricTabs(props: { view: ControlsView }) {
                 class="whitespace-nowrap"
                 style={{ ...labelStyle, fontSize: 9, color: active() ? props.view.colors.onLed : props.view.colors.silk }}
               >
-                {tracked(tab().label)}
+                {tracked((active() ? "■ " : "□ ") + tab().label)}
               </Text>
             </View>
           );
