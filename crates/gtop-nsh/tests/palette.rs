@@ -645,6 +645,8 @@ fn saved_mixes(panel: &mut Panel, names: [&'static str; 2]) {
             state.save_or_rename();
         }
     });
+    // The rows of the two mixes reach the screen after the edit, not with it.
+    panel.app.wait_for("id:palette-6").unwrap();
     for (index, name) in names.into_iter().enumerate() {
         panel
             .app

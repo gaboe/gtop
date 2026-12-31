@@ -203,6 +203,8 @@ fn every_text_resolves_to_a_bundled_font_in_every_panel() {
 fn a_text_with_no_style_of_its_own_is_twelve_point_jetbrains_mono_as_in_the_gpui_root() {
     let home = tempfile::tempdir().unwrap();
     let (mut app, _guard) = launch(home.path(), 1600.0, 1000.0);
+    // A busy machine can need longer than the launch waits for the first rows.
+    app.wait_for("label:/ PID / >> nth=0").unwrap();
     app.press("label:/ PID / >> nth=0").unwrap();
     app.wait(Duration::from_millis(500)).unwrap();
     // The summary sentence and the value of a detail line set no family.
