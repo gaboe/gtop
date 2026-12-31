@@ -863,7 +863,7 @@ impl History {
             .fold(0., f64::max);
         let loaded_start = (now - process_span).max(cpu_start).min(gpu_start);
         let b = &mut self.buckets[index];
-        let mut sampled_processes = BTreeMap::<String, ProcessTotal>::new();
+        let mut sampled_processes = BTreeMap::<&str, ProcessTotal>::new();
         let mut distinct_names = b.processes.len();
         for process in snapshot.processes.iter() {
             let process_start = process.start_time as f64;
@@ -890,18 +890,14 @@ impl History {
                 continue;
             }
 
-            if !b.processes.contains_key(&process.name)
-                && !sampled_processes.contains_key(&process.name)
-                && distinct_names >= MAX_NAMES
-            {
-                continue;
-            }
-            if !b.processes.contains_key(&process.name)
-                && !sampled_processes.contains_key(&process.name)
-            {
+            let name = process.name.as_str();
+            if !sampled_processes.contains_key(name) && !b.processes.contains_key(name) {
+                if distinct_names >= MAX_NAMES {
+                    continue;
+                }
                 distinct_names += 1;
             }
-            let total = sampled_processes.entry(process.name.clone()).or_default();
+            let total = sampled_processes.entry(name).or_default();
             total.disk_read_bytes += process.disk_usage.0 as f64 * disk_fraction;
             total.disk_write_bytes += process.disk_usage.1 as f64 * disk_fraction;
             total.cpu_seconds += process.cpu_usage as f64 / 100. * cpu_seconds;
@@ -912,7 +908,12 @@ impl History {
             }
         }
         for (name, total) in sampled_processes {
-            b.processes.entry(name).or_default().merge(&total);
+            match b.processes.get_mut(name) {
+                Some(kept) => kept.merge(&total),
+                None => {
+                    b.processes.insert(name.to_owned(), total);
+                }
+            }
         }
     }
 
