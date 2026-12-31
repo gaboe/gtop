@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use gtop_model::{
     format::tracked,
     palette::{self, CpuScale, MemoryMetric},
@@ -22,7 +20,6 @@ pub struct PaletteRole {
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct PaletteRow {
-    pub key: String,
     pub index: u32,
     pub name: String,
     pub label: String,
@@ -52,6 +49,7 @@ pub struct PaletteView {
     pub rows: Vec<PaletteRow>,
     pub roles: Vec<PaletteRole>,
     pub revision: u32,
+    pub active: u32,
     pub mac_scale: bool,
     pub footprint: bool,
     pub interval: u32,
@@ -70,20 +68,15 @@ pub(crate) fn project(state: &PaletteState) -> PaletteView {
     let base = draft.unwrap_or_else(|| settings.base());
     let picker = state.picker.get();
     let first_saved = palette::presets().len();
-    let mut occurrences = HashMap::new();
     let rows = settings
         .palettes()
         .into_iter()
         .enumerate()
         .map(|(index, p)| {
             let saved = index >= first_saved;
-            let number = occurrences.entry((saved, p.name.clone())).or_insert(0_u32);
-            let key = format!("{saved}/{number}/{}", p.name);
-            *number += 1;
             PaletteRow {
-                key,
                 index: index as u32,
-                label: tracked(&p.name.to_uppercase()),
+                label: tracked(p.name.to_uppercase()),
                 name: p.name,
                 colors: [p.base.plate, p.base.led, p.base.hot, p.base.ok]
                     .map(format_hex)
@@ -126,6 +119,7 @@ pub(crate) fn project(state: &PaletteState) -> PaletteView {
             })
             .collect(),
         revision: state.list_revision.get(),
+        active: settings.active as u32,
         mac_scale: settings.cpu_scale == CpuScale::Mac,
         footprint: settings.memory == MemoryMetric::Footprint,
         interval: state.model.interval.get().as_secs() as u32,
@@ -226,7 +220,12 @@ impl Settings {
 
     /// Applies a six-digit hex color from the open picker to its role.
     pub fn pick_color(id: String, hex: String, _cx: &mut ModuleCx) {
-        if let (Some(field), Some(value)) = (field(&id), parse_hex(&hex)) {
+        let rgb = if hex.len() == 9 {
+            hex.get(..7)
+        } else {
+            Some(hex.as_str())
+        };
+        if let (Some(field), Some(value)) = (field(&id), rgb.and_then(parse_hex)) {
             let state = tsx::palette_state();
             if state.picker.get_untracked() == Some(field as usize) {
                 state.edit_color(field, value);
@@ -245,8 +244,18 @@ impl Settings {
     }
 
     /// Saves the draft or renames the active saved mix.
-    pub fn save(_cx: &mut ModuleCx) {
-        tsx::palette_state().save_or_rename();
+    pub fn save(drafting: bool, active: u32, revision: u32, _cx: &mut ModuleCx) {
+        let state = tsx::palette_state();
+        if drafting == state.draft.get_untracked().is_some()
+            && active as usize
+                == state
+                    .model
+                    .settings
+                    .with_untracked(|settings| settings.active)
+            && revision == state.list_revision.get_untracked()
+        {
+            state.save_or_rename();
+        }
     }
 
     /// Restores the active palette after a draft.

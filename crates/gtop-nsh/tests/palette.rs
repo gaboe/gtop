@@ -41,6 +41,10 @@ struct Panel {
 }
 
 fn launch(height: f32) -> Panel {
+    launch_with_os(height, None)
+}
+
+fn launch_with_os(height: f32, os: Option<nsh_core::platform::Os>) -> Panel {
     let home = tempfile::tempdir().unwrap();
     let support = home.path().join("gtop-nsh");
     let probe = Arc::new(Probe::default());
@@ -54,7 +58,7 @@ fn launch(height: f32) -> Panel {
         probe: probe.clone(),
     };
     let guard = ONE_APP.lock().unwrap_or_else(|e| e.into_inner());
-    let engine = common::engine(
+    let mut engine = common::engine(
         common::app_with(config, move |model| {
             model.palette_open.set(true);
             let app_model = model.clone();
@@ -101,6 +105,10 @@ fn launch(height: f32) -> Panel {
         }),
         Size::new(px(1000.0), px(height + 20.0)),
     );
+    if let Some(os) = os {
+        engine.environment.os = os;
+        engine.environment.idiom = nsh_core::platform::Idiom::Desktop;
+    }
     let mut app = Headless::start(engine).unwrap();
     app.first_render().unwrap();
     app.wait_for("id:palette-panel").unwrap();
@@ -587,4 +595,229 @@ fn palette_layout_frames() {
         assert_eq!(actual, baseline);
     }
     assert_eq!(actual.lines().count(), baseline.lines().count());
+}
+
+fn launch_desktop() -> Panel {
+    launch_with_os(930.0, Some(nsh_core::platform::Os::MacOs))
+}
+
+fn hold(panel: &mut Panel, selector: &str) {
+    panel
+        .app
+        .drag_and_hold(
+            selector,
+            nsh_core::geometry::point(px(0.), px(0.)),
+            DragOptions::default(),
+        )
+        .unwrap();
+}
+
+fn rename_press_edge(panel: &mut Panel, edge: EventKind) {
+    let selector = "id:save-palette";
+    let screen = panel.app.screen();
+    let target = screen.press_target(selector).unwrap().unwrap();
+    let bounds = screen.layout(selector).unwrap().unwrap().bounds;
+    let position = bounds.size.center();
+    // Headless drag emits a press without a click count. Send the mouse
+    // payload that the desktop sends for the two edges of this press.
+    let payload = EventPayload::Press(nsh_core::PressEvent {
+        position,
+        page_position: bounds.origin + position,
+        modifiers: Default::default(),
+        clicks: 1,
+    });
+    panel
+        .app
+        .engine()
+        .control()
+        .dispatch_event(target, edge, payload);
+    panel.app.wait(Duration::from_millis(50)).unwrap();
+}
+
+fn saved_mixes(panel: &mut Panel, names: [&'static str; 2]) {
+    panel.edit(|_, state| {
+        for color in [0x123456, 0x123457] {
+            state.random();
+            state.edit_color(ColorField::Led, color);
+            state.save_or_rename();
+        }
+    });
+    for (index, name) in names.into_iter().enumerate() {
+        panel
+            .app
+            .press(&format!("id:palette-{}", index + 5))
+            .unwrap();
+        panel.app.clear("id:mix-name").unwrap();
+        panel.app.type_text("id:mix-name", name).unwrap();
+        panel.app.press("id:save-palette").unwrap();
+    }
+    panel.app.press("id:palette-5").unwrap();
+    panel.wait_saved("two named mixes", |s| {
+        s.active == 5 && s.saved.iter().map(|p| p.name.as_str()).eq(names)
+    });
+}
+
+#[test]
+fn palette_fix_picker_alpha_and_drags_save_rgb() {
+    let mut panel = launch(930.0);
+    panel.app.press("id:picker-led").unwrap();
+    let field = "label:Accent picker hex";
+    panel.app.clear(field).unwrap();
+    panel.app.type_text(field, "#12ab3480").unwrap();
+    panel.app.press_key("enter").unwrap();
+    assert_eq!(panel.input("id:hex-led"), "#12ab34");
+    let saved = panel.wait_saved("picker RGB", |s| s.base().led == 0x12ab34);
+    let mut before = saved.base().led;
+    for (selector, dx, dy) in [
+        ("label:Accent color area", 40., -20.),
+        ("label:Accent hue", 40., 0.),
+    ] {
+        panel
+            .app
+            .drag(
+                selector,
+                nsh_core::geometry::point(px(dx), px(dy)),
+                DragOptions::default(),
+            )
+            .unwrap();
+        let hex = panel.input("id:hex-led");
+        let after = u32::from_str_radix(hex.strip_prefix('#').unwrap(), 16).unwrap();
+        assert_ne!(after, before, "{selector}");
+        panel.wait_saved(selector, |s| s.base().led == after);
+        before = after;
+    }
+}
+
+#[test]
+fn palette_fix_held_rename_does_not_rename_the_next_mix() {
+    let mut panel = launch_desktop();
+    saved_mixes(&mut panel, ["First", "Second"]);
+    panel.app.clear("id:mix-name").unwrap();
+    panel.app.type_text("id:mix-name", "Wrong name").unwrap();
+    panel.app.press_key("escape").unwrap();
+    rename_press_edge(&mut panel, EventKind::PressDown);
+    panel.app.press_key("t").unwrap();
+    panel.app.wait_for("text:active=6").unwrap();
+    rename_press_edge(&mut panel, EventKind::Press);
+    assert!(panel.shows(&tracked("FIRST")));
+    assert!(panel.shows(&tracked("SECOND")));
+}
+
+#[test]
+fn palette_fix_held_rename_does_not_save_a_new_draft() {
+    let mut panel = launch_desktop();
+    panel.type_hex("led", "#123456");
+    panel.app.press_key("escape").unwrap();
+    rename_press_edge(&mut panel, EventKind::PressDown);
+    panel.app.press_key("r").unwrap();
+    panel.app.wait_for("text:draft=true").unwrap();
+    rename_press_edge(&mut panel, EventKind::Press);
+    assert!(panel.shows("draft=true"));
+    assert_eq!(panel.app.screen().count("id:palette-6").unwrap(), 0);
+}
+
+#[test]
+fn palette_fix_deleting_a_focused_mix_retires_its_row() {
+    let mut panel = launch_desktop();
+    saved_mixes(&mut panel, ["Twin", "Twin"]);
+    // Headless's terminal pointer can give a button keyboard focus directly.
+    panel
+        .app
+        .set_environment("focusable pointer", |environment| {
+            environment.idiom = nsh_core::platform::Idiom::Terminal;
+        })
+        .unwrap();
+    let row = "id:palette-5";
+    panel.app.press(row).unwrap();
+    panel
+        .app
+        .set_environment("desktop pointer", |environment| {
+            environment.idiom = nsh_core::platform::Idiom::Desktop;
+        })
+        .unwrap();
+    panel.edit(|_, state| state.use_palette(0));
+    panel.app.press_key("enter").unwrap();
+    assert!(panel.shows("active=5"), "Enter uses the focused first mix");
+    let focused_row = panel.app.screen().id(row).unwrap();
+    hold(&mut panel, "id:delete-palette-5");
+    panel.app.drop_held().unwrap();
+    panel.app.press_key("enter").unwrap();
+    assert!(panel.shows("active=0"));
+    assert_ne!(panel.app.screen().id(row).unwrap(), focused_row);
+    let saved = panel.wait_saved("the surviving mix", |s| s.saved.len() == 1);
+    assert_eq!(saved.active, 0);
+    assert_eq!(saved.saved[0].base.led, 0x123457);
+}
+
+#[test]
+fn palette_fix_saved_color_edit_keeps_a_held_use_press() {
+    let mut panel = launch(930.0);
+    panel.type_hex("led", "#123456");
+    panel.app.press("id:palette-0").unwrap();
+    hold(&mut panel, "id:palette-5");
+    panel.edit(|_, state| {
+        state.use_palette(5);
+        state.edit_color(ColorField::Ground, 0x101112);
+        state.use_palette(0);
+    });
+    panel.app.drop_held().unwrap();
+    assert!(panel.shows("active=5"));
+}
+
+#[test]
+fn palette_fix_desktop_press_switches_pickers_without_a_second_press() {
+    let mut panel = launch_desktop();
+    panel.app.press("id:picker-led").unwrap();
+    panel.app.wait_for("id:picker-led-popup").unwrap();
+    panel.app.press("id:picker-hot").unwrap();
+    assert!(panel.shows("picker=Some(4)"));
+    panel.app.wait_for("id:picker-hot-popup").unwrap();
+    panel
+        .app
+        .wait_for_gone("id:picker-led-popup", Duration::from_secs(5))
+        .unwrap();
+}
+
+#[test]
+fn palette_fix_picker_and_saved_controls_match_the_original_layout() {
+    let mut panel = launch(1100.0);
+    let bounds = |panel: &Panel, selector: &str| {
+        panel.app.screen().layout(selector).unwrap().unwrap().bounds
+    };
+    let mut accent = None;
+    for role in ["led", "ground", "plate", "silk", "hot", "ok"] {
+        let swatch = format!("id:picker-{role}");
+        let popup = format!("{swatch}-popup");
+        panel.app.press(&swatch).unwrap();
+        panel.app.wait_for(&popup).unwrap();
+        let frame = bounds(&panel, &popup);
+        let origin = bounds(&panel, &swatch).origin;
+        let layout = (
+            frame.size,
+            frame.origin.x.0 - origin.x.0,
+            frame.origin.y.0 - origin.y.0,
+        );
+        if let Some(accent) = accent {
+            assert_eq!(layout, accent, "{role}");
+        } else {
+            assert_eq!(frame.size, Size::new(px(220.), px(188.)));
+            accent = Some(layout);
+        }
+        panel.app.press_key("escape").unwrap();
+        panel
+            .app
+            .wait_for_gone(&popup, Duration::from_secs(5))
+            .unwrap();
+    }
+
+    panel.type_hex("led", "#123456");
+    let row = bounds(&panel, "id:palette-5");
+    let del = bounds(&panel, "id:delete-palette-5");
+    assert_eq!(row.size, Size::new(px(299.), px(32.)));
+    assert_eq!(del.size, Size::new(px(39.), px(32.)));
+    panel.app.press("id:random").unwrap();
+    assert!(panel.shows("draft=true"));
+    for (id, width) in [("id:save-palette", 44.), ("id:discard-palette", 61.)] {
+        assert_eq!(bounds(&panel, id).size, Size::new(px(width), px(32.)));
+    }
 }

@@ -146,10 +146,16 @@ impl PaletteState {
             self.draft.set(Some(base));
             self.apply(base);
         } else {
+            let makes_copy = self
+                .model
+                .settings
+                .with_untracked(|settings| settings.active < palette::presets().len());
             self.model.edit_settings(|settings| {
                 settings.edit_base(base);
             });
-            self.list_changed();
+            if makes_copy {
+                self.list_changed();
+            }
         }
         self.sync_hex(before);
     }

@@ -5,6 +5,18 @@ import { ColorArea, ColorField, ColorPicker, ColorSlider, Input, Popover } from 
 const labelFont = { fontFamily: "Archivo Labels", fontWeight: "bold", fontSize: 10 } as const;
 const centeredRow = { flexDirection: "row", alignItems: "center", gap: 8 } as const;
 
+function pressShown<T>(shown: () => T, act: (value: T) => void) {
+  let pressed: T | undefined;
+  return {
+    onPressDown: () => { pressed = shown(); },
+    onPress: ({ clickCount }: Parameters<NonNullable<ViewProps["onPress"]>>[0]) => {
+      const value = clickCount === 0 ? shown() : pressed;
+      pressed = undefined;
+      if (value !== undefined) act(value);
+    },
+  };
+}
+
 function Label(props: { view: PaletteView; text: string; testID?: string; tracked?: boolean }) {
   return (
     <Text testID={props.testID} style={{ ...labelFont, color: props.view.silkDim }}>
@@ -55,19 +67,14 @@ function PresetRow(props: { view: PaletteView; row: PaletteRow }) {
     name: props.row.name,
     revision: props.view.revision,
   });
-  let chosen: ReturnType<typeof identity> | undefined;
-  let deleted: ReturnType<typeof identity> | undefined;
+  const choose = pressShown(identity, ({ index, name, revision }) => Settings.choose(index, name, revision));
+  const remove = pressShown(identity, ({ index, name, revision }) => Settings.delete(index, name, revision));
   return (
     <View style={{ flexDirection: "row", gap: 4 }}>
       <View
         testID={"palette-" + props.row.index}
         role="button"
-        onPressDown={() => { chosen = identity(); }}
-        onPress={({ clickCount }) => {
-          const seen = chosen ?? (clickCount === 0 ? identity() : undefined);
-          chosen = undefined;
-          if (seen) Settings.choose(seen.index, seen.name, seen.revision);
-        }}
+        {...choose}
         style={{
           ...centeredRow,
           gap: 10,
@@ -92,12 +99,7 @@ function PresetRow(props: { view: PaletteView; row: PaletteRow }) {
           testID={"delete-palette-" + props.row.index}
           text="Del"
           height={32}
-          onPressDown={() => { deleted = identity(); }}
-          onPress={({ clickCount }) => {
-            const seen = deleted ?? (clickCount === 0 ? identity() : undefined);
-            deleted = undefined;
-            if (seen) Settings.delete(seen.index, seen.name, seen.revision);
-          }}
+          {...remove}
         />
       </If>
     </View>
@@ -153,6 +155,10 @@ function RoleRow(props: { view: PaletteView; role: PaletteRole }) {
 }
 
 export function PalettePanel(props: { view: PaletteView }) {
+  const save = pressShown(
+    () => ({ drafting: props.view.drafting, active: props.view.active, revision: props.view.revision }),
+    ({ drafting, active, revision }) => Settings.save(drafting, active, revision),
+  );
   return (
     <Scroll
       testID="palette-panel"
@@ -178,7 +184,7 @@ export function PalettePanel(props: { view: PaletteView }) {
           <RackButton view={props.view} testID="memory-resident" text="RSS" height={24} active={!props.view.footprint} onPress={() => Settings.memory("resident")} />
         </View>
         <View style={{ gap: 4 }}>
-          <Each of={props.view.rows} key={(row) => row.key}>
+          <Each of={props.view.rows} key={(row) => props.view.revision + "/" + row.index}>
             {(row) => <PresetRow view={props.view} row={row()} />}
           </Each>
         </View>
@@ -204,7 +210,7 @@ export function PalettePanel(props: { view: PaletteView }) {
           />
           <RackButton
             view={props.view} testID="save-palette" text={props.view.saveLabel}
-            height={32} disabled={props.view.saveDisabled} onPress={() => Settings.save()}
+            height={32} disabled={props.view.saveDisabled} {...save}
           />
           <RackButton
             view={props.view} testID="discard-palette" text="Discard"
