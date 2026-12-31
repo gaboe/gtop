@@ -18,7 +18,9 @@ use crate::{
     details::ProcessControl,
     keys::{self, Keys},
     menu,
+    palette_panel::PaletteState,
     refresh::{self, AppConfig, Probe},
+    settings::{self, PaletteView},
 };
 
 /// What runs on the model before its tasks start; the view it returns shows above
@@ -130,20 +132,29 @@ pub fn DiskPane() -> impl IntoElement {
         .child(crate::disk::disk(&model))
 }
 
-/// The side slot: the details of the selected process, or the settings panel. One
-/// Rust view, so both panels keep the height of the window.
+/// Details for the selected process.
 #[component]
 pub fn SidePane() -> impl IntoElement {
-    let Keys {
-        details, palette, ..
-    } = installed();
-    view()
-        .test_id("side")
-        .flex_col()
-        .flex_none()
-        .min_h(px(0.0))
-        .child(details.view())
-        .child(crate::palette_panel::palette_panel(palette))
+    installed().details.view()
+}
+
+/// The current app's palette state.
+pub fn palette_state() -> PaletteState {
+    installed().palette
+}
+
+pub(crate) fn palette_view() -> Memo<Option<PaletteView>> {
+    let installed = global::<Installed>();
+    computed(move || {
+        installed.with(|i| {
+            let (keys, probe) = i.0.as_ref()?;
+            if !keys.model.palette_open.get() {
+                return None;
+            }
+            probe.palette_projections.fetch_add(1, Ordering::Relaxed);
+            Some(settings::project(&keys.palette))
+        })
+    })
 }
 
 /// One key of the strip under the main area.

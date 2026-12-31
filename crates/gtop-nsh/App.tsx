@@ -8,11 +8,14 @@ import {
   HistoryPane,
   KillQuestion,
   SidePane,
+  Settings,
+  type PaletteView,
   TowerPane,
 } from "gtop/native";
 import { mount, signal, View } from "nsh";
 import { Application, Window } from "nsh/desktop";
 import { KeyStrip } from "./ui/KeyStrip";
+import { PalettePanel } from "./ui/PalettePanel";
 import { windowOptions } from "./ui/window";
 
 function App() {
@@ -20,6 +23,8 @@ function App() {
   const answer = signal<{ read: () => FrameView | null } | null>(null);
   Frame.view().then((read) => answer.set({ read }));
   const frame = () => answer()?.read();
+  const settings = signal<{ read: () => PaletteView | null } | null>(null);
+  Settings.view().then((read) => settings.set({ read }));
   // The text styles the Rust views inside inherit. A view's `style` has no key for them.
   const lettering = () => {
     const color = frame()?.silk;
@@ -50,7 +55,12 @@ function App() {
             </If>
             <DiskPane />
           </View>
-          <SidePane />
+          <View testID="side" style={{ flexDirection: "column", flexShrink: 0, minHeight: 0 }}>
+            <SidePane />
+            <If when={settings()?.read()}>
+              {(view) => <PalettePanel view={view()} />}
+            </If>
+          </View>
         </View>
       </AppHost>
     </Window>

@@ -64,6 +64,8 @@ pub type FontsAnswer = (Instant, Result<Vec<String>, String>);
 pub struct Probe {
     /// Samples the loop has taken and published.
     pub ticks: AtomicU64,
+    /// Number of display projections while the settings panel is open.
+    pub palette_projections: AtomicU64,
     /// When the five fonts were answered, and their family names.
     pub fonts: Mutex<Option<FontsAnswer>>,
     /// When the root view was laid out first, and its content size in points.

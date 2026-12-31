@@ -1,0 +1,72 @@
+preset 0
+id:palette-panel 0.00 0.00 380.00 930.00
+id:cpu-scale-mac 215.00 127.00 66.00 24.00
+id:memory-footprint 242.00 163.00 72.00 24.00
+id:palette-0 19.00 199.00 342.00 28.00
+id:palette-1 19.00 231.00 342.00 28.00
+id:palette-2 19.00 263.00 342.00 28.00
+id:palette-3 19.00 295.00 342.00 28.00
+id:palette-4 19.00 327.00 342.00 28.00
+id:random 284.00 367.00 77.00 32.00
+id:palette-status 19.00 651.00 342.00 24.00
+id:mix-name 19.00 687.00 210.00 32.00
+id:interval-1 95.00 731.00 33.00 24.00
+id:close-settings 19.00 767.00 342.00 32.00
+id:picker-ground 19.00 418.00 14.00 14.00
+id:contrast-ground 176.00 419.00 77.00 12.00
+id:hex-ground 261.00 411.00 100.00 28.00
+id:picker-plate 19.00 458.00 14.00 14.00
+id:contrast-plate 176.00 459.00 77.00 12.00
+id:hex-plate 261.00 451.00 100.00 28.00
+id:picker-silk 19.00 498.00 14.00 14.00
+id:contrast-silk 176.00 499.00 77.00 12.00
+id:hex-silk 261.00 491.00 100.00 28.00
+id:picker-led 19.00 538.00 14.00 14.00
+id:contrast-led 209.00 539.00 44.00 12.00
+id:hex-led 261.00 531.00 100.00 28.00
+id:picker-hot 19.00 578.00 14.00 14.00
+id:contrast-hot 176.00 579.00 77.00 12.00
+id:hex-hot 261.00 571.00 100.00 28.00
+id:picker-ok 19.00 618.00 14.00 14.00
+id:contrast-ok 209.00 619.00 44.00 12.00
+id:hex-ok 261.00 611.00 100.00 28.00
+id:picker-led-popup -212.00 451.00 220.00 188.00
+label:Accent color area 8.00 451.00 12.00 12.00
+label:Accent hue -187.00 601.00 12.00 12.00
+label:Accent picker hex -212.00 611.00 220.00 28.00
+preset 4
+id:palette-panel 0.00 0.00 380.00 930.00
+id:cpu-scale-mac 215.00 127.00 66.00 24.00
+id:memory-footprint 242.00 163.00 72.00 24.00
+id:palette-0 19.00 199.00 342.00 28.00
+id:palette-1 19.00 231.00 342.00 28.00
+id:palette-2 19.00 263.00 342.00 28.00
+id:palette-3 19.00 295.00 342.00 28.00
+id:palette-4 19.00 327.00 342.00 28.00
+id:random 284.00 367.00 77.00 32.00
+id:palette-status 19.00 651.00 342.00 24.00
+id:mix-name 19.00 687.00 210.00 32.00
+id:interval-1 95.00 731.00 33.00 24.00
+id:close-settings 19.00 767.00 342.00 32.00
+id:picker-ground 19.00 418.00 14.00 14.00
+id:contrast-ground 209.00 419.00 44.00 12.00
+id:hex-ground 261.00 411.00 100.00 28.00
+id:picker-plate 19.00 458.00 14.00 14.00
+id:contrast-plate 209.00 459.00 44.00 12.00
+id:hex-plate 261.00 451.00 100.00 28.00
+id:picker-silk 19.00 498.00 14.00 14.00
+id:contrast-silk 209.00 499.00 44.00 12.00
+id:hex-silk 261.00 491.00 100.00 28.00
+id:picker-led 19.00 538.00 14.00 14.00
+id:contrast-led 203.00 539.00 50.00 12.00
+id:hex-led 261.00 531.00 100.00 28.00
+id:picker-hot 19.00 578.00 14.00 14.00
+id:contrast-hot 209.00 579.00 44.00 12.00
+id:hex-hot 261.00 571.00 100.00 28.00
+id:picker-ok 19.00 618.00 14.00 14.00
+id:contrast-ok 209.00 619.00 44.00 12.00
+id:hex-ok 261.00 611.00 100.00 28.00
+id:picker-led-popup -212.00 451.00 220.00 188.00
+label:Accent color area -177.00 563.00 12.00 12.00
+label:Accent hue -84.00 601.00 12.00 12.00
+label:Accent picker hex -212.00 611.00 220.00 28.00

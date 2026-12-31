@@ -8,64 +8,34 @@
 
 use std::{
     path::PathBuf,
-    sync::{Mutex, MutexGuard},
+    sync::{Arc, Mutex, MutexGuard, atomic::Ordering},
     time::{Duration, Instant},
 };
 
+use futures::{StreamExt, channel::mpsc};
 use gtop_model::{
     format::tracked,
     palette::{self, ColorField, CpuScale, Settings},
 };
 use gtop_nsh::{
-    AppConfig, AppModel, Source,
-    palette_panel::{PaletteState, contrast_status, palette_panel},
-    refresh::{self, DEFAULT_INTERVAL},
+    AppConfig, AppModel, Probe, Source,
+    palette_panel::{PaletteState, contrast_status},
+    refresh::DEFAULT_INTERVAL,
 };
 use nsh_core::{Size, prelude::*};
-use nsh_engine::EngineConfig;
-use nsh_testing::{Headless, windowed_root};
+use nsh_testing::{DragOptions, Headless};
 
-static CONFIG: Mutex<Option<AppConfig>> = Mutex::new(None);
+mod common;
+
 static ONE_APP: Mutex<()> = Mutex::new(());
 
-/// The panel open, with probes of the model beside it.
-#[component]
-fn Harness() -> impl IntoElement {
-    let config = CONFIG.lock().unwrap().clone().expect("a config to mount");
-    let (model, _events, settings_events) = AppModel::new(&config);
-    refresh::start_settings_writer(config.support_dir.clone(), settings_events, &model);
-    let state = PaletteState::new(&model);
-    model.palette_open.set(true);
-    let (tokens, settings, interval) = (model.tokens, model.settings, model.interval);
-    let (draft, picker, open) = (state.draft, state.picker, model.palette_open);
-    view()
-        .flex_row()
-        .h_full()
-        .child(
-            view()
-                .flex_col()
-                .w(px(200.0))
-                .child(text(move || format!("led={:06x}", tokens.get().base.led)))
-                .child(text(move || {
-                    format!("ground={:06x}", tokens.get().base.ground)
-                }))
-                .child(text(move || format!("draft={}", draft.get().is_some())))
-                .child(text(move || format!("active={}", settings.get().active)))
-                .child(text(move || {
-                    format!("scale={:?}", settings.get().cpu_scale)
-                }))
-                .child(text(move || {
-                    format!("interval={}", interval.get().as_secs())
-                }))
-                .child(text(move || format!("picker={:?}", picker.get())))
-                .child(text(move || format!("open={}", open.get()))),
-        )
-        .child(palette_panel(state))
-}
+type Edit = Box<dyn FnOnce(&AppModel, &PaletteState) + Send>;
 
 struct Panel {
     app: Headless,
     support: PathBuf,
+    probe: Arc<Probe>,
+    edits: mpsc::UnboundedSender<Edit>,
     _home: tempfile::TempDir,
     _guard: MutexGuard<'static, ()>,
 }
@@ -73,31 +43,102 @@ struct Panel {
 fn launch(height: f32) -> Panel {
     let home = tempfile::tempdir().unwrap();
     let support = home.path().join("gtop-nsh");
+    let probe = Arc::new(Probe::default());
+    let (edits, mut pending) = mpsc::unbounded::<Edit>();
     let config = AppConfig {
         source: Source::Fixture {
             snapshot: gtop_model::test_data::snapshot,
         },
         support_dir: support.clone(),
         interval: DEFAULT_INTERVAL,
-        probe: Default::default(),
+        probe: probe.clone(),
     };
     let guard = ONE_APP.lock().unwrap_or_else(|e| e.into_inner());
-    *CONFIG.lock().unwrap() = Some(config);
-    let engine = EngineConfig {
-        viewport: Size::new(px(1000.0), px(height)),
-        ..EngineConfig::new(windowed_root::<Harness>())
-    };
+    let engine = common::engine(
+        common::app_with(config, move |model| {
+            model.palette_open.set(true);
+            let app_model = model.clone();
+            spawn(async move {
+                while let Some(edit) = pending.next().await {
+                    edit(&app_model, &gtop_nsh::tsx::palette_state());
+                }
+            });
+            let (tokens, settings, interval, open) = (
+                model.tokens,
+                model.settings,
+                model.interval,
+                model.palette_open,
+            );
+            Some(
+                view()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .pointer_events(PointerEvents::None)
+                    .child(dynamic(move || {
+                        let state = gtop_nsh::tsx::palette_state();
+                        let (draft, picker) = (state.draft, state.picker);
+                        vec![
+                            view()
+                                .flex_col()
+                                .child(text(move || format!("led={:06x}", tokens.get().base.led)))
+                                .child(text(move || {
+                                    format!("ground={:06x}", tokens.get().base.ground)
+                                }))
+                                .child(text(move || format!("draft={}", draft.get().is_some())))
+                                .child(text(move || format!("active={}", settings.get().active)))
+                                .child(text(move || {
+                                    format!("scale={:?}", settings.get().cpu_scale)
+                                }))
+                                .child(text(move || {
+                                    format!("interval={}", interval.get().as_secs())
+                                }))
+                                .child(text(move || format!("picker={:?}", picker.get())))
+                                .child(text(move || format!("open={}", open.get()))),
+                        ]
+                    })),
+            )
+        }),
+        Size::new(px(1000.0), px(height + 20.0)),
+    );
     let mut app = Headless::start(engine).unwrap();
     app.first_render().unwrap();
+    app.wait_for("id:palette-panel").unwrap();
     Panel {
         app,
         support,
+        probe,
+        edits,
         _home: home,
         _guard: guard,
     }
 }
 
 impl Panel {
+    fn edit(&mut self, edit: impl FnOnce(&AppModel, &PaletteState) + Send + 'static) {
+        self.edits.unbounded_send(Box::new(edit)).unwrap();
+        self.app.wait(Duration::from_millis(50)).unwrap();
+    }
+
+    fn sample(&mut self) {
+        let ticks = self.probe.ticks.load(Ordering::Acquire);
+        self.edit(|model, _| model.refresh_now());
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while self.probe.ticks.load(Ordering::Acquire) <= ticks {
+            assert!(Instant::now() < deadline, "the sample did not arrive");
+            self.app.wait(Duration::from_millis(50)).unwrap();
+        }
+    }
+
+    fn input(&self, selector: &str) -> String {
+        self.app
+            .screen()
+            .input_field_text(selector)
+            .unwrap()
+            .unwrap()
+            .to_owned()
+    }
+
     fn saved(&self) -> Settings {
         Settings::load_from(&self.support.join("palette.json"))
     }
@@ -376,4 +417,174 @@ fn the_presets_line_sets_t_cycles_at_the_gpui_offset() {
     let panel = launch(700.0);
     let line = format!("PRESETS AND SAVED MIXES{}T CYCLES", " ".repeat(25));
     assert!(panel.shows(&tracked(&line)), "{line:?} is not on screen");
+}
+
+#[test]
+fn each_open_uses_one_projection_and_a_closed_panel_ignores_a_sample() {
+    let mut panel = launch(930.0);
+    let first = panel.probe.palette_projections.load(Ordering::Relaxed);
+    assert_eq!(first, 1);
+    for opening in 2..=20 {
+        panel.app.press("id:close-settings").unwrap();
+        panel
+            .app
+            .wait_for_gone("id:palette-panel", Duration::from_secs(5))
+            .unwrap();
+        let closed = panel.probe.palette_projections.load(Ordering::Relaxed);
+        if opening == 20 {
+            panel.sample();
+            assert_eq!(
+                panel.probe.palette_projections.load(Ordering::Relaxed),
+                closed
+            );
+        }
+        panel.app.press_key("s").unwrap();
+        panel.app.wait_for("id:palette-panel").unwrap();
+        assert_eq!(
+            panel.probe.palette_projections.load(Ordering::Relaxed) - closed,
+            first
+        );
+    }
+}
+
+#[test]
+fn a_sample_and_edits_keep_the_open_picker_text_and_caret() {
+    let mut panel = launch(930.0);
+    let field = "label:Accent picker hex";
+    panel.app.press("id:picker-led").unwrap();
+    panel.app.wait_for("id:picker-led-popup").unwrap();
+    panel.app.clear(field).unwrap();
+    panel.app.type_text(field, "#12ab3").unwrap();
+
+    panel.sample();
+    panel.edit(|_, state| state.edit_color(ColorField::Ground, 0x101112));
+    panel.app.wait_for("id:palette-5").unwrap();
+    panel.edit(|_, state| state.edit_color(ColorField::Hot, 0x902010));
+    assert!(panel.shows("picker=Some(3)"));
+    assert_eq!(panel.input(field), "#12ab3");
+    panel.app.press_char("4").unwrap();
+    assert_eq!(panel.input(field), "#12ab34");
+    panel.app.press_key("enter").unwrap();
+    panel.app.wait_for("text:led=12ab34").unwrap();
+
+    panel.app.press_key("escape").unwrap();
+    panel
+        .app
+        .wait_for_gone("id:picker-led-popup", Duration::from_secs(5))
+        .unwrap();
+    panel.app.press("id:picker-hot").unwrap();
+    panel.app.wait_for("id:picker-hot-popup").unwrap();
+    assert!(panel.shows("picker=Some(4)"));
+}
+
+#[test]
+fn a_list_change_between_press_and_release_cancels_the_delete() {
+    let mut panel = launch(930.0);
+    panel.type_hex("led", "#336699");
+    panel.app.wait_for("id:delete-palette-5").unwrap();
+    let row = "id:delete-palette-5";
+    panel
+        .app
+        .drag_and_hold(
+            row,
+            nsh_core::geometry::point(px(0.), px(0.)),
+            DragOptions::default().hold(Duration::from_millis(180)),
+        )
+        .unwrap();
+
+    panel.edit(|_, state| {
+        state.random();
+        state.save_or_rename();
+    });
+    panel.app.wait_for("id:delete-palette-6").unwrap();
+    panel.app.drop_held().unwrap();
+    assert_eq!(panel.app.screen().count(row).unwrap(), 1);
+    assert_eq!(panel.app.screen().count("id:delete-palette-6").unwrap(), 1);
+    panel.app.press(row).unwrap();
+    let saved = panel.wait_saved("the fresh delete", |s| {
+        s.saved.len() == 1 && s.saved[0].name == "Mix 2"
+    });
+    assert_eq!(saved.active, 0);
+}
+
+#[test]
+fn tab_and_shift_tab_put_the_next_letter_in_the_first_or_last_hex() {
+    for (key, role) in [("tab", "ground"), ("shift+tab", "ok")] {
+        let mut panel = launch(930.0);
+        let selector = format!("id:hex-{role}");
+        let original = panel.input(&selector);
+        panel.app.press_key(key).unwrap();
+        panel.app.press_char("a").unwrap();
+        let edited = panel.input(&selector);
+        assert_eq!(edited.len(), original.len() + 1, "{key}: {edited}");
+        assert_eq!(edited.replace('a', ""), original.replace('a', ""));
+    }
+}
+
+#[test]
+fn palette_layout_frames() {
+    let mut panel = launch(930.0);
+    let mut actual = String::new();
+    for preset in [0, 4] {
+        panel.app.press(&format!("id:palette-{preset}")).unwrap();
+        panel
+            .app
+            .wait_for(&format!("text:active={preset}"))
+            .unwrap();
+        let bounds = |panel: &Panel, selector: &str| {
+            panel.app.screen().layout(selector).unwrap().unwrap().bounds
+        };
+        let origin = bounds(&panel, "id:palette-panel").origin;
+        let mut frames = Vec::new();
+        let mut record = |panel: &Panel, selector: &str| {
+            let frame = bounds(panel, selector);
+            frames.push(format!(
+                "{selector} {:.2} {:.2} {:.2} {:.2}",
+                frame.origin.x.0 - origin.x.0,
+                frame.origin.y.0 - origin.y.0,
+                frame.size.width.0,
+                frame.size.height.0
+            ));
+        };
+        for selector in [
+            "id:palette-panel",
+            "id:cpu-scale-mac",
+            "id:memory-footprint",
+            "id:palette-0",
+            "id:palette-1",
+            "id:palette-2",
+            "id:palette-3",
+            "id:palette-4",
+            "id:random",
+            "id:palette-status",
+            "id:mix-name",
+            "id:interval-1",
+            "id:close-settings",
+        ] {
+            record(&panel, selector);
+        }
+        for role in gtop_nsh::palette_panel::ROLE_IDS {
+            for part in ["picker", "contrast", "hex"] {
+                record(&panel, &format!("id:{part}-{role}"));
+            }
+        }
+        panel.app.press("id:picker-led").unwrap();
+        panel.app.wait_for("id:picker-led-popup").unwrap();
+        for selector in [
+            "id:picker-led-popup",
+            "label:Accent color area",
+            "label:Accent hue",
+            "label:Accent picker hex",
+        ] {
+            record(&panel, selector);
+        }
+        actual.push_str(&format!("preset {preset}\n{}\n", frames.join("\n")));
+        panel.app.press_key("escape").unwrap();
+    }
+    print!("{actual}");
+    let baseline = include_str!("palette-layout.txt");
+    for (actual, baseline) in actual.lines().zip(baseline.lines()) {
+        assert_eq!(actual, baseline);
+    }
+    assert_eq!(actual.lines().count(), baseline.lines().count());
 }

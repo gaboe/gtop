@@ -15,6 +15,7 @@ pub mod menu;
 pub mod palette_panel;
 pub mod processes;
 pub mod refresh;
+mod settings;
 pub mod theme;
 pub mod tower;
 pub mod treemap;
@@ -46,12 +47,22 @@ fn native(registry: &mut Registry) {
         .register::<tsx::KillQuestion>()
         .register::<tsx::DiskPane>()
         .register::<tsx::SidePane>()
+        .register::<palette_panel::PaletteHex>()
+        .module::<settings::Settings>()
         .module::<tsx::Frame>();
 }
 
 /// The sets of components and modules the engine that runs the TSX app serves.
 pub fn ui_sets() -> Vec<Registry> {
-    vec![registry()]
+    let settings_controls: nsh_base::parts::Part = |registry| {
+        registry
+            .register::<nsh_base::Popover>()
+            .register::<nsh_base::ColorPicker>()
+            .register::<nsh_base::ColorArea>()
+            .register::<nsh_base::ColorSlider>()
+            .register::<nsh_base::ColorField>();
+    };
+    vec![registry(), nsh_base::registry_of([settings_controls])]
 }
 
 /// The TSX app of the running binary `exe`: `bundle.js` in `dir` when
