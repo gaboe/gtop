@@ -76,6 +76,8 @@ pub struct Crumb {
     pub label: String,
     /// Names the folder for a press: see [`path_key`].
     pub key: String,
+    /// Its sibling menu would have rows: without them there is no arrow.
+    pub menu: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -281,6 +283,7 @@ fn navigation(ex: &Explorer, _: Tokens) -> Option<NavigationView> {
             .map(|(label, path)| Crumb {
                 label,
                 key: ex.key_of(&path),
+                menu: !disk.map_siblings(&path).is_empty(),
             })
             .collect(),
         siblings: disk.map.siblings.is_some(),

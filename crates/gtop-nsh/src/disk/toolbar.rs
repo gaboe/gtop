@@ -26,11 +26,10 @@ pub(super) fn sibling_menu(ex: &Explorer, t: &Tokens) -> View {
         let paths = paths.clone();
         move || paths().len()
     };
-    // As high as its rows, up to what the menu had; more of them scroll. With no
-    // sibling it keeps one empty row, so the open menu is still seen.
+    // As high as its rows, up to what the menu had; more of them scroll.
     let height = {
         let count = count.clone();
-        move || px((count().max(1) as f32 * SIBLING_HEIGHT).min(160.0))
+        move || px((count() as f32 * SIBLING_HEIGHT).min(160.0))
     };
     let list = list(count, {
         let ex = ex.clone();

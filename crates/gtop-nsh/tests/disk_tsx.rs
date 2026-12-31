@@ -202,6 +202,8 @@ fn launch() -> Run {
 
 /// The app on a clock that only the test moves, so it can stand between a layout
 /// and the next display frame.
+const FRAME: Duration = Duration::from_millis(16);
+
 fn launch_between_frames() -> Run {
     launch_on(Some(Clock::manual(std::time::SystemTime::now())))
 }
@@ -727,6 +729,19 @@ fn the_findings_keep_their_scroll_over_a_scan_step_a_mode_and_a_palette() {
 }
 
 #[test]
+fn a_crumb_has_an_arrow_only_when_its_menu_has_rows() {
+    let mut run = launch();
+    run.open();
+    assert_eq!(run.count("map-crumb-0"), 1);
+    assert_eq!(run.count("map-siblings-0"), 0, "the scan root");
+    run.select("projects");
+    run.key("enter");
+    run.until("the folder", |run| run.count("map-crumb-1") == 1);
+    assert_eq!(run.count("map-siblings-0"), 0, "the scan root");
+    assert_eq!(run.count("map-siblings-1"), 1);
+}
+
+#[test]
 fn the_siblings_keep_their_scroll_over_a_scan_step_and_a_palette() {
     let mut run = launch();
     for folder in 0..12 {
@@ -920,6 +935,10 @@ fn a_key_after_the_layout_and_before_the_next_frame_does_not_kill() {
     run.until("the question", |run| run.count("confirm-kill") == 1);
     run.key("y");
     assert_eq!(kills(), [], "y answered before the question was on screen");
+    // One frame may be one that was asked for before this layout.
+    run.app.run_for(FRAME).unwrap();
+    run.key("y");
+    assert_eq!(kills(), [], "y answered after one frame");
     run.app.resume_clock().unwrap();
     run.wait();
     run.key("y");
@@ -941,6 +960,11 @@ fn a_key_after_the_layout_and_before_the_next_frame_does_not_trash() {
         "y answered before the question was on screen"
     );
     assert_eq!(run.count("disk-confirm"), 1);
+    // One frame may be one that was asked for before this layout.
+    run.app.run_for(FRAME).unwrap();
+    run.key("y");
+    run.wait();
+    assert!(run.file("notes.txt"), "y answered after one frame");
     run.app.resume_clock().unwrap();
     run.wait();
     run.key("y");

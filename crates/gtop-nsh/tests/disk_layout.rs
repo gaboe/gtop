@@ -478,13 +478,8 @@ fn the_explorer_and_the_questions_keep_their_frames_and_styles() {
         key(&mut app, "escape", "no filter", |app| {
             !shows(app, "matched bytes")
         });
-        press(&mut app, "id:map-siblings-0", "the sibling menu", |app| {
-            count(app, "map-sibling-menu") == 1
-        });
-        out += &dump(&app, "the sibling menu", &root);
-        key(&mut app, "escape", "no sibling menu", |app| {
-            count(app, "map-sibling-menu") == 0
-        });
+        // The scan root has no sibling, so its crumb has no arrow.
+        assert_eq!(count(&app, "map-siblings-0"), 0);
         // The explorer covers the button: hold while it is closed.
         key(&mut app, "d", "no explorer", |app| count(app, "disk") == 0);
         app.press("id:hold-scan").unwrap();

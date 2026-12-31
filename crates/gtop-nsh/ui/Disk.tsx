@@ -92,7 +92,7 @@ function Shelf(props: { theme: DiskTheme; view: ShelfView }) {
   );
 }
 
-function CrumbButtons(props: { theme: DiskTheme; index: number; label: string; folder: string }) {
+function CrumbButtons(props: { theme: DiskTheme; index: number; label: string; folder: string; menu: boolean }) {
   const shown = () => ({ index: props.index, folder: props.folder });
   return (
     <>
@@ -104,13 +104,15 @@ function CrumbButtons(props: { theme: DiskTheme; index: number; label: string; f
         value={shown()}
         act={({ index, folder }) => Rust.enterCrumb(index, folder)}
       />
-      <DiskButton
-        theme={props.theme}
-        testID={"map-siblings-" + props.index}
-        face="▾"
-        value={shown()}
-        act={({ index, folder }) => Rust.toggleSiblings(index, folder)}
-      />
+      <If when={props.menu}>
+        <DiskButton
+          theme={props.theme}
+          testID={"map-siblings-" + props.index}
+          face="▾"
+          value={shown()}
+          act={({ index, folder }) => Rust.toggleSiblings(index, folder)}
+        />
+      </If>
     </>
   );
 }
@@ -128,7 +130,7 @@ function Navigation(props: { theme: DiskTheme; view: NavigationView }) {
           <DiskButton theme={props.theme} testID="controls-up" face="Up" />
           <Each of={props.view.crumbs} key="index">
             {(crumb, index) => (
-              <CrumbButtons theme={props.theme} index={index()} label={crumb().label} folder={crumb().key} />
+              <CrumbButtons theme={props.theme} index={index()} label={crumb().label} folder={crumb().key} menu={crumb().menu} />
             )}
           </Each>
         </View>
