@@ -75,13 +75,6 @@ pub fn InspectorEdge() -> impl IntoElement {
     resize_edge(&tsx::keys().model, &explorer, window)
 }
 
-/// The Trash question.
-#[component]
-pub fn DiskQuestion() -> impl IntoElement {
-    let (ex, tokens) = (explorer(), tsx::keys().model.tokens);
-    dynamic(move || trash_strip(&ex, tokens))
-}
-
 /// The corner screws of the inspector.
 #[component]
 pub fn DiskScrews() -> impl IntoElement {

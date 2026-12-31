@@ -2,14 +2,6 @@
 
 use super::*;
 
-/// How an item comes back from the Trash.
-pub(super) const RESTORE: &str = if cfg!(target_os = "macos") {
-    "Finder Put Back is unavailable for items gtop moves to Trash. To restore this item, move it \
-     from Trash to its original folder."
-} else {
-    "To restore this item, use the Trash of your file manager."
-};
-
 /// The treemap canvas with its hit testing, hover, selection, drill-in and
 /// wheel zoom and pan.
 pub(super) fn treemap_canvas(ex: &Explorer, t: &Tokens) -> View {
@@ -211,78 +203,6 @@ pub(super) fn entries(ex: &Explorer, t: &Tokens) -> View {
                 .min_h(px(0.0)),
         )
 }
-/// The strip of the proposal that waits, none without one.
-pub(super) fn trash_strip(ex: &Explorer, tokens: Signal<Tokens>) -> Vec<View> {
-    ex.read(|disk| {
-        disk.confirmation.as_ref().map(|confirmation| {
-            (
-                disk.proposal_id,
-                format!(
-                    "Move {} to Trash? Scanned size {}. Allocated size is a past \
-                     observation. Incomplete folders may contain more. Trash retains \
-                     disk space. {RESTORE}",
-                    confirmation.path.display(),
-                    bytes(confirmation.allocated)
-                ),
-            )
-        })
-    })
-    .flatten()
-    .map(|(proposal, message)| trash_confirmation(ex, proposal, message, tokens))
-    .into_iter()
-    .collect()
-}
-
-/// The strip that asks to move the proposed item to Trash: Y or Enter confirms
-/// and N or Escape keeps (the session's own keys), and so do the two buttons.
-/// `proposal` is the one the strip was made for; the session ignores any other.
-fn trash_confirmation(
-    ex: &Explorer,
-    proposal: u64,
-    message: String,
-    tokens: Signal<Tokens>,
-) -> View {
-    let t = tokens.get();
-    let (trash, keep) = (ex.clone(), ex.clone());
-    view()
-        .test_id("disk-confirmation")
-        .role(AccessibilityRole::AlertDialog)
-        .flex_col()
-        .flex_none()
-        .gap(px(8.0))
-        .p(px(12.0))
-        .border_1()
-        .border_color(rgb(t.base.hot))
-        .child(text(message))
-        .child(
-            view()
-                .flex_row()
-                .gap(px(8.0))
-                .child(confirm::answer(
-                    "disk-confirm",
-                    "Move to Trash · Y",
-                    true,
-                    tokens,
-                    move || {
-                        trash.act(|disk| disk.confirm(proposal));
-                    },
-                ))
-                .child(confirm::answer(
-                    "disk-keep",
-                    "Keep · N",
-                    false,
-                    tokens,
-                    move || {
-                        keep.act(|disk| {
-                            if disk.proposal_id == proposal {
-                                disk.confirmation = None;
-                            }
-                        });
-                    },
-                )),
-        )
-}
-
 /// The tree below the scan root, as the entries list shows it.
 pub(super) fn entries_of(ex: &Explorer) -> Rc<Vec<gtop_model::disk_map::Entry>> {
     ex.read(|disk| {

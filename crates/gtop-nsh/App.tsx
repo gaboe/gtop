@@ -6,6 +6,8 @@ import {
   DiskPane,
   type DisclosureView,
   type InspectorView,
+  type KillView,
+  type QuestionView,
   type MapView,
   type NavigationView,
   type ShelfView,
@@ -16,7 +18,6 @@ import {
   type LiveView,
   type MomentView,
   type SpanView,
-  KillQuestion,
   ProcessDetails as Details,
   type DetailsView,
   Settings,
@@ -27,6 +28,7 @@ import { mount, signal, View } from "nsh";
 import { Application, Window } from "nsh/desktop";
 import { DiskWorkspace } from "./ui/Disk";
 import { History as HistoryViews } from "./ui/History";
+import { KillQuestion } from "./ui/Question";
 import { KeyStrip } from "./ui/KeyStrip";
 import { ProcessDetails } from "./ui/ProcessDetails";
 import { PalettePanel } from "./ui/PalettePanel";
@@ -67,7 +69,9 @@ function App() {
     map: answered<MapView>(Disk.map()),
     disclosure: answered<DisclosureView>(Disk.disclosure()),
     inspector: answered<InspectorView>(Disk.inspector()),
+    question: answered<QuestionView>(Disk.question()),
   };
+  const kill = answered<KillView>(Details.question());
   // The text styles the Rust views inside inherit. A view's `style` has no key for them.
   const lettering = () => {
     const color = frame()?.silk;
@@ -102,8 +106,8 @@ function App() {
                 />
               )}
             </If>
-            <If when={frame()?.confirmingKill} else={<If when={frame()}>{(view) => <KeyStrip view={view()} />}</If>}>
-              <KillQuestion />
+            <If when={kill()} else={<If when={frame()}>{(view) => <KeyStrip view={view()} />}</If>}>
+              {(view) => <KillQuestion view={view()} silk={frame()?.silk ?? ""} ruleHi={frame()?.ruleHi ?? ""} />}
             </If>
             <DiskPane>
               <DiskWorkspace reads={disk} />

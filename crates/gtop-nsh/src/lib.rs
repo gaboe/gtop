@@ -4,7 +4,6 @@
 //! views are Rust, which TSX imports as `gtop/native` ([`tsx`]).
 
 pub mod app;
-pub mod confirm;
 pub mod details;
 pub mod disk;
 pub mod glow;
@@ -51,7 +50,6 @@ fn native(registry: &mut Registry) {
         .register::<history_view::parts::Lit>()
         .register::<history_view::parts::WellDots>()
         .module::<history_view::projection::History>()
-        .register::<tsx::KillQuestion>()
         .register::<tsx::DiskPane>()
         .register::<disk::parts::DiskMap>()
         .register::<disk::parts::DiskHover>()
@@ -62,7 +60,6 @@ fn native(registry: &mut Registry) {
         .register::<disk::parts::DiskFolderRows>()
         .register::<disk::parts::InspectorEdge>()
         .register::<disk::parts::DiskScrews>()
-        .register::<disk::parts::DiskQuestion>()
         .module::<disk::projection::Disk>()
         .register::<details::projection::DetailsFrame>()
         .register::<details::projection::DetailsBody>()

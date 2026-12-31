@@ -10,6 +10,7 @@ import {
   type InspectorView,
   type MapView,
   type NavigationView,
+  type QuestionView,
   type ShelfView,
 } from "gtop/native";
 import { Text, View } from "nsh";
@@ -27,6 +28,7 @@ export type DiskReads = {
   map: Read<MapView>;
   disclosure: Read<DisclosureView>;
   inspector: Read<InspectorView>;
+  question: Read<QuestionView>;
 };
 
 const help = [
@@ -265,7 +267,7 @@ function Workspace(props: { theme: DiskTheme; shelf: ShelfView; navigation: Navi
           </If>
         </View>
         <If when={props.reads.inspector()}>
-          {(view) => <DiskInspector theme={props.theme} view={view()} />}
+          {(view) => <DiskInspector theme={props.theme} view={view()} question={props.reads.question()} />}
         </If>
       </View>
       <If when={source()}>

@@ -39,7 +39,7 @@ use gtop_model::{
 use nsh_base::{HandleEdge, resize_handle};
 use nsh_core::{Bounds, Points, WheelDelta, prelude::*};
 
-use crate::{app::AppModel, confirm, theme::JETBRAINS_MONO, treemap, vfd};
+use crate::{app::AppModel, theme::JETBRAINS_MONO, treemap, vfd};
 
 mod frame;
 use frame::*;

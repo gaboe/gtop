@@ -20,7 +20,7 @@ use crate::{
     app::{self, AppModel},
     details::{
         Details, ProcessControl,
-        projection::{self, CommandText, DetailsProjection, DetailsView},
+        projection::{self, CommandText, DetailsProjection, DetailsView, KillView},
     },
     history_view,
     keys::{self, Keys},
@@ -113,13 +113,6 @@ pub fn TowerPane() -> impl IntoElement {
     crate::tower::tower(&keys().model).into_element()
 }
 
-/// The question a kill waits on, in the place of the key strip.
-#[component]
-pub fn KillQuestion() -> impl IntoElement {
-    let details = keys().details;
-    dynamic(move || details.kill_confirmation().into_iter().collect::<Vec<_>>())
-}
-
 /// The props of [`DiskPane`].
 #[derive(Debug, Clone, PartialEq, Props)]
 pub struct DiskPaneProps {
@@ -155,6 +148,17 @@ pub(crate) fn inspector_width(window: f32) -> f32 {
 /// The current app’s details state.
 pub fn details_state() -> Details {
     keys().details
+}
+
+/// The kill that waits, over the app's one details panel.
+pub(crate) fn kill_question() -> Memo<Option<KillView>> {
+    let installed = global::<Installed>();
+    computed(move || {
+        installed.with(|i| {
+            i.0.as_ref()
+                .and_then(|parts| projection::question(&parts.keys.details))
+        })
+    })
 }
 
 pub(crate) fn details_view() -> Memo<Option<DetailsView>> {
@@ -321,8 +325,6 @@ pub struct FrameView {
     pub status: Option<String>,
     /// The color of `status`.
     pub status_color: String,
-    /// A kill waits for its answer: its question takes the place of the strip.
-    pub confirming_kill: bool,
 }
 
 fn hex(color: u32) -> String {
@@ -353,7 +355,6 @@ fn frame_view(keys: &Keys) -> FrameView {
             .collect(),
         status,
         status_color: hex(status_color),
-        confirming_kill: keys.details.confirming_kill_tracked(),
     }
 }
 

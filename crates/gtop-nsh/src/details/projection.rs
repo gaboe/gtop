@@ -93,6 +93,50 @@ pub struct DetailsView {
     pub well: String,
 }
 
+/// The kill that waits for its answer.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct KillView {
+    /// With `start_time`, names the process for the answer.
+    pub pid: u32,
+    pub start_time: f64,
+    pub message: String,
+    /// Not 0 for a question a button opened: it takes the keyboard focus once.
+    pub focus: u32,
+    /// Behind the strip.
+    pub surface: String,
+    /// The answer that destroys, and its text.
+    pub hot: String,
+    pub on_led: String,
+    /// Under the other answer while the pointer is on it.
+    pub plate2: String,
+}
+
+/// The question of `details`, `None` while no kill waits.
+pub(crate) fn question(details: &Details) -> Option<KillView> {
+    if !details.confirming_kill_tracked() {
+        return None;
+    }
+    let tokens = details.model.tokens.get();
+    details.known.with_untracked(|known| {
+        let known = known.as_ref()?;
+        Some(KillView {
+            pid: known.key.pid,
+            start_time: known.key.start_time as f64,
+            message: format!(
+                "Kill {} · PID {} · started {}?",
+                known.process.name,
+                known.key.pid,
+                timestamp(known.key.start_time, "%Y-%m-%d %H:%M:%S")
+            ),
+            focus: details.kill_focus.get(),
+            surface: format_hex(tokens.confirmation_surface),
+            hot: format_hex(tokens.base.hot),
+            on_led: format_hex(tokens.on_led),
+            plate2: format_hex(tokens.plate2),
+        })
+    })
+}
+
 #[derive(Clone, PartialEq)]
 pub(crate) struct CommandText {
     key: String,
@@ -210,6 +254,28 @@ impl ProcessDetails {
     /// Closes the panel.
     pub fn close(_cx: &mut ModuleCx) {
         tsx::details_state().close();
+    }
+
+    /// The kill question; null while none waits.
+    pub fn question(_cx: &mut ModuleCx) -> Memo<Option<KillView>> {
+        tsx::kill_question()
+    }
+
+    /// Answers the question of the process `pid` that started at `start_time`;
+    /// nothing when it is not the one on screen, or when that process exited.
+    pub fn answer_kill(pid: u32, start_time: f64, yes: bool, _cx: &mut ModuleCx) {
+        let details = tsx::details_state();
+        let asked = details.key.get_untracked().is_some_and(|key| {
+            key.pid == pid && key.start_time as f64 == start_time
+        });
+        if !asked || !details.confirming_kill() || details.exited.get_untracked() {
+            return;
+        }
+        if yes {
+            details.confirm_kill();
+        } else {
+            details.keep_process();
+        }
     }
 
     /// Asks to kill the process that was showing at the start of the press.

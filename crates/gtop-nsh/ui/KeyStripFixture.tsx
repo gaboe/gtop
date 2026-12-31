@@ -17,7 +17,6 @@ mount(() => (
       ],
       status: "Process stopped.",
       statusColor: "#40c060",
-      confirmingKill: false,
     }}
   />
 ));

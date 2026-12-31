@@ -2,10 +2,17 @@
 //! `null` while the explorer is closed, when it computes nothing. No tile, row, hover,
 //! wheel delta or list count crosses.
 
-use super::{inspector::RESTORE, *};
+use super::*;
 use crate::{
     palette_panel::format_hex,
     tsx::{self, DiskPart},
+};
+
+const RESTORE: &str = if cfg!(target_os = "macos") {
+    "Finder Put Back is unavailable for items gtop moves to Trash. To restore this item, move it \
+     from Trash to its original folder."
+} else {
+    "To restore this item, use the Trash of your file manager."
 };
 
 /// The buttons and menu rows of the explorer: their test ids and what each does.

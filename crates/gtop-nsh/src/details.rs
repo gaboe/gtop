@@ -48,7 +48,6 @@ use nsh_core::{
 
 use crate::{
     app::AppModel,
-    confirm,
     glow::{self, Glow},
     refresh::{IDLE_STATUS, Source},
     theme::{ARCHIVO_LABELS, JETBRAINS_MONO},
@@ -264,9 +263,12 @@ pub struct Details {
     pending_kill: Signal<Option<ProcessKey>>,
     /// A process the key map asked to kill: asked once the panel shows it.
     ask: Signal<Option<ProcessKey>>,
-    /// The question opened from a button: its strip takes the keyboard focus, so
-    /// a text field that had it cannot take Enter or Y.
-    focus_confirm: Rc<Cell<bool>>,
+    /// Numbers the question on screen when a button opened it, 0 else: such a
+    /// question takes the keyboard focus once, so a text field that had it cannot
+    /// take Enter or Y.
+    pub(crate) kill_focus: Rc<Cell<u32>>,
+    /// The last number given to such a question.
+    presses: Rc<Cell<u32>>,
     /// What a copy of the selection gives; empty when nothing is selected.
     pub selection: Signal<String>,
     body: ElementRef,
@@ -330,7 +332,8 @@ impl Details {
             kill: signal(KillState::Ready),
             pending_kill: signal(None),
             ask: signal(None),
-            focus_confirm: Rc::default(),
+            kill_focus: Rc::default(),
+            presses: Rc::default(),
             selection: signal(String::new()),
             body: element_ref(),
         };
@@ -567,22 +570,29 @@ impl Details {
     }
 
     /// Asks for the confirmation of a kill: the strip under the table shows
-    /// ([`Self::kill_confirmation`]) until Kill sends the signal or Keep drops it.
+    /// (`ui/Question.tsx`) until Kill sends the signal or Keep drops it.
     pub fn request_kill(&self) {
+        self.open_question(0);
+    }
+
+    /// Asks; `focus` names a question that takes the keyboard, 0 one that does not.
+    fn open_question(&self, focus: u32) {
         if self.known.get_untracked().is_none()
             || self.exited.get_untracked()
             || self.kill.get_untracked() != KillState::Ready
         {
             return;
         }
+        self.kill_focus.set(focus);
         self.kill.set(KillState::Confirming);
     }
 
     /// The Kill button: asks as the X key does, and the strip that opens takes the
     /// keyboard focus.
     pub fn request_kill_by_press(&self) {
-        self.request_kill();
-        self.focus_confirm.set(self.confirming_kill());
+        let press = self.presses.get().wrapping_add(1).max(1);
+        self.presses.set(press);
+        self.open_question(press);
     }
 
     /// [`Self::confirming_kill`], subscribing the running computation.
@@ -608,45 +618,6 @@ impl Details {
         if self.confirming_kill() {
             self.kill.set(KillState::Ready);
         }
-    }
-
-    /// The strip that asks to confirm the kill, in the place of the key hints; `None`
-    /// while no kill waits. Reading it subscribes to the kill's state.
-    pub fn kill_confirmation(&self) -> Option<View> {
-        if self.kill.get() != KillState::Confirming {
-            return None;
-        }
-        let known = self.known.get_untracked()?;
-        let tokens = self.model.tokens;
-        let message = format!(
-            "Kill {} · PID {} · started {}?",
-            known.process.name,
-            known.key.pid,
-            timestamp(known.key.start_time, "%Y-%m-%d %H:%M:%S")
-        );
-        let (kill, keep) = (self.clone(), self.clone());
-        let (answer, take_focus) = (element_ref(), Cell::new(self.focus_confirm.take()));
-        Some(
-            confirm::strip("kill-confirmation", message, tokens)
-                .child(
-                    confirm::answer("confirm-kill", "Kill · Y", true, tokens, move || {
-                        kill.confirm_kill()
-                    })
-                    .element_ref(&answer)
-                    .on_layout(move |_: &Bounds<Points>| {
-                        if take_focus.replace(false) {
-                            answer.focus();
-                        }
-                    }),
-                )
-                .child(confirm::answer(
-                    "cancel-kill",
-                    "Keep · N",
-                    false,
-                    tokens,
-                    move || keep.keep_process(),
-                )),
-        )
     }
 
     /// Sends the signal of a confirmed kill, off the UI thread, and says what happened.

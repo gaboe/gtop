@@ -4,18 +4,19 @@ import {
   DiskEntries,
   DiskFindings,
   DiskFolderRows,
-  DiskQuestion,
   DiskScrews,
   InspectorEdge,
   Disk as Rust,
   Lit,
   type InspectorView,
+  type QuestionView,
   type SelectedNode,
 } from "gtop/native";
 import { Text, View } from "nsh";
 
 import { DiskButton, type DiskTheme } from "./diskButton";
 import { Label } from "./label";
+import { Answers } from "./Question";
 
 const column = { flexDirection: "column" } as const;
 const fixed = { flexGrow: 0, flexShrink: 0 } as const;
@@ -85,7 +86,28 @@ function Volume(props: { theme: DiskTheme; view: InspectorView }) {
   );
 }
 
-export function DiskInspector(props: { theme: DiskTheme; view: InspectorView }) {
+/** The move to Trash that waits for its answer. */
+function TrashQuestion(props: { theme: DiskTheme; view: QuestionView }) {
+  return (
+    <View
+      testID="disk-confirmation"
+      role="alertdialog"
+      style={{ ...column, ...fixed, gap: 8, padding: 12, borderWidth: 1, borderColor: props.theme.hot }}
+    >
+      <Text>{props.view.message}</Text>
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        <Answers
+          yes={{ testID: "disk-confirm", face: "Move to Trash · Y" }}
+          no={{ testID: "disk-keep", face: "Keep · N" }}
+          colors={{ ...props.theme, onLed: props.view.onLed }}
+          answer={(yes) => Rust.answerTrash(props.view.proposal, yes)}
+        />
+      </View>
+    </View>
+  );
+}
+
+export function DiskInspector(props: { theme: DiskTheme; view: InspectorView; question: QuestionView | null | undefined }) {
   return (
     <View testID="disk-inspector" style={{ ...column, ...fixed, position: "relative", width: props.view.width }}>
       <View
@@ -104,7 +126,9 @@ export function DiskInspector(props: { theme: DiskTheme; view: InspectorView }) 
             </View>
           </If>
         </View>
-        <DiskQuestion />
+        <Each of={props.question ? [props.question] : []} key={(question) => question.proposal}>
+          {(question) => <TrashQuestion theme={props.theme} view={question()} />}
+        </Each>
         <Text testID="disk-status" style={{ paddingHorizontal: 12, paddingVertical: 10, fontSize: 10 }}>
           {props.view.status}
         </Text>
