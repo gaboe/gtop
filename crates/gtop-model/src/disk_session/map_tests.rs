@@ -163,6 +163,7 @@ fn snapshot_disk() -> DiskSession {
         selected: 0,
         confirmation: None,
         proposal_id: 0,
+        trash_answers: 0,
         sending: false,
         row_children: Default::default(),
         status: "Complete · observed sizes".into(),

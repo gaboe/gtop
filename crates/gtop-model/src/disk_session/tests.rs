@@ -68,6 +68,7 @@ fn volume_query_follows_scan_lifecycle_root_and_replaces_success_with_unknown() 
         selected: 0,
         confirmation: None,
         proposal_id: 0,
+        trash_answers: 0,
         sending: false,
         row_children: Default::default(),
         status: String::new(),

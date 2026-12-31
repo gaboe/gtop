@@ -178,6 +178,12 @@ impl Explorer {
         self.act(change)
     }
 
+    /// The filter's text field, once it is drawn: for the tests, which place its caret.
+    #[doc(hidden)]
+    pub fn filter_field(&self) -> Option<ElementRef> {
+        self.0.lists.filter.get()
+    }
+
     /// What the painter drew.
     pub fn probe(&self) -> Arc<PaintProbe> {
         self.0.probe.clone()
