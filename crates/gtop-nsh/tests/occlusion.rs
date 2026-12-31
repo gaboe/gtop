@@ -78,6 +78,21 @@ fn launch_every(
     (app, probe, guard)
 }
 
+/// An app whose next interval sample is far off, on a manual clock.
+fn launch_slow(support_dir: &Path) -> (Headless, Arc<Probe>, MutexGuard<'static, ()>) {
+    launch_every(
+        Duration::from_secs(30),
+        support_dir,
+        gtop_model::test_data::snapshot,
+        manual_clock(),
+    )
+}
+
+/// Lets the last sample grow old enough for the sample of a return.
+fn age_last_sample(app: &mut Headless) {
+    app.wait(Duration::from_secs(1)).unwrap();
+}
+
 fn ticks(probe: &Probe) -> u64 {
     probe.ticks.load(Ordering::Acquire)
 }
@@ -120,13 +135,13 @@ fn a_hidden_app_takes_samples_but_shows_none() {
 #[test]
 fn the_newest_hidden_sample_shows_once_when_the_app_returns() {
     let home = tempfile::tempdir().unwrap();
-    let (mut app, probe, _guard) =
-        launch_on(home.path(), gtop_model::test_data::snapshot, manual_clock());
+    let (mut app, probe, _guard) = launch_slow(home.path());
     run_until(&mut app, "the first sample", || ticks(&probe) >= 1);
     set_lifecycle(&mut app, Lifecycle::Background);
     let hidden_from = ticks(&probe);
     hidden_samples(&mut app, &probe, 2);
     assert_eq!(ticks(&probe), hidden_from, "no sample reaches the views");
+    age_last_sample(&mut app);
     app.pause_clock().unwrap();
     set_lifecycle(&mut app, Lifecycle::Active);
     // The held sample, and the one the return asks for.
@@ -217,9 +232,9 @@ fn a_forced_sample_of_a_hidden_app_reads_no_ports() {
 #[test]
 fn a_return_before_any_hidden_sample_reads_the_ports_at_once() {
     let home = tempfile::tempdir().unwrap();
-    let (mut app, probe, _guard) =
-        launch_on(home.path(), gtop_model::test_data::snapshot, manual_clock());
+    let (mut app, probe, _guard) = launch_slow(home.path());
     run_until(&mut app, "the first sample", || ticks(&probe) >= 1);
+    age_last_sample(&mut app);
     app.pause_clock().unwrap();
     set_lifecycle(&mut app, Lifecycle::Background);
     open_port(&probe);
@@ -231,11 +246,11 @@ fn a_return_before_any_hidden_sample_reads_the_ports_at_once() {
 #[test]
 fn the_sample_after_the_held_one_has_the_ports_of_the_return() {
     let home = tempfile::tempdir().unwrap();
-    let (mut app, probe, _guard) =
-        launch_on(home.path(), gtop_model::test_data::snapshot, manual_clock());
+    let (mut app, probe, _guard) = launch_slow(home.path());
     run_until(&mut app, "the first sample", || ticks(&probe) >= 1);
     set_lifecycle(&mut app, Lifecycle::Background);
     hidden_samples(&mut app, &probe, 1);
+    age_last_sample(&mut app);
     app.pause_clock().unwrap();
     open_port(&probe);
     set_lifecycle(&mut app, Lifecycle::Active);
@@ -248,8 +263,7 @@ fn a_return_while_the_first_sample_waits_for_the_history_reads_the_ports() {
     // The app waits for this lock before it can open the history.
     let lock = rusqlite::Connection::open(home.path().join("history.sqlite")).unwrap();
     lock.execute_batch("BEGIN EXCLUSIVE").unwrap();
-    let (mut app, probe, _guard) =
-        launch_on(home.path(), gtop_model::test_data::snapshot, manual_clock());
+    let (mut app, probe, _guard) = launch_slow(home.path());
     until_shown(&mut app, "label:/^quiet PID 4 /");
     app.pause_clock().unwrap();
     set_lifecycle(&mut app, Lifecycle::Background);
@@ -257,6 +271,9 @@ fn a_return_while_the_first_sample_waits_for_the_history_reads_the_ports() {
     set_lifecycle(&mut app, Lifecycle::Active);
     assert_eq!(ticks(&probe), 0, "the history is still closed");
     lock.execute_batch("COMMIT").unwrap();
+    run_until(&mut app, "the first sample", || ticks(&probe) >= 1);
+    app.resume_clock().unwrap();
+    age_last_sample(&mut app);
     until_shown(&mut app, ROW_WITH_PORT);
 }
 
@@ -279,7 +296,12 @@ fn slow_snapshot() -> Snapshot {
 #[test]
 fn a_return_while_a_sample_is_read_reads_the_ports_after_it() {
     let home = tempfile::tempdir().unwrap();
-    let (mut app, probe, _guard) = launch_on(home.path(), slow_snapshot, manual_clock());
+    let (mut app, probe, _guard) = launch_every(
+        Duration::from_secs(30),
+        home.path(),
+        slow_snapshot,
+        manual_clock(),
+    );
     run_until(&mut app, "the first sample", || ticks(&probe) >= 1);
     set_lifecycle(&mut app, Lifecycle::Background);
     HOLD_SAMPLE.store(true, Ordering::Release);
@@ -290,6 +312,8 @@ fn a_return_while_a_sample_is_read_reads_the_ports_after_it() {
     open_port(&probe);
     set_lifecycle(&mut app, Lifecycle::Active);
     HOLD_SAMPLE.store(false, Ordering::Release);
+    app.resume_clock().unwrap();
+    age_last_sample(&mut app);
     until_shown(&mut app, ROW_WITH_PORT);
 }
 
@@ -379,11 +403,11 @@ fn a_visible_app_reads_the_processes_with_every_sample() {
 #[test]
 fn a_return_reads_the_processes_at_once() {
     let home = tempfile::tempdir().unwrap();
-    let (mut app, probe, _guard) =
-        launch_on(home.path(), gtop_model::test_data::snapshot, manual_clock());
+    let (mut app, probe, _guard) = launch_slow(home.path());
     run_until(&mut app, "the first sample", || ticks(&probe) >= 1);
     set_lifecycle(&mut app, Lifecycle::Background);
     hidden_samples(&mut app, &probe, 1);
+    age_last_sample(&mut app);
     app.pause_clock().unwrap();
     let (from, shown) = (process_reads(&probe), ticks(&probe));
     set_lifecycle(&mut app, Lifecycle::Active);
@@ -444,5 +468,41 @@ fn the_first_sample_after_a_pause_reads_the_processes() {
     run_until(&mut app, "the sample after the pause", || {
         held(&probe) >= target
     });
+    assert_eq!(process_reads(&probe), from + 1);
+}
+
+#[test]
+fn a_return_right_after_a_sample_waits_until_it_is_a_second_old() {
+    let home = tempfile::tempdir().unwrap();
+    let (mut app, probe, _guard) = launch_slow(home.path());
+    run_until(&mut app, "the first sample", || ticks(&probe) >= 1);
+    set_lifecycle(&mut app, Lifecycle::Background);
+    hidden_samples(&mut app, &probe, 1);
+    app.pause_clock().unwrap();
+    let shown = ticks(&probe);
+    set_lifecycle(&mut app, Lifecycle::Active);
+    run_for(&mut app, Duration::from_millis(500));
+    assert_eq!(ticks(&probe), shown + 1, "only the held sample");
+    app.resume_clock().unwrap();
+    age_last_sample(&mut app);
+    run_until(&mut app, "the sample of the return", || {
+        ticks(&probe) >= shown + 2
+    });
+}
+
+#[test]
+fn a_pause_reads_the_processes_of_the_samples_before_it() {
+    let home = tempfile::tempdir().unwrap();
+    let (mut app, probe, _guard) =
+        launch_on(home.path(), gtop_model::test_data::snapshot, manual_clock());
+    run_until(&mut app, "the first sample", || ticks(&probe) >= 1);
+    set_lifecycle(&mut app, Lifecycle::Background);
+    hidden_samples(&mut app, &probe, 3);
+    let from = process_reads(&probe);
+    app.press_key("space").unwrap();
+    run_until(&mut app, "the read before the pause", || {
+        process_reads(&probe) > from
+    });
+    run_for(&mut app, Duration::from_millis(300));
     assert_eq!(process_reads(&probe), from + 1);
 }

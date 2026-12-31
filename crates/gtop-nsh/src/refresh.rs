@@ -36,11 +36,17 @@ use crate::app::AppModel;
 
 mod perf_row;
 mod ports;
-mod quit;
+mod rest;
+mod traces;
 use perf_row::{WindowMeter, perf_writer, window_state};
 use ports::{Ports, collect_ports, fixture_sample};
-use quit::save_at_quit;
+use rest::{read_rest, save_at_quit};
+use traces::observe_sample;
+pub use traces::push_trace_point;
 
+/// A rate over a shorter time is noise: after a return the full sample waits until
+/// the last one is this old.
+const RETURN_SAMPLE_AGE: Duration = Duration::from_secs(1);
 /// The default sample interval, the same as the GPUI app's.
 pub const DEFAULT_INTERVAL: Duration = Duration::from_secs(3);
 /// The status line a fresh app and a healthy refresh show.
@@ -77,7 +83,7 @@ pub struct Probe {
     pub port_reads: AtomicU64,
     /// Samples the hidden app has kept back.
     pub held: AtomicU64,
-    /// Samples that read the process table.
+    /// Samples that asked for a read of the process table.
     pub process_reads: AtomicU64,
     /// The port table a test gives the fixture source; the machine is not asked.
     pub fixture_ports: Mutex<HashMap<u32, Vec<u16>>>,
@@ -250,6 +256,8 @@ struct Sampled {
     history_save: Option<Result<(), String>>,
     minute: Option<u64>,
     processes: ProcessRead,
+    /// Whether the history took it as the next one of an unbroken run.
+    continued: bool,
 }
 
 async fn sample_loop(
@@ -283,7 +291,6 @@ async fn sample_loop(
             .await
             .ok()
             .inspect(|taken| {
-                config.probe.process_reads.fetch_add(1, Ordering::Release);
                 if reads_fresh(taken.processes, &taken.snapshot) {
                     last_read = Some(started);
                 }
@@ -322,17 +329,45 @@ async fn sample_loop(
         }
     };
     let mut cached_minute = None;
+    // When the last sample was taken, on the app's clock.
+    let mut sampled_last = None::<Instant>;
     loop {
         // The first sample was read before the history opened: a wake that came
         // since then asks for the sample after it, so it stays queued.
         if first.is_none() && refresh_stopped(&mut events) {
             break;
         }
+        // The window just came back, and the held sample shows meanwhile.
+        let young = sampled_last
+            .and_then(|at| RETURN_SAMPLE_AGE.checked_sub(now().saturating_duration_since(at)))
+            .filter(|rest| !rest.is_zero());
+        if let Some(rest) = young
+            && ports.stale.load(Ordering::Acquire)
+            && !in_background()
+            && !model.control.forced.load(Ordering::Acquire)
+        {
+            if wait(rest, &mut events).await {
+                break;
+            }
+            continue;
+        }
         let forced = take_forced_refresh(&model.control.forced);
         let paused = model.paused.get_untracked();
         let interval = model.interval.get_untracked();
         counters.set_refresh_interval(interval.as_secs());
         if paused {
+            // The processes of the last samples are read before the history stops.
+            if locked(&history).rows_behind() {
+                let (history, core) = (history.clone(), model.core.clone());
+                let (ports, probe) = (ports.clone(), config.probe.clone());
+                let read =
+                    blocking(move || read_rest(&history, source, &core, &ports, &probe.counters));
+                if let Ok(Err(error)) = read.await {
+                    model
+                        .status
+                        .set(format!("History could not be saved: {error}"));
+                }
+            }
             locked(&history).suspend();
         }
         if !should_sample(paused, forced) {
@@ -385,13 +420,11 @@ async fn sample_loop(
             }
         };
         cached_minute = sampled.minute.or(cached_minute);
-        // The first sample counted its read when it was taken.
-        if !taken_early && sampled.processes == ProcessRead::Read {
-            config.probe.process_reads.fetch_add(1, Ordering::Release);
-            // A failed read is tried again with the next sample.
-            if reads_fresh(sampled.processes, &sampled.snapshot) {
-                last_read = Some(started);
-            }
+        sampled_last = Some(now());
+        // The first sample set it when it was taken. A failed read is tried again
+        // with the next sample.
+        if !taken_early && reads_fresh(sampled.processes, &sampled.snapshot) {
+            last_read = Some(started);
         }
         let visible = !in_background();
         publish(
@@ -466,6 +499,9 @@ fn read_snapshot(
     if ports_wanted {
         ports.collect();
     }
+    if processes == ProcessRead::Read {
+        ports.probe.process_reads.fetch_add(1, Ordering::Release);
+    }
     let snapshot = match (source, core.get()) {
         (Source::Fixture { snapshot }, _) => Ok(fixture_sample(snapshot(), ports)),
         (Source::System, Some(state)) => {
@@ -508,7 +544,8 @@ fn take_sample(job: Job) -> Sampled {
     let history = &*history;
     // After a suspend, a sleep or a clock step the history starts anew: read the
     // table now, so that it counts from this sample on.
-    if !locked(history).continues(format::now(), interval.as_secs_f64()) {
+    let continued = locked(history).continues(format::now(), interval.as_secs_f64());
+    if !continued {
         processes = ProcessRead::Read;
     }
     let Taken {
@@ -554,6 +591,7 @@ fn take_sample(job: Job) -> Sampled {
         history_save,
         minute,
         processes,
+        continued,
     }
 }
 
@@ -605,6 +643,7 @@ fn publish(
         sample_time,
         history_save,
         processes,
+        continued,
         ..
     } = sampled;
     if let Some(save) = history_save {
@@ -624,7 +663,7 @@ fn publish(
             if !model.paused.get_untracked() || forced {
                 // Carried rows are no new point of the traces.
                 let sample_seconds = (processes == ProcessRead::Read)
-                    .then(|| observe_sample(model, &snapshot, interval))
+                    .then(|| observe_sample(model, &snapshot, interval, continued))
                     .flatten();
                 if let Some(writer) = now_json {
                     writer.update(sampled_metrics(&snapshot, interval, sampled_at));
@@ -654,39 +693,6 @@ fn publish(
         }
         Err(error) => model.status.set(format!("Refresh failed: {error}")),
     }
-}
-
-/// Keeps the 90 s trace of every process. Returns the seconds since the last
-/// read of the table, or None for a stale sample.
-fn observe_sample(model: &AppModel, snapshot: &Snapshot, interval: Duration) -> Option<f64> {
-    if matches!(snapshot.process_data, gtop_core::ProcessData::Stale { .. }) {
-        return None;
-    }
-    let now = format::now();
-    let last = model.last_sample.replace(Some(now));
-    let seconds = last.map_or(interval.as_secs_f64(), |t| (now - t).max(0.001));
-    let keys: std::collections::HashSet<_> =
-        snapshot.processes.iter().map(ProcessKey::from).collect();
-    let mut traces = model.traces.borrow_mut();
-    let selected = model.selected.get_untracked();
-    // A process that left the list takes its trace and its COMMAND display with it.
-    let mut commands = model.commands.borrow_mut();
-    traces.retain(|key, _| {
-        let keep = keys.contains(key) || Some(*key) == selected;
-        if !keep {
-            commands.forget(key);
-        }
-        keep
-    });
-    drop(commands);
-    for process in snapshot.processes.iter() {
-        let trace = traces.entry(ProcessKey::from(process)).or_default();
-        trace.push_back((now, process.cpu_usage));
-        while trace.front().is_some_and(|(t, _)| *t < now - 90.) || trace.len() > 90 {
-            trace.pop_front();
-        }
-    }
-    Some(seconds)
 }
 
 /// Saves the latest of the settings that arrive, one write for a burst. Calls

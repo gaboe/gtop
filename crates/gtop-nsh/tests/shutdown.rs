@@ -214,27 +214,65 @@ fn the_history_is_saved_at_quit_while_a_sample_is_still_being_collected() {
     assert_later_samples_saved(&run.support);
 }
 
-#[test]
-fn a_hidden_app_reads_the_processes_of_the_last_samples_at_quit() {
-    let home = tempfile::tempdir().unwrap();
-    let mut run = launch(&home.path().join("gtop-nsh"), Duration::from_millis(200));
+/// A hidden app with three samples since its last read of the processes.
+fn hidden_run(support: &Path) -> Run {
+    let mut run = launch(support, Duration::from_millis(200));
     run.run_until_ticks(2);
     run.app
         .set_environment("hide", |environment| {
             environment.lifecycle = Lifecycle::Background
         })
         .unwrap();
-    let probe = run.probe.clone();
-    let count = |at: &std::sync::atomic::AtomicU64| at.load(Ordering::Acquire);
-    let held = count(&probe.held);
+    let held = run.probe.held.load(Ordering::Acquire);
     let deadline = Instant::now() + Duration::from_secs(30);
-    while count(&probe.held) < held + 3 {
+    while run.probe.held.load(Ordering::Acquire) < held + 5 {
         assert!(Instant::now() < deadline, "no hidden sample");
         run.app.wait(Duration::from_millis(20)).unwrap();
     }
-    let reads = count(&probe.process_reads);
+    run
+}
+
+/// The CPU seconds of the processes in the history, saved or not.
+fn process_seconds(history: &History) -> f64 {
+    let view = history.view(1, format::now() as u64).unwrap();
+    view.rows.iter().map(|(_, total)| total.cpu_seconds).sum()
+}
+
+#[test]
+fn the_last_read_of_the_processes_reaches_the_history_at_quit() {
+    let home = tempfile::tempdir().unwrap();
+    let run = hidden_run(&home.path().join("gtop-nsh"));
+    let before = process_seconds(&run.history.lock().unwrap());
+    let reads = run.probe.process_reads.load(Ordering::Acquire);
     drop(run.app);
     wait_until_closed(run.history);
-    assert_eq!(count(&probe.process_reads), reads + 1);
-    assert_later_samples_saved(&run.support);
+    assert_eq!(run.probe.process_reads.load(Ordering::Acquire), reads + 1);
+    let now = format::now() as u64;
+    let history = History::open(
+        &run.support.join("history.sqlite"),
+        &run.support.join("history.json"),
+        now,
+    )
+    .unwrap();
+    // The fixture's rows use 5.1 cores, and the hidden samples cover a second.
+    let after = process_seconds(&history);
+    assert!(after > before + 2.0, "{before} {after}");
+}
+
+#[test]
+fn a_read_that_blocks_at_quit_loses_nothing_of_the_unsaved_minute() {
+    let home = tempfile::tempdir().unwrap();
+    let run = hidden_run(&home.path().join("gtop-nsh"));
+    SLOW_COLLECTION.store(true, Ordering::Release);
+    drop(run.app);
+    // Read while the last read still blocks, as after the process has ended. The
+    // store is still open, so the file is read as SQLite.
+    let saved: f64 = rusqlite::Connection::open(run.support.join("history.sqlite"))
+        .unwrap()
+        .query_row("SELECT TOTAL(cpu_seconds) FROM process", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert!(saved > 0.0, "the unsaved minute was lost");
+    wait_until_closed(run.history);
 }

@@ -169,11 +169,10 @@ impl ProcessMonitor {
             .last_sample
             .replace(sampled)
             .map(|at| sampled.duration_since(at).as_secs_f64());
-        let gpu_usage = self.gpu_process_monitor.collect();
-        // Processes that hold no GPU client are idle rather than unknown, so
-        // they report zero wherever the platform supports the accounting
-        let gpu_supported = self.gpu_process_monitor.is_supported();
-        Ok(sys
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0., |now| now.as_secs_f64());
+        let mut rows: Vec<ProcessInfo> = sys
             .processes()
             .iter()
             .map(|(pid, process)| {
@@ -183,13 +182,43 @@ impl ProcessMonitor {
                     &self.users,
                     include_environ,
                     ports_by_pid,
-                    gpu_supported.then(|| gpu_usage.get(&pid.as_u32()).copied().unwrap_or(0.0)),
+                    None,
                     current_time,
                 );
                 row.cpu_sample_seconds = cpu_sample_seconds;
+                // sysinfo gives no share at the first sight of a process. One born
+                // since the last read is charged with all it did so far.
+                let age = (now - row.start_time as f64).max(0.001);
+                if cpu_sample_seconds.is_some_and(|since| age < since) {
+                    row.cpu_usage =
+                        (process.accumulated_cpu_time() as f64 / 1000. / age * 100.) as f32;
+                    row.cpu_sample_seconds = Some(age);
+                }
                 row
             })
-            .collect())
+            .collect();
+        self.fill_gpu(&mut rows);
+        Ok(rows)
+    }
+
+    /// Gives every row its GPU share since the last read.
+    fn fill_gpu(&mut self, rows: &mut [ProcessInfo]) {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0., |now| now.as_secs_f64());
+        // A process born since the last read has its age as its span.
+        let gpu = self.gpu_process_monitor.collect(|pid, elapsed| {
+            rows.iter()
+                .find(|row| row.pid == pid)
+                .filter(|row| now - row.start_time as f64 <= elapsed + 1.)?
+                .cpu_sample_seconds
+        });
+        // Processes that hold no GPU client are idle rather than unknown, so
+        // they report zero wherever the platform supports the accounting
+        let supported = self.gpu_process_monitor.is_supported();
+        for row in rows {
+            row.gpu_usage = supported.then(|| gpu.get(&row.pid).copied().unwrap_or(0.0));
+        }
     }
 
     #[cfg(target_os = "macos")]
@@ -203,11 +232,7 @@ impl ProcessMonitor {
             return Err("forced native collection failure".into());
         }
         let mut rows = self.native.collect(&self.users, include_environ, ports)?;
-        let gpu = self.gpu_process_monitor.collect();
-        let supported = self.gpu_process_monitor.is_supported();
-        for row in &mut rows {
-            row.gpu_usage = supported.then(|| gpu.get(&row.pid).copied().unwrap_or(0.0));
-        }
+        self.fill_gpu(&mut rows);
         Ok(rows)
     }
 

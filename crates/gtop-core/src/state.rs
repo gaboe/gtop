@@ -7,7 +7,10 @@ use crate::monitoring::{
     collect_ports_by_pid, NetworkReader, PowerSourceTimeRead, ProcessMonitor, SystemMonitor,
 };
 use crate::{perf_enabled, CpuTopology, ProcessData, ProcessRead, Snapshot};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{
+    atomic::{AtomicU64, Ordering},
+    Arc, Mutex, MutexGuard, PoisonError,
+};
 use std::time::Instant;
 use sysinfo::{Disks, System};
 
@@ -46,6 +49,7 @@ pub struct AppState {
     #[cfg(not(target_os = "macos"))]
     process_sys: Mutex<System>,
     process_rows: Mutex<(Arc<Vec<crate::ProcessInfo>>, ProcessData, u64)>,
+    table_reads: AtomicU64,
 }
 
 impl AppState {
@@ -63,13 +67,16 @@ impl AppState {
     fn with_process_monitor(process_monitor: ProcessMonitor) -> Self {
         let mut sys = System::new();
         sys.refresh_cpu_usage();
+        #[cfg(target_os = "macos")]
         let primed = Instant::now();
         sys.refresh_memory();
+        // Its CPU time is read at the end of its first pass, and the wait below
+        // counts from the latest of the first readings.
         #[cfg(not(target_os = "macos"))]
-        let process_sys = {
+        let (process_sys, primed) = {
             let mut process_sys = System::new();
             ProcessMonitor::refresh(&mut process_sys, false);
-            process_sys
+            (process_sys, Instant::now())
         };
         let mut networks = NetworkReader::default();
         let interfaces = networks.read();
@@ -103,6 +110,7 @@ impl AppState {
             #[cfg(not(target_os = "macos"))]
             process_sys: Mutex::new(process_sys),
             process_rows: Mutex::new((Arc::new(Vec::new()), ProcessData::Fresh, 0)),
+            table_reads: AtomicU64::new(0),
         }
     }
 }
@@ -114,6 +122,11 @@ impl Default for AppState {
 }
 
 impl AppState {
+    /// How many snapshots have read the process table.
+    pub fn table_reads(&self) -> u64 {
+        self.table_reads.load(Ordering::Relaxed)
+    }
+
     pub fn snapshot(&self, include_environ: bool, include_ports: bool) -> Result<Snapshot, String> {
         self.snapshot_inner(
             include_environ,
@@ -173,6 +186,7 @@ impl AppState {
         let (processes, process_data, process_observed_at) = {
             let mut previous = locked(&self.process_rows);
             if read == ProcessRead::Read {
+                self.table_reads.fetch_add(1, Ordering::Relaxed);
                 let collected_ports;
                 let ports_by_pid = if let Some(ports) = cached_ports {
                     ports

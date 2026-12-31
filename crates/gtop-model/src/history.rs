@@ -659,12 +659,14 @@ impl History {
             && matches!(snapshot.process_data, gtop_core::ProcessData::Fresh);
         // A sleep or a long gap ended the run of samples with processes unread.
         // This read's averages cover that time too.
-        let broken = self.unread().filter(|_| !self.continues(now, interval));
-        if let Some((from, to)) = broken.filter(|(_, to)| read && *to < now) {
-            self.touched = from as u64 / 60..to as u64 / 60 + 1;
-            self.record_table(&rows_over(&snapshot.processes, to - from), to);
-            self.dirty.extend(self.touched.clone());
+        if read && !self.continues(now, interval) && self.unread().is_some_and(|(_, to)| to < now) {
+            self.count_unread(&snapshot.processes);
         }
+        // The wall clock stepped back. The rows cover the time since the last read
+        // by the monotonic clock, and no later read can: it counts to this minute.
+        let stepped_back = read
+            && self.last_sample.is_some_and(|at| now < at)
+            && self.last_process_sample.is_some();
         let previous = self.last_sample.replace(now);
         let elapsed = previous.map(|v| now - v).unwrap_or(0.);
         let minute = now as u64 / 60;
@@ -716,9 +718,50 @@ impl History {
         if read {
             self.record_table(&snapshot.processes, now);
         }
+        if stepped_back {
+            self.count_in_minute(&snapshot.processes, now);
+        }
         self.dirty.extend(self.touched.clone());
         Ok(changed_minute)
     }
+    /// Counts the processes of a table read now for the time up to the last sample,
+    /// which no read has covered. The machine's part is not recorded again: it is
+    /// for a read at quit and before a pause.
+    pub fn record_rest(&mut self, snapshot: &Snapshot) -> Result<()> {
+        let Some((from, to)) = self.unread() else {
+            return Ok(());
+        };
+        if matches!(snapshot.process_data, gtop_core::ProcessData::Fresh) {
+            self.load_minutes(from as u64 / 60..to as u64 / 60 + 1)?;
+            self.count_unread(&snapshot.processes);
+        }
+        Ok(())
+    }
+
+    /// The part of `record_rest` with the minutes in memory.
+    fn count_unread(&mut self, rows: &[ProcessInfo]) {
+        if let Some((from, to)) = self.unread() {
+            self.touched = from as u64 / 60..to as u64 / 60 + 1;
+            self.record_table(&rows_over(rows, to - from), to);
+            self.dirty.extend(self.touched.clone());
+        }
+    }
+
+    /// Adds each row's whole span to the minute of `now`.
+    fn count_in_minute(&mut self, rows: &[ProcessInfo], now: f64) {
+        let minute = now as u64 / 60;
+        let mut rows = rows.to_vec();
+        // The start times are from the clock before the step.
+        rows.iter_mut().for_each(|row| row.start_time = 0);
+        let span = rows
+            .iter()
+            .filter_map(|row| row.cpu_sample_seconds)
+            .fold(0., f64::max);
+        let from = now - span;
+        self.record_processes(&rows, minute, from..now, now, from, from);
+        self.touched.start = self.touched.start.min(minute);
+    }
+
     /// Adds the processes of a table read at `now`: each row's average over the
     /// time since the read before it.
     fn record_table(&mut self, rows: &[ProcessInfo], now: f64) {
@@ -1408,6 +1451,10 @@ mod tests {
     fn a_sleep_keeps_the_unread_seconds_before_it_and_counts_nothing_of_it() {
         let dir = tempfile::tempdir().unwrap();
         let mut samples = Loop::open(dir.path(), 6000);
+        samples.sample(6036., true);
+        for now in [6039., 6042., 6045., 6048.] {
+            samples.sample(now, false);
+        }
         samples.sample(6051., true);
         samples.sample(6054., false);
         samples.sample(6057., false);
@@ -1420,49 +1467,86 @@ mod tests {
         samples.sample(9003., false);
         samples.sample(9006., true);
         let buckets = samples.saved(100..151);
-        assert!((cpu_seconds(&buckets) - (12. + 6.) / 2.).abs() < 1e-6);
-        assert!((cpu_seconds(&buckets[..2]) - 6.).abs() < 1e-6);
+        assert!((cpu_seconds(&buckets) - (15. + 12. + 6.) / 2.).abs() < 1e-6);
+        assert!((cpu_seconds(&buckets[..2]) - 13.5).abs() < 1e-6);
         let disk: f64 = buckets
             .iter()
             .filter_map(|b| b.processes.get("steady"))
             .map(|p| p.disk_read_bytes)
             .sum();
-        assert!((disk - 1000. * 18.).abs() < 1.);
+        assert!((disk - 1000. * 33.).abs() < 1.);
     }
 
     #[test]
-    fn a_suspend_and_a_clock_step_back_count_no_second_twice() {
+    fn a_suspend_and_a_clock_step_back_count_every_second_once() {
         let dir = tempfile::tempdir().unwrap();
         let mut samples = Loop::open(dir.path(), 6000);
-        samples.sample(6003., true);
-        samples.sample(6018., true);
-        samples.sample(6021., false);
+        for step in 0..=7 {
+            // Reads at 6003 and 6018, the last sample at 6024.
+            samples.sample(6003. + 3. * step as f64, step % 5 == 0);
+        }
+        // The rest is read once before a pause.
+        samples.history.record_rest(&steady(6.)).unwrap();
         samples.history.suspend();
         samples.sample(6600., true);
         samples.sample(6603., false);
         samples.sample(6606., true);
-        assert!(
-            (cpu_seconds(
-                &samples
-                    .history
-                    .read_buckets(100..111, None)
-                    .unwrap()
-                    .make_contiguous()
-            ) - 3.)
-                .abs()
-                < 1e-6
-        );
-        // The wall clock steps back during a skipped span.
         samples.sample(6609., false);
-        samples.read_at = 6300. - 3.;
+        // The wall clock steps back during a skipped span. The read covers the 6 s
+        // since the last one.
+        samples.read_at = 6300. - 6.;
         samples.sample(6300., true);
         samples.sample(6303., true);
         let buckets = samples.saved(100..106);
+        let expected = (15. + 6. + 6. + 3.) / 2.;
         assert!(
-            (cpu_seconds(&buckets) - 1.5).abs() < 1e-6,
+            (cpu_seconds(&buckets) - expected).abs() < 1e-6,
             "{}",
             cpu_seconds(&buckets)
         );
+    }
+
+    /// CPU seconds the history gets for a process at 100 % that lives from `born` for
+    /// `life` seconds, with a read of the table every `every` samples.
+    fn newborn(born: f64, life: f64, every: u64) -> f64 {
+        let dir = tempfile::tempdir().unwrap();
+        let mut history = Loop::open(dir.path(), 6000).history;
+        let mut read_at = 6000.;
+        let mut seen = false;
+        let mut rows = crate::test_data::snapshot();
+        rows.processes = Default::default();
+        for step in 0..=60 {
+            let now = 6003. + 3. * step as f64;
+            let processes = if step % every == 0 {
+                let alive = now >= born && now <= born + life;
+                // As the collector gives them: the first sight of a process born
+                // since the last read covers its whole life.
+                let span = if seen { now - read_at } else { now - born };
+                let mut process = crate::test_data::process(1, "steady", 100.);
+                process.start_time = born as u64;
+                process.cpu_sample_seconds = Some(span);
+                rows.processes = if alive { vec![process] } else { vec![] }.into();
+                seen |= alive;
+                read_at = now;
+                ProcessRead::Read
+            } else {
+                ProcessRead::Keep
+            };
+            history
+                .record_sample(&rows, now, 3., false, processes)
+                .unwrap();
+        }
+        let buckets = history.read_buckets(100..104, None).unwrap();
+        cpu_seconds(&Vec::from(buckets))
+    }
+
+    #[test]
+    fn a_process_born_in_the_background_keeps_the_time_before_its_first_read() {
+        // Born after the read at 6003. What it does after its last read is lost.
+        for life in [28., 60.] {
+            let (visible, hidden) = (newborn(6006., life, 1), newborn(6006., life, 5));
+            assert!((visible - hidden).abs() <= 3., "{life}: {visible} {hidden}");
+        }
     }
 
     fn sort_rows() -> Vec<(String, ProcessTotal)> {

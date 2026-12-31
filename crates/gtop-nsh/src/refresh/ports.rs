@@ -27,7 +27,7 @@ pub(super) struct Ports {
     /// may be from before it left.
     pub(super) stale: Arc<AtomicBool>,
     source: Source,
-    probe: Arc<Probe>,
+    pub(super) probe: Arc<Probe>,
 }
 
 impl Ports {
