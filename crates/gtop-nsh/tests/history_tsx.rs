@@ -12,7 +12,7 @@ use std::{
 use gtop_core::Snapshot;
 use gtop_model::{format, history::History, test_data};
 use gtop_nsh::{AppConfig, Probe, Source, tsx::HistoryPart};
-use nsh_core::{Point, Size, prelude::*};
+use nsh_core::{MountItem, Point, Size, prelude::*};
 use nsh_testing::Headless;
 
 /// Time between two samples.
@@ -174,6 +174,10 @@ impl Run {
         moment(&self.app)
     }
 
+    fn target(&self, selector: &str) -> nsh_core::NodeId {
+        self.app.screen().press_target(selector).unwrap().unwrap()
+    }
+
     fn release(&mut self, target: nsh_core::NodeId) {
         let payload = EventPayload::Press(nsh_core::PressEvent {
             position: Point::default(),
@@ -229,10 +233,11 @@ fn a_sample_that_changes_no_text_gives_tsx_nothing_and_the_hidden_part_computes_
     let [controls, live, span, moment] = run.values();
     assert!(live > 0 && controls > 0, "TSX read the LIVE values");
     assert_eq!((span, moment), (0, 0));
+    let parts = [HistoryPart::Span, HistoryPart::Moment];
+    let off = parts.map(|part| run.runs(part));
     run.two_samples();
     assert_eq!(run.values(), [controls, live, 0, 0], "a sample in LIVE");
-    assert_eq!(run.runs(HistoryPart::Span), 0);
-    assert_eq!(run.runs(HistoryPart::Moment), 0);
+    assert_eq!(parts.map(|part| run.runs(part)), off, "a hidden part ran");
 
     alter_store(
         run._home.path(),
@@ -245,8 +250,8 @@ fn a_sample_that_changes_no_text_gives_tsx_nothing_and_the_hidden_part_computes_
         "the first sample of a new minute"
     );
 
-    let hidden = run.runs(HistoryPart::Live);
     run.span_with_moment();
+    let hidden = run.runs(HistoryPart::Live);
     run.next_minute();
     let before = run.values();
     assert!(before[2] > 0 && before[3] > 0, "TSX read the span values");
@@ -260,12 +265,15 @@ fn a_held_close_does_not_close_the_moment_stepped_to() {
     let mut run = launch();
     run.span_with_moment();
     let first = run.moment();
-    run.edge("id:close-moment", EventKind::PressDown, None);
+    let pressed = run.edge("id:close-moment", EventKind::PressDown, None);
     run.app.press_key("left").unwrap();
     run.until("the step", |app| moment(app).1 != first.1);
     run.wait();
     let stepped = run.moment();
-    run.edge("id:close-moment", EventKind::Press, None);
+    // The platform releases on the view the press started on: a button made again
+    // by the step would hear nothing, and prove nothing.
+    assert_eq!(run.target("id:close-moment"), pressed, "the step kept the button");
+    run.release(pressed);
     run.wait();
     assert_eq!(run.count("id:moment-panel"), 1, "the new moment stays");
     assert_eq!(run.moment(), stepped);
@@ -315,15 +323,24 @@ fn a_held_full_hour_does_not_leave_live_for_the_moment_picked_since() {
     run.until("LIVE with the moment", |app| {
         app.screen().count("id:moment-full-hour").unwrap_or(0) == 1
     });
+    // A press on the tape picks a moment only once the LIVE read has landed.
+    run.until("the LIVE read", |app| {
+        plain(app).iter().any(|shown| shown.ends_with('m'))
+    });
     run.wait();
     let first = run.moment();
-    run.edge("id:moment-full-hour", EventKind::PressDown, None);
+    let pressed = run.edge("id:moment-full-hour", EventKind::PressDown, None);
     // LIVE steps no moment by the arrow keys: the strip's tape picks another.
     run.edge("id:live-tape", EventKind::Press, Some(0.75));
     run.wait();
     let picked = run.moment();
     assert_ne!(picked, first, "the tape picked another moment");
-    run.edge("id:moment-full-hour", EventKind::Press, None);
+    assert_eq!(
+        run.target("id:moment-full-hour"),
+        pressed,
+        "the pick kept the button"
+    );
+    run.release(pressed);
     run.wait();
     assert_eq!(run.count("id:live-strip"), 1, "the view stays LIVE");
     assert_eq!(run.moment(), picked);
@@ -453,9 +470,12 @@ fn the_scroll_of_both_tables_stays_over_a_sample_a_metric_and_a_palette() {
         // process table keeps its place.
         let kept = rows(&run, id);
         eprintln!("{id} after a palette: {kept:?}, scrolled {at:?}, top {top:?}");
-        if id == "id:process-rows" {
-            assert_eq!(kept, at, "{id} after a palette");
-        }
+        let expected = if id == "id:process-rows" {
+            &at
+        } else {
+            &top
+        };
+        assert_eq!(&kept, expected, "{id} after a palette");
         run.app
             .press(&format!("text:{}", format::tracked("□ CPU")))
             .unwrap();
@@ -513,4 +533,201 @@ fn a_span_picked_while_a_read_runs_draws_nothing_of_the_old_span() {
             .iter()
             .any(|shown| shown.starts_with("RECORDED") && shown != "RECORDED 0 OF 1440 MIN")
     });
+}
+
+/// The clock texts on screen, `HH:MM`: the labels under a span's tape.
+fn clocks(app: &Headless) -> Vec<String> {
+    plain(app)
+        .into_iter()
+        .filter(|shown| clock(shown))
+        .collect()
+}
+
+fn clock(shown: &str) -> bool {
+    shown.len() == 5 && shown.as_bytes()[2] == b':'
+}
+
+/// Gathers every text of every batch from here on.
+fn batch_texts(app: &mut Headless) -> Arc<Mutex<Vec<String>>> {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let gathered = seen.clone();
+    app.observe(move |_, batch| {
+        for item in &batch.items {
+            if let MountItem::Text { text, .. } = item {
+                gathered
+                    .lock()
+                    .unwrap()
+                    .push(text.text.replace('\u{200a}', ""));
+            }
+        }
+    });
+    seen
+}
+
+/// The axis of an empty hour ends where the loaded hour ends, as its tape and a press
+/// on it do, also after the clock went on and another part of the panel changed.
+#[test]
+fn the_axis_of_an_empty_span_stays_on_the_loaded_range() {
+    let mut run = launch_with(test_data::snapshot, Duration::from_secs(3600));
+    run.shows("LAST HOUR");
+    run.wait();
+    // An hour with no sample.
+    for _ in 0..62 {
+        format::skip_to_next_minute();
+    }
+    run.app.press_key("1").unwrap();
+    run.shows("RECORDED 0 OF 60 MIN");
+    // The five labels, and the newest moment's time with its ghost digits.
+    run.until("the axis", |app| clocks(app).len() >= 5);
+    run.wait();
+    let axis = clocks(&run.app);
+    format::skip_to_next_minute();
+    // The tab, not the V key: the key takes a sample, and a sample reads the span again.
+    run.app
+        .press(&format!("text:{}", format::tracked("□ MEMORY")))
+        .unwrap();
+    run.shows("■ MEMORY");
+    run.wait();
+    assert_eq!(clocks(&run.app), axis);
+}
+
+/// TSX gets the value of a new minute with the first sample of that minute, and a new
+/// minute takes one sample.
+#[test]
+fn the_first_sample_of_a_new_minute_brings_tsx_the_new_values() {
+    let mut run = launch_with(test_data::snapshot, Duration::from_secs(3600));
+    run.shows("LAST HOUR");
+    run.until("the leaders", |app| !figures(app).is_empty());
+    run.wait();
+    let old = figures(&run.app);
+    alter_store(
+        run._home.path(),
+        "UPDATE process SET cpu_seconds = cpu_seconds * 100;",
+    );
+    format::skip_to_next_minute();
+    let seen = batch_texts(&mut run.app);
+    let ticks = run.probe.ticks.load(Ordering::Acquire);
+    run.app.press_key("r").unwrap();
+    run.until("the new leaders in a batch", |_| {
+        seen.lock()
+            .unwrap()
+            .iter()
+            .any(|shown| figure(shown) && !old.contains(shown))
+    });
+    assert_eq!(run.probe.ticks.load(Ordering::Acquire), ticks + 1);
+}
+
+fn figure(shown: &str) -> bool {
+    shown
+        .strip_suffix('m')
+        .is_some_and(|number| number.parse::<f64>().is_ok())
+}
+
+/// The figures of the CPU leaders on screen.
+fn figures(app: &Headless) -> Vec<String> {
+    plain(app).into_iter().filter(|shown| figure(shown)).collect()
+}
+
+/// The process names of the moment's ranking, from the top.
+fn ranked(run: &Run) -> Vec<String> {
+    let screen = run.app.screen();
+    let mut shown: Vec<(f32, String)> = screen
+        .texts()
+        .iter()
+        .filter(|text| text.starts_with("proc-"))
+        .filter_map(|text| {
+            let row = format!("id:moment-panel >> text:{text} >> nth=0");
+            let layout = screen.layout(&row).ok()??;
+            Some((layout.bounds.origin.y.0, (*text).to_owned()))
+        })
+        .collect();
+    shown.sort_by(|a, b| a.0.total_cmp(&b.0));
+    shown.dedup();
+    shown.into_iter().map(|(_, name)| name).collect()
+}
+
+/// Three processes whose CPU order is the reverse of their memory order.
+fn crossed() -> Snapshot {
+    let mut snapshot = test_data::snapshot();
+    let one = snapshot.processes[0].clone();
+    snapshot.processes = Arc::new(
+        (0..3u32)
+            .map(|number| {
+                let mut process = one.clone();
+                process.pid = 1000 + number;
+                process.name = format!("proc-{number}");
+                process.cpu_usage = 90.0 - 30.0 * number as f32;
+                process.memory_usage = (1 + u64::from(number)) << 30;
+                process.memory_footprint = Some(process.memory_usage);
+                process
+            })
+            .collect(),
+    );
+    snapshot
+}
+
+#[test]
+fn the_tape_and_the_ranking_follow_the_metric_at_once() {
+    // No sample comes to draw them again.
+    let mut run = launch_with(crossed, Duration::from_secs(3600));
+    let drawings = Arc::new(Mutex::new(Vec::new()));
+    let drawn = drawings.clone();
+    run.app.observe(move |_, batch| {
+        for item in &batch.items {
+            if let MountItem::Canvas { id, drawing } = item {
+                drawn.lock().unwrap().push((*id, format!("{drawing:?}")));
+            }
+        }
+    });
+    run.span_with_moment();
+    let tape = run
+        .app
+        .screen()
+        .press_target("id:history-tape")
+        .unwrap()
+        .unwrap();
+    let painted = || {
+        let drawings = drawings.lock().unwrap();
+        let last = drawings.iter().rev().find(|(id, _)| *id == tape);
+        last.map(|(_, ops)| ops.clone()).expect("a drawn tape")
+    };
+    let (of_cpu, of_cpu_order) = (painted(), ranked(&run));
+    assert_eq!(of_cpu_order, ["proc-0", "proc-1", "proc-2"]);
+    run.app
+        .press(&format!("text:{}", format::tracked("□ MEMORY")))
+        .unwrap();
+    run.shows("TOP PROCESSES · PEAK MEMORY");
+    assert_ne!(painted(), of_cpu, "the tape still draws the CPU");
+    assert_eq!(ranked(&run), ["proc-2", "proc-1", "proc-0"]);
+}
+
+/// The answer of a read that was under way when another span was picked arrives, and
+/// nothing of it shows.
+#[test]
+fn a_late_answer_of_the_old_span_draws_nothing() {
+    let mut run = launch_with(test_data::snapshot, Duration::from_secs(3600));
+    run.shows("LAST HOUR");
+    run.wait();
+    let store = HELD.lock().unwrap().clone().expect("the mounted store");
+    let busy = store.lock().unwrap();
+    // The 1 h read starts and waits for the store.
+    run.app.press("id:view-1h").unwrap();
+    run.shows("CPU · LAST 1 H · ONE COLUMN PER 1 MIN");
+    run.wait();
+    run.app.press("id:view-24h").unwrap();
+    run.shows("CPU · LAST 24 H · ONE COLUMN PER 10 MIN");
+    run.wait();
+    let seen = batch_texts(&mut run.app);
+    drop(busy);
+    run.until("the 24 h read", |app| clocks(app).len() == 5);
+    run.wait();
+    let axis = clocks(&run.app);
+    let strange: Vec<String> = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|shown| clock(shown) && !axis.contains(shown))
+        .cloned()
+        .collect();
+    assert_eq!(strange, Vec::<String>::new(), "labels of the 1 h read");
 }

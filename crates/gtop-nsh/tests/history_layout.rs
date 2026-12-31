@@ -1,5 +1,6 @@
 //! The frames, texts and styles of the history view, case by case, against the
 //! file `history-layout.txt`: what the Rust drawing of the view gave.
+//! `history-layout-boxes.txt` holds the frames of the views without a text or an id.
 //! `GTOP_HISTORY_LAYOUT_DUMP=<path>` writes what this run shows instead.
 
 mod common;
@@ -39,8 +40,10 @@ fn seed(dir: &Path) {
     let snapshot = test_data::snapshot();
     let mut history =
         History::open(&dir.join("history.sqlite"), &dir.join("history.json"), now).unwrap();
+    // Ten minutes up to this very second, so the current minute holds a record at
+    // whatever second the test starts.
     let start = now as f64 - 600.0;
-    for sample in 0..200 {
+    for sample in 0..=200 {
         history
             .record(&snapshot, start + sample as f64 * 3.0, 3.0)
             .unwrap();
@@ -282,6 +285,7 @@ fn the_history_view_keeps_its_frames_and_styles() {
         std::fs::write(boxes, &all).unwrap();
         return;
     }
-    let found = differences(include_str!("history-layout.txt"), &out);
+    let mut found = differences(include_str!("history-layout.txt"), &out);
+    found.extend(differences(include_str!("history-layout-boxes.txt"), &all));
     assert!(found.is_empty(), "{}", found.join("\n"));
 }

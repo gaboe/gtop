@@ -76,7 +76,6 @@ pub struct Leader {
 pub struct LiveView {
     pub leaders: Vec<Leader>,
     pub readout: String,
-    pub colors: HistoryColors,
 }
 
 /// The texts of a span's readout panel.
@@ -87,7 +86,6 @@ pub struct SpanView {
     pub readout: String,
     /// The labels under the tape; none before the span's read.
     pub axis: Vec<String>,
-    pub colors: HistoryColors,
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -111,7 +109,6 @@ pub struct MomentView {
     pub full_hour: bool,
     /// The title of the ranking; null while no ranking shows.
     pub ranking: Option<String>,
-    pub colors: HistoryColors,
 }
 
 fn controls(keys: &Keys) -> Option<ControlsView> {
@@ -154,19 +151,14 @@ fn live(keys: &Keys) -> Option<LiveView> {
     Some(LiveView {
         leaders,
         readout: io_readout(metric, loaded.as_deref()),
-        colors: colors(&keys.model.tokens.get()),
     })
 }
 
 /// Five time labels: the first minute, the quarters and the last minute of the span.
 fn time_axis(loaded: &HistoryView) -> Vec<String> {
-    let end = loaded
-        .columns
-        .iter()
-        .rev()
-        .flatten()
-        .next()
-        .map_or_else(|| format::now() as u64 / 60, |column| column.minute);
+    // The last minute of the loaded range, as the tape and a press on it use; never
+    // the clock, which moves on between two reads.
+    let end = loaded.start_minute + loaded.columns.len().saturating_sub(1) as u64;
     let back = loaded.columns.len().saturating_sub(1) as f64;
     [0.0, 0.25, 0.5, 0.75, 1.0]
         .into_iter()
@@ -191,7 +183,6 @@ fn span(keys: &Keys) -> Option<SpanView> {
         recorded: format!("RECORDED {covered} OF {} MIN", hours * 60),
         readout: io_readout(metric, loaded.as_deref()),
         axis: loaded.as_deref().map_or_else(Vec::new, time_axis),
-        colors: colors(&keys.model.tokens.get()),
     })
 }
 
@@ -287,7 +278,6 @@ fn moment(keys: &Keys) -> Option<MomentView> {
         empty: detail.is_some() && recorded == 0,
         full_hour: state.span.get().is_none(),
         ranking: shown.map(|_| ranking_title(state.metric.get())),
-        colors: colors(&keys.model.tokens.get()),
     })
 }
 

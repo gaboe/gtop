@@ -203,9 +203,10 @@ pub(crate) fn history_memo<T: Clone + PartialEq + 'static>(
     let view = computed(move || {
         installed.with(|i| {
             let AppParts { keys, probe, .. } = i.0.as_ref()?;
-            let view = project(keys)?;
+            // Counted before the part decides whether it is on screen, so that work
+            // done before that decision is seen.
             probe.history_projections[part as usize].fetch_add(1, Ordering::Relaxed);
-            Some(view)
+            project(keys)
         })
     });
     // Counts what TSX reads: each value, and the one change to none.

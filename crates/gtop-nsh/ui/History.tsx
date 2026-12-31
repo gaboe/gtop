@@ -172,7 +172,7 @@ function Well(props: { colors: HistoryColors; testID?: string; children: JSX.Ele
 
 /** LIVE below the nav row: the LAST HOUR strip over the process table, the moment panel beside them. */
 function LiveBody(props: { controls: ControlsView; live: Read<LiveView>; moment: Read<MomentView> }) {
-  const colors = () => props.live()?.colors ?? props.controls.colors;
+  const colors = () => props.controls.colors;
   return (
     <View style={{ flexDirection: "row", flex: 1, minWidth: 0 }}>
       <View style={{ ...column, minHeight: 0 }}>
@@ -201,7 +201,7 @@ function LiveBody(props: { controls: ControlsView; live: Read<LiveView>; moment:
       <If when={props.moment()} else={<View />}>
         {(moment) => (
           <View style={{ ...fixed, marginLeft: 8 }}>
-            <MomentPanel view={moment()} />
+            <MomentPanel view={moment()} colors={colors()} />
           </View>
         )}
       </If>
@@ -211,7 +211,7 @@ function LiveBody(props: { controls: ControlsView; live: Read<LiveView>; moment:
 
 /** A span below the nav row: the readout panel over the history table, the moment panel beside them. */
 function SpanBody(props: { controls: ControlsView; span: Read<SpanView>; moment: Read<MomentView> }) {
-  const colors = () => props.span()?.colors ?? props.controls.colors;
+  const colors = () => props.controls.colors;
   return (
     <View style={{ flexDirection: "row", flex: 1, minWidth: 0, gap: 8 }}>
       <View style={column}>
@@ -232,7 +232,7 @@ function SpanBody(props: { controls: ControlsView; span: Read<SpanView>; moment:
         <HistoryTable />
       </View>
       <If when={props.moment()} else={<View style={{ ...fixed, width: 380 }} />}>
-        {(moment) => <MomentPanel view={moment()} />}
+        {(moment) => <MomentPanel view={moment()} colors={colors()} />}
       </If>
     </View>
   );

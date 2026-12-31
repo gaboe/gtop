@@ -1,4 +1,4 @@
-import { History as Rust, Lit, MomentRanking, type MomentView } from "gtop/native";
+import { History as Rust, Lit, MomentRanking, type HistoryColors, type MomentView } from "gtop/native";
 import { Text, View } from "nsh";
 
 import { Label, labelStyle } from "./label";
@@ -10,6 +10,7 @@ const unbreakable = Array.from(hint).join("\u{200a}\u{2060}");
 
 function ActionButton(props: {
   view: MomentView;
+  colors: HistoryColors;
   testID: string;
   face: string;
   act: (start: number, step: number) => void;
@@ -29,19 +30,19 @@ function ActionButton(props: {
         paddingHorizontal: 8,
         paddingVertical: 4,
         borderWidth: 1,
-        borderColor: props.view.colors.rule,
-        backgroundColor: props.view.colors.plate,
+        borderColor: props.colors.rule,
+        backgroundColor: props.colors.plate,
         cursor: "pointer",
       }}
     >
-      <Label color={props.view.colors.silkDim} text={props.face} />
+      <Label color={props.colors.silkDim} text={props.face} />
     </View>
   );
 }
 
 /** The picked minutes: their averages and peaks, their processes and the two buttons. */
-export function MomentPanel(props: { view: MomentView }) {
-  const dim = () => props.view.colors.silkDim;
+export function MomentPanel(props: { view: MomentView; colors: HistoryColors }) {
+  const dim = () => props.colors.silkDim;
   return (
     <View
       testID="moment-panel"
@@ -51,9 +52,9 @@ export function MomentPanel(props: { view: MomentView }) {
         flexGrow: 0,
         flexShrink: 0,
         flexDirection: "column",
-        backgroundColor: props.view.colors.plate,
+        backgroundColor: props.colors.plate,
         borderWidth: 1,
-        borderColor: props.view.colors.rule,
+        borderColor: props.colors.rule,
       }}
     >
       <View style={{ paddingHorizontal: 14, paddingVertical: 12 }}>
@@ -74,7 +75,7 @@ export function MomentPanel(props: { view: MomentView }) {
                   width: 170,
                   padding: 8,
                   borderWidth: reading().peak == null ? 0 : 1,
-                  borderColor: props.view.colors.rule,
+                  borderColor: props.colors.rule,
                 }}
               >
                 <Label color={dim()} text={reading().label} />
@@ -102,9 +103,9 @@ export function MomentPanel(props: { view: MomentView }) {
       </If>
       <View style={{ flex: 1 }} />
       <View style={{ flexDirection: "row", padding: 8, gap: 6 }}>
-        <ActionButton view={props.view} testID="close-moment" face="Close · Esc" act={(start, step) => Rust.closeMoment(start, step)} />
+        <ActionButton view={props.view} colors={props.colors} testID="close-moment" face="Close · Esc" act={(start, step) => Rust.closeMoment(start, step)} />
         <If when={props.view.fullHour}>
-          <ActionButton view={props.view} testID="moment-full-hour" face="Full hour · 1" act={(start, step) => Rust.fullHour(start, step)} />
+          <ActionButton view={props.view} colors={props.colors} testID="moment-full-hour" face="Full hour · 1" act={(start, step) => Rust.fullHour(start, step)} />
         </If>
       </View>
     </View>
