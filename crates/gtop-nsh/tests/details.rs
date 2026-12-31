@@ -954,3 +954,12 @@ fn a_gap_in_the_reads_stays_empty_in_the_trace() {
     let empty = bars.iter().filter(|&&lit| !lit).count();
     assert!(empty >= 35, "{empty} {bars:?}");
 }
+
+#[test]
+fn the_first_read_of_a_process_adds_one_point_only() {
+    let mut row = worker();
+    row.cpu_sample_seconds = Some(14.0);
+    let mut trace = VecDeque::new();
+    gtop_nsh::refresh::push_trace_point(&mut trace, 100.0, &row, Some(15.0));
+    assert_eq!(trace.len(), 1);
+}

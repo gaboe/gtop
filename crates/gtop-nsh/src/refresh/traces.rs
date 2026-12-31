@@ -54,10 +54,11 @@ pub fn push_trace_point(
 ) {
     let cpu = process.cpu_usage;
     let covers = since.and_then(|since| Some(process.cpu_sample_seconds?.min(since)));
-    let from = covers.map_or(now, |span| {
-        let last = trace.back().map_or(f64::MIN, |(time, _)| *time);
-        (now - span).max(last)
-    });
+    // At its first read a process has no measured share for the time before.
+    let from = match (covers, trace.back()) {
+        (Some(span), Some((last, _))) => (now - span).max(*last),
+        _ => now,
+    };
     let earlier = (1..)
         .map(|step| now - 3. * step as f64)
         .take_while(|time| *time > from + 1.5)

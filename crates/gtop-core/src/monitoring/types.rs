@@ -17,6 +17,9 @@ pub struct ProcessInfo {
     /// The share of a process over its life so far, at its first read only. No
     /// measured rate: it counts for the history, and `cpu_usage` stays 0.
     pub first_cpu_usage: f32,
+    /// The GPU share at the first sample of a process. It counts for the history,
+    /// and `gpu_usage` stays 0.
+    pub first_gpu_usage: f32,
     /// GPU usage as percentage, or `None` where the platform cannot report it
     pub gpu_usage: Option<f32>,
     /// Physical memory usage in bytes

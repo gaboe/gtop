@@ -1001,7 +1001,8 @@ impl History {
             total.disk_write_bytes += process.disk_usage.1 as f64 * disk_fraction;
             let share = process.cpu_usage + process.first_cpu_usage;
             total.cpu_seconds += share as f64 / 100. * cpu_seconds;
-            total.gpu_seconds += process.gpu_usage.unwrap_or(0.) as f64 / 100. * gpu_seconds;
+            let gpu_share = process.gpu_usage.unwrap_or(0.) + process.first_gpu_usage;
+            total.gpu_seconds += gpu_share as f64 / 100. * gpu_seconds;
             if cpu_seconds > 0. || gpu_seconds > 0. || part.is_empty() {
                 total.peak_memory += process.memory_usage;
                 total.peak_cpu += process.cpu_usage;
@@ -1343,7 +1344,7 @@ mod tests {
         let mut process = crate::test_data::process(9, "newborn", 0.);
         process.start_time = 6002;
         process.cpu_sample_seconds = Some(0.1);
-        process.gpu_usage = Some(50.);
+        process.first_gpu_usage = 50.;
         snapshot.processes = vec![process].into();
         h.record(&snapshot, 6003., 3.).unwrap();
         let gpu = h.buckets.back().unwrap().processes["newborn"].gpu_seconds;

@@ -4,7 +4,7 @@
 //! collecting process information and managing process lifecycle.
 
 use super::{GpuProcessMonitor, ProcessInfo};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::time::{SystemTime, UNIX_EPOCH};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, System, UpdateKind};
@@ -94,8 +94,8 @@ pub struct ProcessMonitor {
     gpu_process_monitor: GpuProcessMonitor,
     users: sysinfo::Users,
     last_sample: Option<std::time::Instant>,
-    /// The processes of the last read by sysinfo, to tell a new one.
-    seen: HashSet<(u32, u64)>,
+    /// The CPU milliseconds of every process at the last read by sysinfo.
+    seen: HashMap<(u32, u64), u64>,
     #[cfg(target_os = "macos")]
     native: super::native_processes::Collector,
     #[cfg(all(test, target_os = "macos"))]
@@ -123,7 +123,7 @@ impl ProcessMonitor {
             gpu_process_monitor: GpuProcessMonitor::new(),
             users: sysinfo::Users::new_with_refreshed_list(),
             last_sample: None,
-            seen: HashSet::new(),
+            seen: HashMap::new(),
             #[cfg(target_os = "macos")]
             native: super::native_processes::Collector::default(),
             #[cfg(all(test, target_os = "macos"))]
@@ -176,6 +176,7 @@ impl ProcessMonitor {
         // the whole seconds of `start_time` do not change it.
         let uptime = std::fs::read_to_string("/proc/uptime").unwrap_or_default();
         let most = 100. * sys.cpus().len().max(1) as f32;
+        let mut seen = HashMap::new();
         let mut rows: Vec<ProcessInfo> = sys
             .processes()
             .iter()
@@ -190,25 +191,21 @@ impl ProcessMonitor {
                     current_time,
                 );
                 row.cpu_sample_seconds = cpu_sample_seconds;
-                row.cpu_usage = row.cpu_usage.min(most);
-                // sysinfo gives no share at the first sight of a process. One born
-                // since the last read is charged with all it did so far.
-                let new = !self.seen.contains(&(row.pid, row.start_time));
-                if let Some(since) = cpu_sample_seconds.filter(|_| new) {
-                    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat"));
-                    let age = stat.ok().and_then(|stat| age_since_boot(&stat, &uptime));
-                    // A second more: one born while the last read ran is new too.
-                    if let Some(age) = age.filter(|age| *age < since + 1.) {
-                        let used = process.accumulated_cpu_time() as f64 / 1000.;
-                        row.first_cpu_usage = ((used / age * 100.) as f32).min(most);
-                        row.cpu_usage = 0.;
-                        row.cpu_sample_seconds = Some(age);
-                    }
+                let key = (row.pid, row.start_time);
+                let used = process.accumulated_cpu_time();
+                seen.insert(key, used);
+                if let Some(since) = cpu_sample_seconds {
+                    let age = || {
+                        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat"));
+                        age_since_boot(&stat.ok()?, &uptime)
+                    };
+                    let before = self.seen.get(&key).copied();
+                    fill_cpu(&mut row, before, used, age, since, most);
                 }
                 row
             })
             .collect();
-        self.seen = rows.iter().map(|row| (row.pid, row.start_time)).collect();
+        self.seen = seen;
         self.fill_gpu(&mut rows);
         Ok(rows)
     }
@@ -217,14 +214,14 @@ impl ProcessMonitor {
     fn fill_gpu(&mut self, rows: &mut [ProcessInfo]) {
         // A client without an earlier sample did not exist at the last read, or
         // its process did not: all its time falls in the span of the row.
-        let gpu = self
-            .gpu_process_monitor
-            .collect(|pid| rows.iter().find(|row| row.pid == pid)?.cpu_sample_seconds);
+        let gpu = self.gpu_process_monitor.collect(|pid| row_span(rows, pid));
         // Processes that hold no GPU client are idle rather than unknown, so
         // they report zero wherever the platform supports the accounting
         let supported = self.gpu_process_monitor.is_supported();
         for row in rows {
-            row.gpu_usage = supported.then(|| gpu.get(&row.pid).copied().unwrap_or(0.0));
+            let (measured, first) = gpu.get(&row.pid).copied().unwrap_or_default();
+            row.gpu_usage = supported.then_some(measured);
+            row.first_gpu_usage = first;
         }
     }
 
@@ -366,6 +363,39 @@ pub(super) fn run_time(start_time: u64, now: u64) -> u64 {
     }
 }
 
+/// The span of the row of `pid`, when it has a measured one.
+fn row_span(rows: &[ProcessInfo], pid: u32) -> Option<f64> {
+    rows.iter().find(|row| row.pid == pid)?.cpu_sample_seconds
+}
+
+/// Gives a row of a read by sysinfo, `since` seconds after the last one, the CPU
+/// share sysinfo does not have. `used` is the CPU milliseconds of the process and
+/// `before` those at the last read, None when it was not in that one.
+fn fill_cpu(
+    row: &mut ProcessInfo,
+    before: Option<u64>,
+    used: u64,
+    age: impl FnOnce() -> Option<f64>,
+    since: f64,
+    most: f32,
+) {
+    let share = |seconds: f64| ((used as f64 / 1000. / seconds * 100.) as f32).min(most);
+    match before {
+        // A process born since the last read is charged with all it did so far. A
+        // second more: one born while that read ran is new too.
+        None => {
+            if let Some(age) = age().filter(|age| *age < since + 1.) {
+                row.first_cpu_usage = share(age);
+                row.cpu_usage = 0.;
+                row.cpu_sample_seconds = Some(age);
+            }
+        }
+        // sysinfo gives no share while the last count is 0, less than one tick.
+        Some(0) => row.cpu_usage = share(since),
+        Some(_) => {}
+    }
+}
+
 /// The kernel gives ticks to programs at 100 a second.
 const USER_HZ: f64 = 100.;
 
@@ -396,6 +426,7 @@ pub(super) fn process_row(
         cpu_usage: process.cpu_usage(),
         cpu_sample_seconds: None,
         first_cpu_usage: 0.,
+        first_gpu_usage: 0.,
         gpu_usage,
         memory_usage: process.memory(),
         memory_footprint: None,
@@ -601,22 +632,38 @@ mod tests {
         assert_eq!(age_since_boot("42 (cut", "1.0 1.0"), None);
     }
 
-    #[cfg(target_os = "macos")]
     #[test]
-    fn a_process_new_to_the_gpu_has_its_share_over_the_span_of_its_row() {
-        let rows = ProcessMonitor::new()
-            .collect_native_processes(false, &Default::default())
-            .unwrap();
-        // Every client is new to a new monitor, and none of these processes is.
-        let shares = |span| {
-            let mut rows = rows.clone();
-            rows.iter_mut()
-                .for_each(|row| row.cpu_sample_seconds = span);
-            let mut monitor = ProcessMonitor::new();
-            monitor.fill_gpu(&mut rows);
-            rows.iter().filter_map(|row| row.gpu_usage).sum::<f32>()
+    fn the_gpu_span_of_a_new_client_is_that_of_its_row_however_old() {
+        let row = |pid, cpu_sample_seconds| ProcessInfo {
+            pid,
+            start_time: 1,
+            cpu_sample_seconds,
+            ..Default::default()
         };
-        assert_eq!(shares(None), 0.);
-        assert!(shares(Some(1e7)) > 0.);
+        let rows = [row(7, Some(15.)), row(8, None)];
+        assert_eq!(row_span(&rows, 7), Some(15.));
+        assert_eq!(row_span(&rows, 8), None);
+        assert_eq!(row_span(&rows, 9), None);
+    }
+
+    #[test]
+    fn a_read_by_sysinfo_charges_what_sysinfo_has_no_share_for() {
+        // The last read was 15 s ago; the process used 3 s of CPU.
+        let fill = |before, age| {
+            let mut row = ProcessInfo {
+                cpu_sample_seconds: Some(15.),
+                ..Default::default()
+            };
+            fill_cpu(&mut row, before, 3000, || Some(age), 15., 400.);
+            (row.cpu_usage, row.first_cpu_usage, row.cpu_sample_seconds)
+        };
+        assert_eq!(fill(None, 6.), (0., 50., Some(6.)));
+        // Born while the last read ran: it was not in it.
+        assert_eq!(fill(None, 15.5).2, Some(15.5));
+        // Older and only new here: no base.
+        assert_eq!(fill(None, 17.), (0., 0., Some(15.)));
+        // Less than a tick at the last read: all of it is since then.
+        assert_eq!(fill(Some(0), 60.), (20., 0., Some(15.)));
+        assert_eq!(fill(Some(10), 60.), (0., 0., Some(15.)));
     }
 }

@@ -680,6 +680,18 @@ mod tests {
     }
 
     #[test]
+    fn a_process_born_while_a_read_runs_is_after_its_base() {
+        let mut collector = Collector::default();
+        let users = sysinfo::Users::new();
+        collector
+            .collect(&users, false, &Default::default())
+            .unwrap();
+        let base = collector.last_collection.unwrap();
+        let mut samples = collector.records.values().filter_map(|r| r.cpu_sample);
+        assert!(samples.all(|(_, at)| at >= base));
+    }
+
+    #[test]
     fn a_process_born_since_the_last_read_is_charged_with_all_it_did() {
         let users = sysinfo::Users::new();
         let mut collector = Collector::default();
