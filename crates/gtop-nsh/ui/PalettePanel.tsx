@@ -56,9 +56,12 @@ function PresetRow(props: { view: PaletteView; row: PaletteRow }) {
     index: props.row.index,
     name: props.row.name,
     revision: props.view.revision,
+    draft: props.view.draft,
   });
-  const choose = pressShown(identity, ({ index, name, revision }) => Settings.choose(index, name, revision));
-  const remove = pressShown(identity, ({ index, name, revision }) => Settings.delete(index, name, revision));
+  const choose = pressShown(identity, ({ index, name, revision, draft }) =>
+    Settings.choose(index, name, revision, draft ?? null));
+  const remove = pressShown(identity, ({ index, name, revision, draft }) =>
+    Settings.delete(index, name, revision, draft ?? null));
   return (
     <View style={{ flexDirection: "row", gap: 4 }}>
       <View

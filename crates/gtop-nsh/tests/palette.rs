@@ -613,7 +613,10 @@ fn hold(panel: &mut Panel, selector: &str) {
 }
 
 fn rename_press_edge(panel: &mut Panel, edge: EventKind) {
-    let selector = "id:save-palette";
+    press_edge(panel, "id:save-palette", edge);
+}
+
+fn press_edge(panel: &mut Panel, selector: &str, edge: EventKind) {
     let screen = panel.app.screen();
     let target = screen.press_target(selector).unwrap().unwrap();
     let bounds = screen.layout(selector).unwrap().unwrap().bounds;
@@ -727,6 +730,22 @@ fn a_second_random_mix_cancels_the_held_save() {
     assert!(panel.shows("draft=true"));
     assert_eq!(panel.app.screen().count("id:palette-5").unwrap(), 0);
     assert!(panel.saved().saved.is_empty());
+}
+
+#[test]
+fn a_random_mix_cancels_a_held_use_and_a_held_del() {
+    let mut panel = launch_desktop();
+    saved_mixes(&mut panel, ["First", "Second"]);
+    for held in ["id:delete-palette-6", "id:palette-6"] {
+        panel.edit(|_, state| state.use_palette(0));
+        press_edge(&mut panel, held, EventKind::PressDown);
+        panel.app.press_key("r").unwrap();
+        panel.app.wait_for("text:draft=true").unwrap();
+        press_edge(&mut panel, held, EventKind::Press);
+        assert!(panel.shows("draft=true"), "{held}");
+        assert!(panel.shows("active=0"), "{held}");
+        assert!(panel.shows(&tracked("SECOND")), "{held}");
+    }
 }
 
 #[test]

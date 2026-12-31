@@ -248,7 +248,69 @@ impl ProcessDetails {
 
 #[cfg(test)]
 mod tests {
+    use std::{sync::Mutex, time::Duration};
+
     use super::*;
+
+    static ASKED: Mutex<Vec<(&str, bool)>> = Mutex::new(Vec::new());
+
+    #[component]
+    fn Host() -> impl IntoElement {
+        crate::tsx::AppHost::element(crate::tsx::AppHostProps {
+            children: Default::default(),
+        })
+    }
+
+    #[test]
+    fn a_kill_call_asks_only_for_the_process_the_panel_shows() {
+        let home = tempfile::tempdir().unwrap();
+        let config = crate::AppConfig {
+            source: crate::Source::Fixture {
+                snapshot: gtop_model::test_data::snapshot,
+            },
+            support_dir: home.path().to_path_buf(),
+            interval: Duration::from_secs(60),
+            probe: Default::default(),
+        };
+        crate::tsx::prepare(config, |model| {
+            let snapshot = gtop_model::test_data::snapshot();
+            let other = ProcessKey::from(&snapshot.processes[0]);
+            let shown = ProcessKey::from(&snapshot.processes[1]);
+            let stale = ProcessKey {
+                start_time: shown.start_time + 1,
+                ..shown
+            };
+            model.snapshot.set(Some(Arc::new(snapshot)));
+            model.selected.set(Some(shown));
+            let calls = [("other", other), ("stale", stale), ("shown", shown)];
+            let buttons = calls.map(|(name, key)| {
+                view()
+                    .test_id(name)
+                    .w(px(100.0))
+                    .h(px(32.0))
+                    .child(text(name))
+                    .on_press(move || {
+                        ProcessDetails::request_kill(key_text(key), &mut ModuleCx::default());
+                        let asked = crate::tsx::details_state().confirming_kill();
+                        ASKED.lock().unwrap().push((name, asked));
+                    })
+            });
+            Some(view().absolute().flex_row().children(buttons))
+        });
+        let engine = nsh_engine::EngineConfig {
+            viewport: Size::new(px(600.0), px(400.0)),
+            ..nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<Host>())
+        };
+        let mut app = nsh_testing::Headless::start(engine).unwrap();
+        app.first_render().unwrap();
+        for id in ["id:other", "id:stale", "id:shown"] {
+            app.press(id).unwrap();
+        }
+        assert_eq!(
+            *ASKED.lock().unwrap(),
+            [("other", false), ("stale", false), ("shown", true)]
+        );
+    }
 
     #[test]
     fn a_press_key_names_only_the_process_the_panel_shows() {

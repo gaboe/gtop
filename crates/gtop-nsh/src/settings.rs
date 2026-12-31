@@ -149,6 +149,14 @@ fn field(id: &str) -> Option<palette::ColorField> {
         .map(|i| palette::ColorField::ALL[i])
 }
 
+/// The number of the draft on trial now; none without one.
+fn draft_number(state: &PaletteState) -> Option<u32> {
+    state
+        .draft
+        .get_untracked()
+        .map(|_| state.draft_number.get_untracked())
+}
+
 /// Display values and commands for the settings panel.
 #[module]
 pub struct Settings;
@@ -160,18 +168,19 @@ impl Settings {
         tsx::palette_view()
     }
 
-    /// Applies the preset or mix that the pressed row showed.
-    pub fn choose(index: u32, name: String, revision: u32, _cx: &mut ModuleCx) {
+    /// Applies the preset or mix that the pressed row showed, over the draft it
+    /// showed.
+    pub fn choose(index: u32, name: String, revision: u32, draft: Option<u32>, _cx: &mut ModuleCx) {
         let state = tsx::palette_state();
-        if state.row_matches(index as usize, &name, revision) {
+        if draft == draft_number(&state) && state.row_matches(index as usize, &name, revision) {
             state.use_palette(index as usize);
         }
     }
 
     /// Removes the saved mix if the list still matches the press.
-    pub fn delete(index: u32, name: String, revision: u32, _cx: &mut ModuleCx) {
+    pub fn delete(index: u32, name: String, revision: u32, draft: Option<u32>, _cx: &mut ModuleCx) {
         let state = tsx::palette_state();
-        if state.row_matches(index as usize, &name, revision) {
+        if draft == draft_number(&state) && state.row_matches(index as usize, &name, revision) {
             state.delete_palette(index as usize);
         }
     }
@@ -247,11 +256,7 @@ impl Settings {
     /// Saves the draft or renames the active saved mix.
     pub fn save(draft: Option<u32>, active: u32, revision: u32, _cx: &mut ModuleCx) {
         let state = tsx::palette_state();
-        let shown = state
-            .draft
-            .get_untracked()
-            .map(|_| state.draft_number.get_untracked());
-        if draft == shown
+        if draft == draft_number(&state)
             && active as usize
                 == state
                     .model
