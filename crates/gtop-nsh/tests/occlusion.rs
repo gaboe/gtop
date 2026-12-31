@@ -5,12 +5,13 @@
 use std::{
     path::Path,
     sync::{Arc, Mutex, MutexGuard, atomic::Ordering},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
+use gtop_core::Snapshot;
 use gtop_model::perf::WindowState;
 use gtop_nsh::{AppConfig, Probe, Source};
-use nsh_core::{Size, platform::Lifecycle, prelude::*};
+use nsh_core::{Size, platform::Lifecycle, prelude::*, time::Clock};
 use nsh_engine::EngineConfig;
 use nsh_testing::{Headless, windowed_root};
 
@@ -29,10 +30,25 @@ fn Shell() -> impl IntoElement {
 }
 
 fn launch(support_dir: &Path) -> (Headless, Arc<Probe>, MutexGuard<'static, ()>) {
+    launch_on(
+        support_dir,
+        gtop_model::test_data::snapshot,
+        Clock::default(),
+    )
+}
+
+/// A clock that moves only when a test waits.
+fn manual_clock() -> Clock {
+    Clock::manual(SystemTime::UNIX_EPOCH)
+}
+
+fn launch_on(
+    support_dir: &Path,
+    snapshot: fn() -> Snapshot,
+    clock: Clock,
+) -> (Headless, Arc<Probe>, MutexGuard<'static, ()>) {
     let config = AppConfig {
-        source: Source::Fixture {
-            snapshot: gtop_model::test_data::snapshot,
-        },
+        source: Source::Fixture { snapshot },
         support_dir: support_dir.to_path_buf(),
         interval: INTERVAL,
         probe: Default::default(),
@@ -42,6 +58,7 @@ fn launch(support_dir: &Path) -> (Headless, Arc<Probe>, MutexGuard<'static, ()>)
     *CONFIG.lock().unwrap() = Some(config);
     let engine = EngineConfig {
         viewport: Size::new(px(1480.0), px(930.0)),
+        clock,
         ..EngineConfig::new(windowed_root::<Shell>())
     };
     let mut app = Headless::start(engine).unwrap();
@@ -112,4 +129,78 @@ fn the_time_before_and_after_a_hide_counts_under_its_own_state() {
     assert!(row.state_seconds[WindowState::Visible as usize] > 0.0);
     assert!(row.state_seconds[WindowState::Hidden as usize] >= 0.2);
     assert!(row.process_cpu_seconds > 0.0);
+}
+
+/// Moves a manual clock by `seconds`, one second at a time, so that each timer
+/// that comes due runs, and the work it starts has real time to end.
+fn pass(app: &mut Headless, seconds: u32) {
+    for _ in 0..seconds {
+        app.wait(Duration::from_secs(1)).unwrap();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn port_reads(probe: &Probe) -> u64 {
+    probe.port_reads.load(Ordering::Acquire)
+}
+
+#[test]
+fn a_hidden_app_reads_no_ports_and_reads_them_at_once_on_return() {
+    let home = tempfile::tempdir().unwrap();
+    let (mut app, probe, _guard) =
+        launch_on(home.path(), gtop_model::test_data::snapshot, manual_clock());
+    run_until(&mut app, "the first sample", || ticks(&probe) >= 1);
+    run_until(&mut app, "a second port read", || port_reads(&probe) >= 2);
+    set_lifecycle(&mut app, Lifecycle::Background);
+    pass(&mut app, 2);
+    let hidden_from = port_reads(&probe);
+    pass(&mut app, 35);
+    assert_eq!(port_reads(&probe), hidden_from, "no read while hidden");
+    set_lifecycle(&mut app, Lifecycle::Active);
+    assert_eq!(port_reads(&probe), hidden_from + 1, "read at the return");
+}
+
+#[test]
+fn the_sample_held_while_hidden_shows_the_ports_of_the_return() {
+    let home = tempfile::tempdir().unwrap();
+    let (mut app, probe, _guard) =
+        launch_on(home.path(), gtop_model::test_data::snapshot, manual_clock());
+    run_until(&mut app, "the first sample", || ticks(&probe) >= 1);
+    set_lifecycle(&mut app, Lifecycle::Background);
+    pass(&mut app, 3);
+    probe.fixture_ports.lock().unwrap().insert(4, vec![4321]);
+    set_lifecycle(&mut app, Lifecycle::Active);
+    let row = "label:/^quiet PID 4 .* ports 4321$/";
+    assert_eq!(app.screen().count(row).unwrap(), 1);
+}
+
+/// The fixture with one process hot enough to blink its lamp.
+fn hot_snapshot() -> Snapshot {
+    let mut snapshot = gtop_model::test_data::snapshot();
+    Arc::make_mut(&mut snapshot.processes)[0].cpu_usage = 450.0;
+    snapshot
+}
+
+/// The colors the lamp of the hot process takes within four seconds.
+fn lamp_colors(app: &mut Headless) -> usize {
+    let lamp = "label:/^rustc PID 1 / >> id:process-lamp";
+    let mut colors = std::collections::BTreeSet::new();
+    for _ in 0..16 {
+        app.wait(Duration::from_millis(250)).unwrap();
+        let style = app.screen().view_style(lamp).unwrap().expect("the lamp");
+        colors.insert(style.background_color.expect("a background"));
+    }
+    colors.len()
+}
+
+#[test]
+fn the_lamp_rests_while_the_app_is_hidden() {
+    let home = tempfile::tempdir().unwrap();
+    let (mut app, probe, _guard) = launch_on(home.path(), hot_snapshot, manual_clock());
+    run_until(&mut app, "the first sample", || ticks(&probe) >= 1);
+    assert_eq!(lamp_colors(&mut app), 2, "it blinks on screen");
+    set_lifecycle(&mut app, Lifecycle::Background);
+    assert_eq!(lamp_colors(&mut app), 1, "no timer while hidden");
+    set_lifecycle(&mut app, Lifecycle::Active);
+    assert_eq!(lamp_colors(&mut app), 2, "it blinks again");
 }

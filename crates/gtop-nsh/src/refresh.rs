@@ -3,6 +3,7 @@
 //! recorder). The rules come from `gtop_model::refresh`.
 
 use std::{
+    cell::Cell,
     collections::{HashMap, VecDeque},
     future::Future,
     path::{Path, PathBuf},
@@ -70,6 +71,10 @@ pub struct Probe {
     pub first_layout: Mutex<Option<(Instant, (f32, f32))>>,
     /// What the next perf row is written from.
     pub counters: Arc<perf::PerfCounters>,
+    /// How many times the port table was collected.
+    pub port_reads: AtomicU64,
+    /// The port table a test gives the fixture source; the machine is not asked.
+    pub fixture_ports: Mutex<HashMap<u32, Vec<u16>>>,
 }
 
 /// Everything the app is told when it starts.
@@ -159,10 +164,46 @@ impl Control {
 }
 
 /// The ports of every process, collected on the side and read by each sample.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 struct Ports {
     cache: Arc<Mutex<HashMap<u32, Vec<u16>>>>,
     collecting: Arc<Mutex<()>>,
+    source: Source,
+    probe: Arc<Probe>,
+}
+
+impl Ports {
+    fn new(config: &AppConfig) -> Self {
+        Self {
+            cache: Arc::default(),
+            collecting: Arc::default(),
+            source: config.source,
+            probe: config.probe.clone(),
+        }
+    }
+
+    /// Reads the port table into the cache.
+    fn collect(&self) {
+        let _guard = locked(&self.collecting);
+        let table = match self.source {
+            Source::System => gtop_core::monitoring::collect_ports_by_pid(),
+            Source::Fixture { .. } => locked(&self.probe.fixture_ports).clone(),
+        };
+        *locked(&self.cache) = table;
+        self.probe.port_reads.fetch_add(1, Ordering::Release);
+    }
+
+    /// Gives the rows of a sample that was read in the background the ports of
+    /// the cache. Such a sample has no other owner yet.
+    fn attach(&self, snapshot: &mut Arc<Snapshot>) {
+        let Some(snapshot) = Arc::get_mut(snapshot) else {
+            return;
+        };
+        let cache = locked(&self.cache);
+        for row in Arc::make_mut(&mut snapshot.processes) {
+            row.ports = cache.get(&row.pid).cloned().unwrap_or_default();
+        }
+    }
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -172,21 +213,19 @@ fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 /// Starts every task of the app's data side. They end with the current owner.
 pub fn start(config: &AppConfig, model: &AppModel, events: mpsc::Receiver<()>) {
     let counters = config.probe.counters.clone();
-    let ports = Ports::default();
+    let ports = Ports::new(config);
     let meter = Arc::new(Mutex::new(WindowMeter::new(counters.clone())));
     spawn(perf_writer(
         config.support_dir.join("perf.sqlite"),
         counters.clone(),
         meter.clone(),
     ));
-    if matches!(config.source, Source::System) {
-        spawn(collect_ports(model.paused, ports.clone()));
-    }
+    spawn(collect_ports(model.paused, ports.clone()));
     spawn(sample_loop(
         config.clone(),
         model.clone(),
         events,
-        ports,
+        ports.clone(),
         counters,
     ));
     // Quitting stops the loop and saves the history itself: a sample that is
@@ -204,10 +243,20 @@ pub fn start(config: &AppConfig, model: &AppModel, events: mpsc::Receiver<()>) {
     });
     let shown = model.clone();
     let probe = config.probe.clone();
+    let was_hidden = Cell::new(false);
     effect(move || {
         let state = lifecycle();
         locked(&meter).switch(window_state(state));
-        if state != Lifecycle::Background {
+        let hidden = state == Lifecycle::Background;
+        if was_hidden.replace(hidden) && !hidden {
+            // The ports are not collected in the background: the Ports column must
+            // not show what they were before it.
+            ports.collect();
+            if let Some(held) = shown.held.borrow_mut().as_mut() {
+                ports.attach(&mut held.snapshot);
+            }
+        }
+        if !hidden {
             show_held(&shown, &probe);
         }
     });
@@ -276,7 +325,7 @@ async fn sample_loop(
             .ok()
     };
     if let Some(Ok(snapshot)) = first.as_ref().map(|taken| &taken.snapshot)
-        && untracked(|| lifecycle() != Lifecycle::Background)
+        && !in_background()
     {
         model.snapshot.set(Some(snapshot.clone()));
     }
@@ -334,13 +383,14 @@ async fn sample_loop(
             history: history.clone(),
             counters: counters.clone(),
             forced,
-            ports_wanted: model.needs_ports.get_untracked(),
+            ports_wanted: model.needs_ports.get_untracked() && !in_background(),
             paused,
             interval,
             cached_minute,
             taken: first.take().filter(|_| !forced),
         };
-        let sampled = match blocking(move || take_sample(job)).await {
+        let read_hidden = in_background();
+        let mut sampled = match blocking(move || take_sample(job)).await {
             Ok(sampled) => sampled,
             // The sample panicked: say so and take the next one. At quit the closed
             // wake channel ends the loop.
@@ -353,7 +403,14 @@ async fn sample_loop(
             }
         };
         cached_minute = sampled.minute.or(cached_minute);
-        let visible = untracked(|| lifecycle() != Lifecycle::Background);
+        let visible = !in_background();
+        // The app came back while this sample was read.
+        if read_hidden
+            && visible
+            && let Ok(snapshot) = &mut sampled.snapshot
+        {
+            ports.attach(snapshot);
+        }
         publish(
             &model,
             &config,
@@ -367,6 +424,11 @@ async fn sample_loop(
             break;
         }
     }
+}
+
+/// Whether the window is hidden or the screen locked, without subscribing to it.
+fn in_background() -> bool {
+    untracked(|| lifecycle() == Lifecycle::Background)
 }
 
 /// Waits for the next tick or a wake. True when the wake channel closed.
@@ -409,19 +471,18 @@ fn read_snapshot(
     let start = Instant::now();
     let snapshot = match (source, core.get()) {
         (Source::Fixture { snapshot }, _) => Ok(snapshot()),
-        (Source::System, Some(state)) => if forced || ports_wanted {
-            let _guard = locked(&ports.collecting);
-            let fresh = gtop_core::monitoring::collect_ports_by_pid();
-            *locked(&ports.cache) = fresh.clone();
-            if forced {
-                state.snapshot_with_fresh_power_source_times(&fresh)
-            } else {
-                state.snapshot_with_cached_ports(false, &fresh)
+        (Source::System, Some(state)) => {
+            if forced || ports_wanted {
+                ports.collect();
             }
-        } else {
-            state.snapshot_with_cached_ports(false, &locked(&ports.cache))
+            let cache = locked(&ports.cache);
+            if forced {
+                state.snapshot_with_fresh_power_source_times(&cache)
+            } else {
+                state.snapshot_with_cached_ports(false, &cache)
+            }
+            .map_err(|error| error.to_string())
         }
-        .map_err(|error| error.to_string()),
         (Source::System, None) => Err("The system source is not ready".into()),
     };
     let sampled_at = Instant::now();
@@ -608,16 +669,13 @@ fn observe_sample(model: &AppModel, snapshot: &Snapshot, interval: Duration) -> 
     Some(seconds)
 }
 
-/// Collects the ports of every process every 10 s while the app runs.
+/// Collects the ports of every process every 10 s while the table is on screen:
+/// its Ports column, the port search, the sort and the detail read them.
 async fn collect_ports(paused: Signal<bool>, ports: Ports) {
     loop {
-        if !paused.get_untracked() {
+        if !paused.get_untracked() && !in_background() {
             let ports = ports.clone();
-            let _ = blocking(move || {
-                let _guard = locked(&ports.collecting);
-                *locked(&ports.cache) = gtop_core::monitoring::collect_ports_by_pid();
-            })
-            .await;
+            let _ = blocking(move || ports.collect()).await;
         }
         timer(PORTS_INTERVAL).await;
     }

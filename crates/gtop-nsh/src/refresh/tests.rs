@@ -68,7 +68,14 @@ fn fixture_job(history: Arc<Mutex<History>>, cached_minute: Option<u64>) -> Job 
             snapshot: gtop_model::test_data::snapshot,
         },
         core: Arc::default(),
-        ports: Ports::default(),
+        ports: Ports::new(&AppConfig {
+            source: Source::Fixture {
+                snapshot: gtop_model::test_data::snapshot,
+            },
+            support_dir: PathBuf::new(),
+            interval: DEFAULT_INTERVAL,
+            probe: Arc::default(),
+        }),
         history,
         counters: Arc::default(),
         forced: false,
