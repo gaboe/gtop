@@ -112,6 +112,7 @@ fn launch() -> Run {
         ("notes.txt", 16 << 10),
         ("photos/img1.png", 512 << 10),
         ("projects/code.rs", 256 << 10),
+        ("projects/deep/notes.md", 8 << 10),
     ]
     .into_iter()
     .map(|(path, size)| (path.to_owned(), size))
@@ -397,8 +398,9 @@ fn a_held_crumb_does_nothing_after_the_folder_changed() {
     run.poke(Poke::Enter(run.root.join("photos")));
     run.until("the photos", |run| run.count("map-crumb-1") == 1 && run.shows("img1.png"));
     let held = run.hold("map-crumb-1");
-    run.poke(Poke::Enter(run.root.join("projects")));
-    run.until("the projects", |run| run.shows("code.rs"));
+    // Two levels down another branch: the same button now names "projects".
+    run.poke(Poke::Enter(run.root.join("projects/deep")));
+    run.until("the other branch", |run| run.count("map-crumb-2") == 1 && run.shows("notes.md"));
     assert_eq!(run.target("map-crumb-1"), held, "the button under the press stays");
     let before = run.look().1;
     run.release(held);
