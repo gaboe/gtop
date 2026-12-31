@@ -201,7 +201,9 @@ impl Run {
     /// The view with the test id `id`.
     fn node(&self, id: &str) -> nsh_core::NodeId {
         let nodes = self.app.screen().layout_nodes();
-        let found = nodes.iter().find(|node| node.test_id.as_deref() == Some(id));
+        let found = nodes
+            .iter()
+            .find(|node| node.test_id.as_deref() == Some(id));
         found.unwrap_or_else(|| panic!("no {id}")).id
     }
 
@@ -311,8 +313,15 @@ fn a_hover_a_wheel_and_a_list_scroll_send_nothing_to_tsx() {
     let at = top(&run);
     run.app.scroll("id:map-entry >> nth=2", px(40.0)).unwrap();
     run.wait();
-    assert!(run.node("map-entry") != first || top(&run) != at, "the list scrolled");
-    assert_eq!(run.updates(), before, "shelf, crumbs, map, menu, inspector, question");
+    assert!(
+        run.node("map-entry") != first || top(&run) != at,
+        "the list scrolled"
+    );
+    assert_eq!(
+        run.updates(),
+        before,
+        "shelf, crumbs, map, menu, inspector, question"
+    );
 }
 
 #[test]
@@ -324,7 +333,11 @@ fn a_scan_step_that_changes_only_the_status_sends_only_the_shelf() {
     run.until("the status", |run| run.shows("123.0 MB observed"));
     let after = run.updates();
     let sent: [u64; 6] = std::array::from_fn(|i| after[i] - before[i]);
-    assert_eq!(sent, [1, 0, 0, 0, 0, 0], "shelf, crumbs, map, menu, inspector, question");
+    assert_eq!(
+        sent,
+        [1, 0, 0, 0, 0, 0],
+        "shelf, crumbs, map, menu, inspector, question"
+    );
 }
 
 #[test]
@@ -355,12 +368,20 @@ fn a_held_trash_answer_does_not_answer_the_next_question() {
     assert_ne!(first, second);
     run.release(held);
     assert!(run.file("notes.txt"), "the held answer moved the file");
-    assert_eq!(run.count("disk-confirm"), 1, "the next question still waits");
+    assert_eq!(
+        run.count("disk-confirm"),
+        1,
+        "the next question still waits"
+    );
     // A call that names the earlier question does nothing either way.
     run.poke(Poke::Answer(first, true));
     assert!(run.file("notes.txt"), "a late answer moved the file");
     run.poke(Poke::Answer(first, false));
-    assert_eq!(run.count("disk-confirm"), 1, "a late Keep dropped the question");
+    assert_eq!(
+        run.count("disk-confirm"),
+        1,
+        "a late Keep dropped the question"
+    );
     run.poke(Poke::Answer(second, true));
     run.until("the move", |run| !run.file("notes.txt"));
     assert!(run.trashed("notes.txt"));
@@ -396,12 +417,20 @@ fn a_held_crumb_does_nothing_after_the_folder_changed() {
     let mut run = launch();
     run.open();
     run.poke(Poke::Enter(run.root.join("photos")));
-    run.until("the photos", |run| run.count("map-crumb-1") == 1 && run.shows("img1.png"));
+    run.until("the photos", |run| {
+        run.count("map-crumb-1") == 1 && run.shows("img1.png")
+    });
     let held = run.hold("map-crumb-1");
     // Two levels down another branch: the same button now names "projects".
     run.poke(Poke::Enter(run.root.join("projects/deep")));
-    run.until("the other branch", |run| run.count("map-crumb-2") == 1 && run.shows("notes.md"));
-    assert_eq!(run.target("map-crumb-1"), held, "the button under the press stays");
+    run.until("the other branch", |run| {
+        run.count("map-crumb-2") == 1 && run.shows("notes.md")
+    });
+    assert_eq!(
+        run.target("map-crumb-1"),
+        held,
+        "the button under the press stays"
+    );
     let before = run.look().1;
     run.release(held);
     assert_eq!(run.look().1, before, "the held crumb changed the folder");
@@ -415,9 +444,18 @@ fn a_held_review_cleanup_asks_about_neither_item_after_another_was_selected() {
     let held = run.hold("map-trash");
     run.select("photos");
     run.until("the other selection", |run| run.shows("photos"));
-    assert_eq!(run.target("map-trash"), held, "the button under the press stays");
+    assert_eq!(
+        run.target("map-trash"),
+        held,
+        "the button under the press stays"
+    );
     run.release(held);
-    assert_eq!(run.count("disk-confirm"), 0, "a question for {:?}", run.app.screen().texts());
+    assert_eq!(
+        run.count("disk-confirm"),
+        0,
+        "a question for {:?}",
+        run.app.screen().texts()
+    );
 }
 
 #[test]
@@ -430,14 +468,22 @@ fn the_filter_keeps_its_text_and_held_buttons_stay_over_a_scan_step() {
     let field = run.node("map-filter-input");
     run.press("map-mode-1");
     run.poke(Poke::Bytes(5_000_000));
-    assert_eq!(run.node("map-filter-input"), field, "the field was made again");
+    assert_eq!(
+        run.node("map-filter-input"),
+        field,
+        "the field was made again"
+    );
     let typed = run.app.screen().input_field_text("id:map-filter-input");
-    assert_eq!(typed.unwrap().as_deref(), Some("img"));
+    assert_eq!(typed.unwrap(), Some("img"));
     // A held Scan again over a scan step still scans.
     run.poke(Poke::HoldScan);
     let held = run.hold("disk-rescan");
     run.poke(Poke::Bytes(9_000_000));
-    assert_eq!(run.target("disk-rescan"), held, "the button under the press was made again");
+    assert_eq!(
+        run.target("disk-rescan"),
+        held,
+        "the button under the press was made again"
+    );
     run.release(held);
     run.until("the scan", |run| run.count("disk-cancel") == 1);
     let held = run.hold("disk-cancel");
@@ -486,7 +532,11 @@ fn a_held_kill_does_not_answer_the_next_question_and_kills_once() {
     run.key("x");
     run.until("the next question", |run| run.count("confirm-kill") == 1);
     // New buttons: the press that began on the first question has nothing to end on.
-    assert_ne!(run.target("confirm-kill"), held, "the next question has new buttons");
+    assert_ne!(
+        run.target("confirm-kill"),
+        held,
+        "the next question has new buttons"
+    );
     let next = run.target("confirm-kill");
     run.release(next);
     assert_eq!(kills(), [], "the held Kill answered the next question");
