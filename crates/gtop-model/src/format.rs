@@ -14,8 +14,22 @@ pub fn now() -> f64 {
         .unwrap_or_default()
         .as_secs_f64();
     #[cfg(any(test, feature = "test-data"))]
-    let now = now + SKIPPED.load(std::sync::atomic::Ordering::SeqCst) as f64;
+    let now = match FROZEN.load(std::sync::atomic::Ordering::SeqCst) {
+        0 => now,
+        frozen => frozen as f64,
+    } + SKIPPED.load(std::sync::atomic::Ordering::SeqCst) as f64;
     now
+}
+
+/// The time the clock of [`now`] stands at, or zero while it runs.
+#[cfg(any(test, feature = "test-data"))]
+static FROZEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Stops the clock of [`now`] at `at`: only a skip moves it from then on, so a test
+/// writes the same times in every run and no time passes between two samples.
+#[cfg(any(test, feature = "test-data"))]
+pub fn stop_clock(at: u64) {
+    FROZEN.store(at, std::sync::atomic::Ordering::SeqCst);
 }
 
 /// The seconds tests moved the clock of [`now`] on.

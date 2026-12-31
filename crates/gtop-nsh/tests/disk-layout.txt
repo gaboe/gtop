@@ -37,6 +37,7 @@ disk-status x1|1091.0 852.0 378.0 37.0|bg None border [0pt, 0pt, 0pt, 0pt] [0000
 DISK TREEMAP|10.0 20.0 127.0 12.0|868684ff 10 700 Archivo Labels 0
 Back to Top · D|1376.0 20.0 83.0 12.0|e8e6dfff 10 700 Archivo Labels 0
 SCAN|19.0 69.0 39.0 12.0|868684ff 10 700 Archivo Labels 0
+/private/tmp/gtop-disk-layout|66.0 68.0 959.0 14.0|e8e6dfff 12 400 JetBrains Mono 0
 Change… · S|1044.0 69.0 61.0 12.0|e8e6dfff 10 700 Archivo Labels 0
 Complete · #.# MB observed · # unreadable|1128.0 69.0 226.0 12.0|868684ff 10 400 JetBrains Mono 0
 Scan again · R|1373.0 69.0 77.0 12.0|e8e6dfff 10 700 Archivo Labels 0
@@ -60,6 +61,7 @@ Media|305.0 804.0 28.0 12.0|868684ff 10 400 JetBrains Mono 0
 Documents|350.0 804.0 50.0 12.0|868684ff 10 400 JetBrains Mono 0
 Cache|417.0 804.0 28.0 12.0|868684ff 10 400 JetBrains Mono 0
 Unknown kind|462.0 804.0 66.0 12.0|868684ff 10 400 JetBrains Mono 0
+//// Rebuildable or reclaimable · inspect before cleanup|534.0 804.0 308.0 12.0|868684ff 10 400 JetBrains Mono 0
 Keys · ?|1027.0 868.0 44.0 12.0|e8e6dfff 10 700 Archivo Labels 0
 SELECTION|1103.0 117.0 354.0 12.0|868684ff 10 700 Archivo Labels 0
 Click a tile or choose a folder below.|1103.0 129.0 354.0 14.0|e8e6dfff 12 400 JetBrains Mono 0
@@ -398,6 +400,7 @@ disk-status x1|1091.0 852.0 378.0 37.0|bg None border [0pt, 0pt, 0pt, 0pt] [0000
 DISK TREEMAP|10.0 20.0 127.0 12.0|868684ff 10 700 Archivo Labels 0
 Back to Top · D|1376.0 20.0 83.0 12.0|e8e6dfff 10 700 Archivo Labels 0
 SCAN|19.0 69.0 39.0 12.0|868684ff 10 700 Archivo Labels 0
+/private/tmp/gtop-disk-layout|66.0 68.0 959.0 14.0|e8e6dfff 12 400 JetBrains Mono 0
 Change… · S|1044.0 69.0 61.0 12.0|e8e6dfff 10 700 Archivo Labels 0
 Complete · #.# MB observed · # unreadable|1128.0 69.0 226.0 12.0|868684ff 10 400 JetBrains Mono 0
 Scan again · R|1373.0 69.0 77.0 12.0|e8e6dfff 10 700 Archivo Labels 0
@@ -421,9 +424,11 @@ Media|305.0 804.0 28.0 12.0|868684ff 10 400 JetBrains Mono 0
 Documents|350.0 804.0 50.0 12.0|868684ff 10 400 JetBrains Mono 0
 Cache|417.0 804.0 28.0 12.0|868684ff 10 400 JetBrains Mono 0
 Unknown kind|462.0 804.0 66.0 12.0|868684ff 10 400 JetBrains Mono 0
+//// Rebuildable or reclaimable · inspect before cleanup|534.0 804.0 308.0 12.0|868684ff 10 400 JetBrains Mono 0
 Keys · ?|1027.0 868.0 44.0 12.0|e8e6dfff 10 700 Archivo Labels 0
 SELECTION|1103.0 117.0 354.0 12.0|868684ff 10 700 Archivo Labels 0
 notes.txt|1103.0 129.0 354.0 29.0|e8e6dfff 24 400 Archivo Display 0
+/private/tmp/gtop-disk-layout/notes.txt|1103.0 158.0 354.0 12.0|e8e6dfff 10 400 JetBrains Mono 0
 ##.# KB|1103.0 170.0 162.0 42.0|2f2517ff 42 900 Doto Display 0
 ##.# KB|1103.0 170.0 354.0 42.0|ffb000ff 42 900 Doto Display 0
 ##### bytes|1103.0 212.0 354.0 13.0|e8e6dfff 11 400 JetBrains Mono 0
@@ -784,6 +789,7 @@ disk-status x1|1091.0 852.0 378.0 37.0|bg None border [0pt, 0pt, 0pt, 0pt] [0000
 DISK TREEMAP|10.0 20.0 127.0 12.0|868684ff 10 700 Archivo Labels 0
 Back to Top · D|1376.0 20.0 83.0 12.0|e8e6dfff 10 700 Archivo Labels 0
 SCAN|19.0 69.0 39.0 12.0|868684ff 10 700 Archivo Labels 0
+/private/tmp/gtop-disk-layout|66.0 68.0 959.0 14.0|e8e6dfff 12 400 JetBrains Mono 0
 Change… · S|1044.0 69.0 61.0 12.0|e8e6dfff 10 700 Archivo Labels 0
 Complete · #.# MB observed · # unreadable|1128.0 69.0 226.0 12.0|868684ff 10 400 JetBrains Mono 0
 Scan again · R|1373.0 69.0 77.0 12.0|e8e6dfff 10 700 Archivo Labels 0
@@ -807,9 +813,11 @@ Media|305.0 804.0 28.0 12.0|868684ff 10 400 JetBrains Mono 0
 Documents|350.0 804.0 50.0 12.0|868684ff 10 400 JetBrains Mono 0
 Cache|417.0 804.0 28.0 12.0|868684ff 10 400 JetBrains Mono 0
 Unknown kind|462.0 804.0 66.0 12.0|868684ff 10 400 JetBrains Mono 0
+//// Rebuildable or reclaimable · inspect before cleanup|534.0 804.0 308.0 12.0|868684ff 10 400 JetBrains Mono 0
 Keys · ?|1027.0 868.0 44.0 12.0|e8e6dfff 10 700 Archivo Labels 0
 SELECTION|1103.0 117.0 354.0 12.0|868684ff 10 700 Archivo Labels 0
 notes.txt|1103.0 129.0 354.0 29.0|e8e6dfff 24 400 Archivo Display 0
+/private/tmp/gtop-disk-layout/notes.txt|1103.0 158.0 354.0 12.0|e8e6dfff 10 400 JetBrains Mono 0
 ##.# KB|1103.0 170.0 162.0 42.0|2f2517ff 42 900 Doto Display 0
 ##.# KB|1103.0 170.0 354.0 42.0|ffb000ff 42 900 Doto Display 0
 ##### bytes|1103.0 212.0 354.0 13.0|e8e6dfff 11 400 JetBrains Mono 0
@@ -1174,6 +1182,7 @@ disk-status x1|1091.0 852.0 378.0 37.0|bg None border [0pt, 0pt, 0pt, 0pt] [0000
 DISK TREEMAP|10.0 20.0 127.0 12.0|868684ff 10 700 Archivo Labels 0
 Back to Top · D|1376.0 20.0 83.0 12.0|e8e6dfff 10 700 Archivo Labels 0
 SCAN|19.0 69.0 39.0 12.0|868684ff 10 700 Archivo Labels 0
+/private/tmp/gtop-disk-layout|66.0 68.0 959.0 14.0|e8e6dfff 12 400 JetBrains Mono 0
 Change… · S|1044.0 69.0 61.0 12.0|e8e6dfff 10 700 Archivo Labels 0
 Complete · #.# MB observed · # unreadable|1128.0 69.0 226.0 12.0|868684ff 10 400 JetBrains Mono 0
 Scan again · R|1373.0 69.0 77.0 12.0|e8e6dfff 10 700 Archivo Labels 0
@@ -1197,6 +1206,7 @@ Media|305.0 804.0 28.0 12.0|868684ff 10 400 JetBrains Mono 0
 Documents|350.0 804.0 50.0 12.0|868684ff 10 400 JetBrains Mono 0
 Cache|417.0 804.0 28.0 12.0|868684ff 10 400 JetBrains Mono 0
 Unknown kind|462.0 804.0 66.0 12.0|868684ff 10 400 JetBrains Mono 0
+//// Rebuildable or reclaimable · inspect before cleanup|534.0 804.0 308.0 12.0|868684ff 10 400 JetBrains Mono 0
 Keys · ?|1027.0 868.0 44.0 12.0|e8e6dfff 10 700 Archivo Labels 0
 SELECTION|1103.0 117.0 354.0 12.0|868684ff 10 700 Archivo Labels 0
 Other · ### items|1103.0 129.0 354.0 14.0|e8e6dfff 12 400 JetBrains Mono 0
@@ -1538,6 +1548,7 @@ disk-status x1|1091.0 852.0 378.0 37.0|bg None border [0pt, 0pt, 0pt, 0pt] [0000
 DISK TREEMAP|10.0 20.0 127.0 12.0|868684ff 10 700 Archivo Labels 0
 Back to Top · D|1376.0 20.0 83.0 12.0|e8e6dfff 10 700 Archivo Labels 0
 SCAN|19.0 69.0 39.0 12.0|868684ff 10 700 Archivo Labels 0
+/private/tmp/gtop-disk-layout|66.0 68.0 959.0 14.0|e8e6dfff 12 400 JetBrains Mono 0
 Change… · S|1044.0 69.0 61.0 12.0|e8e6dfff 10 700 Archivo Labels 0
 Complete · #.# MB observed · # unreadable|1128.0 69.0 226.0 12.0|868684ff 10 400 JetBrains Mono 0
 Scan again · R|1373.0 69.0 77.0 12.0|e8e6dfff 10 700 Archivo Labels 0
@@ -1561,6 +1572,7 @@ Media|305.0 804.0 28.0 12.0|868684ff 10 400 JetBrains Mono 0
 Documents|350.0 804.0 50.0 12.0|868684ff 10 400 JetBrains Mono 0
 Cache|417.0 804.0 28.0 12.0|868684ff 10 400 JetBrains Mono 0
 Unknown kind|462.0 804.0 66.0 12.0|868684ff 10 400 JetBrains Mono 0
+//// Rebuildable or reclaimable · inspect before cleanup|534.0 804.0 308.0 12.0|868684ff 10 400 JetBrains Mono 0
 Keys · ?|1027.0 868.0 44.0 12.0|e8e6dfff 10 700 Archivo Labels 0
 SELECTION|1103.0 117.0 354.0 12.0|868684ff 10 700 Archivo Labels 0
 Other · ### items|1103.0 129.0 354.0 14.0|e8e6dfff 12 400 JetBrains Mono 0
@@ -1920,6 +1932,7 @@ disk-status x1|1091.0 852.0 378.0 37.0|bg None border [0pt, 0pt, 0pt, 0pt] [0000
 DISK TREEMAP|10.0 20.0 127.0 12.0|868684ff 10 700 Archivo Labels 0
 Back to Top · D|1376.0 20.0 83.0 12.0|e8e6dfff 10 700 Archivo Labels 0
 SCAN|19.0 69.0 39.0 12.0|868684ff 10 700 Archivo Labels 0
+/private/tmp/gtop-disk-layout|66.0 68.0 959.0 14.0|e8e6dfff 12 400 JetBrains Mono 0
 Change… · S|1044.0 69.0 61.0 12.0|e8e6dfff 10 700 Archivo Labels 0
 Complete · #.# MB observed · # unreadable|1128.0 69.0 226.0 12.0|868684ff 10 400 JetBrains Mono 0
 Scan again · R|1373.0 69.0 77.0 12.0|e8e6dfff 10 700 Archivo Labels 0
@@ -1943,6 +1956,7 @@ Media|305.0 804.0 28.0 12.0|868684ff 10 400 JetBrains Mono 0
 Documents|350.0 804.0 50.0 12.0|868684ff 10 400 JetBrains Mono 0
 Cache|417.0 804.0 28.0 12.0|868684ff 10 400 JetBrains Mono 0
 Unknown kind|462.0 804.0 66.0 12.0|868684ff 10 400 JetBrains Mono 0
+//// Rebuildable or reclaimable · inspect before cleanup|534.0 804.0 308.0 12.0|868684ff 10 400 JetBrains Mono 0
 Keys · ?|1027.0 868.0 44.0 12.0|e8e6dfff 10 700 Archivo Labels 0
 VIEW OPTIONS|795.0 191.0 274.0 12.0|868684ff 10 700 Archivo Labels 0
 Fewer levels    [    depth #|855.0 219.0 154.0 12.0|e8e6dfff 10 700 Archivo Labels 0
@@ -2307,6 +2321,7 @@ disk-status x1|1091.0 852.0 378.0 37.0|bg None border [0pt, 0pt, 0pt, 0pt] [0000
 DISK TREEMAP|10.0 20.0 127.0 12.0|868684ff 10 700 Archivo Labels 0
 Back to Top · D|1376.0 20.0 83.0 12.0|e8e6dfff 10 700 Archivo Labels 0
 SCAN|19.0 69.0 39.0 12.0|868684ff 10 700 Archivo Labels 0
+/private/tmp/gtop-disk-layout|66.0 68.0 959.0 14.0|e8e6dfff 12 400 JetBrains Mono 0
 Change… · S|1044.0 69.0 61.0 12.0|e8e6dfff 10 700 Archivo Labels 0
 Complete · #.# MB observed · # unreadable|1128.0 69.0 226.0 12.0|868684ff 10 400 JetBrains Mono 0
 Scan again · R|1373.0 69.0 77.0 12.0|e8e6dfff 10 700 Archivo Labels 0
@@ -2330,6 +2345,7 @@ Media|305.0 804.0 28.0 12.0|868684ff 10 400 JetBrains Mono 0
 Documents|350.0 804.0 50.0 12.0|868684ff 10 400 JetBrains Mono 0
 Cache|417.0 804.0 28.0 12.0|868684ff 10 400 JetBrains Mono 0
 Unknown kind|462.0 804.0 66.0 12.0|868684ff 10 400 JetBrains Mono 0
+//// Rebuildable or reclaimable · inspect before cleanup|534.0 804.0 308.0 12.0|868684ff 10 400 JetBrains Mono 0
 Keys · ?|1027.0 868.0 44.0 12.0|e8e6dfff 10 700 Archivo Labels 0
 KEYBOARD|795.0 191.0 274.0 12.0|868684ff 10 700 Archivo Labels 0
 Arrows / HJKL   Select a tile|795.0 209.0 274.0 12.0|868684ff 10 400 JetBrains Mono 0
@@ -2704,6 +2720,7 @@ disk-status x1|1091.0 852.0 378.0 37.0|bg None border [0pt, 0pt, 0pt, 0pt] [0000
 DISK TREEMAP|10.0 20.0 127.0 12.0|868684ff 10 700 Archivo Labels 0
 Back to Top · D|1376.0 20.0 83.0 12.0|e8e6dfff 10 700 Archivo Labels 0
 SCAN|19.0 69.0 39.0 12.0|868684ff 10 700 Archivo Labels 0
+/private/tmp/gtop-disk-layout|66.0 68.0 959.0 14.0|e8e6dfff 12 400 JetBrains Mono 0
 Change… · S|1044.0 69.0 61.0 12.0|e8e6dfff 10 700 Archivo Labels 0
 Complete · #.# MB observed · # unreadable|1128.0 69.0 226.0 12.0|868684ff 10 400 JetBrains Mono 0
 Scan again · R|1373.0 69.0 77.0 12.0|e8e6dfff 10 700 Archivo Labels 0
@@ -2727,6 +2744,7 @@ Media|305.0 809.0 28.0 12.0|868684ff 10 400 JetBrains Mono 0
 Documents|350.0 809.0 50.0 12.0|868684ff 10 400 JetBrains Mono 0
 Cache|417.0 809.0 28.0 12.0|868684ff 10 400 JetBrains Mono 0
 Unknown kind|462.0 809.0 66.0 12.0|868684ff 10 400 JetBrains Mono 0
+//// Rebuildable or reclaimable · inspect before cleanup|534.0 809.0 308.0 12.0|868684ff 10 400 JetBrains Mono 0
 ###### matched bytes · ####### scan bytes · Enter applies|10.0 821.0 1072.0 12.0|868684ff 10 400 JetBrains Mono 0
 Keys · ?|1027.0 868.0 44.0 12.0|e8e6dfff 10 700 Archivo Labels 0
 SELECTION|1103.0 117.0 354.0 12.0|868684ff 10 700 Archivo Labels 0
@@ -3066,6 +3084,7 @@ disk-status x1|1091.0 852.0 378.0 37.0|bg None border [0pt, 0pt, 0pt, 0pt] [0000
 DISK TREEMAP|10.0 20.0 127.0 12.0|868684ff 10 700 Archivo Labels 0
 Back to Top · D|1376.0 20.0 83.0 12.0|e8e6dfff 10 700 Archivo Labels 0
 SCAN|19.0 69.0 39.0 12.0|868684ff 10 700 Archivo Labels 0
+/private/tmp/gtop-disk-layout|66.0 68.0 959.0 14.0|e8e6dfff 12 400 JetBrains Mono 0
 Change… · S|1044.0 69.0 61.0 12.0|e8e6dfff 10 700 Archivo Labels 0
 Complete · #.# MB observed · # unreadable|1128.0 69.0 226.0 12.0|868684ff 10 400 JetBrains Mono 0
 Scan again · R|1373.0 69.0 77.0 12.0|e8e6dfff 10 700 Archivo Labels 0
@@ -3089,6 +3108,7 @@ Media|305.0 804.0 28.0 12.0|868684ff 10 400 JetBrains Mono 0
 Documents|350.0 804.0 50.0 12.0|868684ff 10 400 JetBrains Mono 0
 Cache|417.0 804.0 28.0 12.0|868684ff 10 400 JetBrains Mono 0
 Unknown kind|462.0 804.0 66.0 12.0|868684ff 10 400 JetBrains Mono 0
+//// Rebuildable or reclaimable · inspect before cleanup|534.0 804.0 308.0 12.0|868684ff 10 400 JetBrains Mono 0
 Keys · ?|1027.0 868.0 44.0 12.0|e8e6dfff 10 700 Archivo Labels 0
 SELECTION|1103.0 117.0 354.0 12.0|868684ff 10 700 Archivo Labels 0
 Other · ### items|1103.0 129.0 354.0 14.0|e8e6dfff 12 400 JetBrains Mono 0
@@ -3419,6 +3439,8 @@ disk-status x1|1091.0 857.0 378.0 32.0|bg None border [0pt, 0pt, 0pt, 0pt] [0000
 DISK TREEMAP|10.0 20.0 127.0 12.0|868684ff 10 700 Archivo Labels 0
 Back to Top · D|1376.0 20.0 83.0 12.0|e8e6dfff 10 700 Archivo Labels 0
 SCAN|19.0 69.0 39.0 12.0|868684ff 10 700 Archivo Labels 0
+/private/tmp/gtop-disk-layout|66.0 68.0 792.0 14.0|e8e6dfff 12 400 JetBrains Mono 0
+/private/tmp/gtop-disk-layout|1103.0 187.0 354.0 12.0|e8e6dfff 10 400 JetBrains Mono 0
 Change… · S|877.0 69.0 61.0 12.0|e8e6dfff 10 700 Archivo Labels 0
 Scanning · partial sizes · #.# B observed · # unreadable|961.0 69.0 308.0 12.0|868684ff 10 400 JetBrains Mono 0
 Cancel · C|1288.0 69.0 55.0 12.0|e8e6dfff 10 700 Archivo Labels 0
@@ -3443,6 +3465,7 @@ Media|305.0 804.0 28.0 12.0|868684ff 10 400 JetBrains Mono 0
 Documents|350.0 804.0 50.0 12.0|868684ff 10 400 JetBrains Mono 0
 Cache|417.0 804.0 28.0 12.0|868684ff 10 400 JetBrains Mono 0
 Unknown kind|462.0 804.0 66.0 12.0|868684ff 10 400 JetBrains Mono 0
+//// Rebuildable or reclaimable · inspect before cleanup|534.0 804.0 308.0 12.0|868684ff 10 400 JetBrains Mono 0
 Keys · ?|1027.0 868.0 44.0 12.0|e8e6dfff 10 700 Archivo Labels 0
 Scanning · partial sizes|1103.0 119.0 354.0 12.0|868684ff 10 700 Archivo Labels 0
 #.# B · # items|1103.0 137.0 354.0 14.0|e8e6dfff 12 400 JetBrains Mono 0
@@ -3610,6 +3633,7 @@ disk-status x1|1091.0 852.0 378.0 37.0|bg None border [0pt, 0pt, 0pt, 0pt] [0000
 DISK TREEMAP|10.0 20.0 127.0 12.0|868684ff 10 700 Archivo Labels 0
 Back to Top · D|1376.0 20.0 83.0 12.0|e8e6dfff 10 700 Archivo Labels 0
 SCAN|19.0 69.0 39.0 12.0|868684ff 10 700 Archivo Labels 0
+/private/tmp/gtop-disk-layout|66.0 68.0 954.0 14.0|e8e6dfff 12 400 JetBrains Mono 0
 Change… · S|1039.0 69.0 61.0 12.0|e8e6dfff 10 700 Archivo Labels 0
 Complete · ##.# MB observed · # unreadable|1123.0 69.0 231.0 12.0|868684ff 10 400 JetBrains Mono 0
 Scan again · R|1373.0 69.0 77.0 12.0|e8e6dfff 10 700 Archivo Labels 0
@@ -3633,6 +3657,7 @@ Media|305.0 804.0 28.0 12.0|868684ff 10 400 JetBrains Mono 0
 Documents|350.0 804.0 50.0 12.0|868684ff 10 400 JetBrains Mono 0
 Cache|417.0 804.0 28.0 12.0|868684ff 10 400 JetBrains Mono 0
 Unknown kind|462.0 804.0 66.0 12.0|868684ff 10 400 JetBrains Mono 0
+//// Rebuildable or reclaimable · inspect before cleanup|534.0 804.0 308.0 12.0|868684ff 10 400 JetBrains Mono 0
 Keys · ?|1027.0 868.0 44.0 12.0|e8e6dfff 10 700 Archivo Labels 0
 SELECTION|1103.0 117.0 354.0 12.0|868684ff 10 700 Archivo Labels 0
 Click a tile or choose a folder below.|1103.0 129.0 354.0 14.0|e8e6dfff 12 400 JetBrains Mono 0
@@ -3640,6 +3665,7 @@ WORTH A LOOK · W|1103.0 157.0 354.0 12.0|868684ff 10 700 Archivo Labels 0
 target|1108.0 179.0 37.0 13.0|e8e6dfff 11 400 JetBrains Mono 0
 ##.# MB|1409.0 179.0 43.0 13.0|e8e6dfff 11 400 JetBrains Mono 0
 build output · inspect before cleanup|1108.0 192.0 344.0 12.0|868684ff 10 400 JetBrains Mono 0
+/private/tmp/gtop-disk-layout/projects/gtop/target|1108.0 204.0 344.0 11.0|e8e6dfff 9 400 JetBrains Mono 0
 FOLDERS AND FILES|1103.0 257.0 354.0 12.0|868684ff 10 700 Archivo Labels 0
 Code · projects · ##.# MB|1107.0 281.0 152.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
 Code · gtop · ##.# MB|1117.0 307.0 128.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
@@ -3917,6 +3943,1265 @@ box 1731.0 1103.0  354.0   26.0
 box 1737.0 1107.0  200.0   14.0
 box 1757.0 1103.0  354.0   26.0
 box 1763.0 1107.0  200.0   14.0
+== file count mode
+disk x1|0.0 0.0 1480.0 900.0|bg Some(0b0c0dff) border [0pt, 0pt, 0pt, 0pt] [000000ff, 000000ff, 000000ff, 000000ff]
+controls-top x1|1365.0 10.0 105.0 32.0|bg None border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+controls-scan-shelf x1|10.0 50.0 1460.0 50.0|bg Some(141618ff) border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+disk-root x1|66.0 68.0 954.0 14.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+controls-source x1|1028.0 59.0 83.0 32.0|bg None border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+controls-scan-status x1|1123.0 69.0 231.0 12.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+disk-rescan x1|1362.0 59.0 99.0 32.0|bg None border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+controls-navigation x1|10.0 108.0 1072.0 46.0|bg Some(141618ff) border [1pt, 1pt, 1pt, 1pt] [2c2e2fff, 2c2e2fff, 2c2e2fff, 2c2e2fff]
+map-back x1|17.0 115.0 44.0 32.0|bg None border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+map-forward x1|65.0 115.0 61.0 32.0|bg None border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+controls-up x1|130.0 115.0 33.0 32.0|bg None border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+map-crumb-0 x1|167.0 115.0 110.0 32.0|bg None border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+map-siblings-0 x1|281.0 115.0 28.0 32.0|bg None border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+map-mode-0 x1|80.0 163.0 48.0 32.0|bg Some(141618ff) border [0pt, 0pt, 0pt, 0pt] [434545ff, 434545ff, 434545ff, 434545ff]
+map-mode-1 x1|128.0 163.0 75.0 32.0|bg Some(5c4a2dff) border [0pt, 0pt, 0pt, 0pt] [434545ff, 434545ff, 434545ff, 434545ff]
+map-mode-2 x1|203.0 163.0 37.0 32.0|bg Some(141618ff) border [0pt, 0pt, 0pt, 0pt] [434545ff, 434545ff, 434545ff, 434545ff]
+map-filter x1|788.0 163.0 220.0 32.0|bg Some(020303ff) border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+map-filter-input x1|799.0 172.0 198.0 14.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+controls-view x1|1016.0 163.0 66.0 32.0|bg None border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+map-hint x1|10.0 204.0 1072.0 12.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+disk-treemap x1|11.0 225.0 1070.0 570.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+map-kind-legend x1|10.0 804.0 1072.0 12.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+map-matched x1|10.0 816.0 1072.0 17.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+map-hover-path x1|10.0 833.0 1072.0 17.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+controls-help x1|1016.0 858.0 66.0 32.0|bg None border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+disk-inspector x1|1090.0 108.0 380.0 782.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+disk-inspector-resize x1|1090.0 108.0 1.0 782.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+disk-screws x1|1091.0 109.0 378.0 780.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+disk-body x1|1091.0 109.0 378.0 743.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+disk-selection x1|1103.0 109.0 354.0 42.0|bg None border [0pt, 0pt, 0pt, 0pt] [000000ff, 000000ff, 000000ff, 000000ff]
+disk-findings x1|1103.0 175.0 354.0 76.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+disk-finding x1|1103.0 175.0 354.0 76.0|bg Some(141618ff) border [1pt, 1pt, 1pt, 1pt] [2c2e2fff, 2c2e2fff, 2c2e2fff, 2c2e2fff]
+map-folder-list x1|1103.0 275.0 354.0 496.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+map-entry x58|1103.0 275.0 354.0 26.0|bg Some(141618ff) border [0pt, 0pt, 0pt, 0pt] [000000ff, 000000ff, 000000ff, 000000ff]
+disk-volume x1|1103.0 777.0 354.0 75.0|bg None border [1pt, 0pt, 0pt, 0pt] [2c2e2fff, 2c2e2fff, 2c2e2fff, 2c2e2fff]
+disk-status x1|1091.0 852.0 378.0 37.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+DISK TREEMAP|10.0 20.0 127.0 12.0|868684ff 10 700 Archivo Labels 0
+Back to Top · D|1376.0 20.0 83.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+SCAN|19.0 69.0 39.0 12.0|868684ff 10 700 Archivo Labels 0
+/private/tmp/gtop-disk-layout|66.0 68.0 954.0 14.0|e8e6dfff 12 400 JetBrains Mono 0
+Change… · S|1039.0 69.0 61.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+Complete · ##.# MB observed · # unreadable|1123.0 69.0 231.0 12.0|868684ff 10 400 JetBrains Mono 0
+Scan again · R|1373.0 69.0 77.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+Back|28.0 125.0 22.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+Forward|76.0 125.0 39.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+Up|141.0 125.0 11.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+gtop-disk-layout|178.0 125.0 88.0 12.0|e8e6dfff 12 400 JetBrains Mono 0
+▾|292.0 125.0 6.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+MAP BY|10.0 173.0 61.0 12.0|868684ff 10 700 Archivo Labels 0
+Space|90.0 173.0 28.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+File count|138.0 173.0 55.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+Age|213.0 173.0 17.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+View · V|1027.0 173.0 44.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+Area = file count · empty entries stay in the list|10.0 204.0 1072.0 12.0|868684ff 10 400 JetBrains Mono 0
+Code|21.0 804.0 22.0 12.0|868684ff 10 400 JetBrains Mono 0
+Agent scratch|60.0 804.0 72.0 12.0|868684ff 10 400 JetBrains Mono 0
+Toolchains|149.0 804.0 55.0 12.0|868684ff 10 400 JetBrains Mono 0
+Synced|221.0 804.0 33.0 12.0|868684ff 10 400 JetBrains Mono 0
+Git|271.0 804.0 17.0 12.0|868684ff 10 400 JetBrains Mono 0
+Media|305.0 804.0 28.0 12.0|868684ff 10 400 JetBrains Mono 0
+Documents|350.0 804.0 50.0 12.0|868684ff 10 400 JetBrains Mono 0
+Cache|417.0 804.0 28.0 12.0|868684ff 10 400 JetBrains Mono 0
+Unknown kind|462.0 804.0 66.0 12.0|868684ff 10 400 JetBrains Mono 0
+//// Rebuildable or reclaimable · inspect before cleanup|534.0 804.0 308.0 12.0|868684ff 10 400 JetBrains Mono 0
+Keys · ?|1027.0 868.0 44.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+SELECTION|1103.0 117.0 354.0 12.0|868684ff 10 700 Archivo Labels 0
+Click a tile or choose a folder below.|1103.0 129.0 354.0 14.0|e8e6dfff 12 400 JetBrains Mono 0
+WORTH A LOOK · W|1103.0 157.0 354.0 12.0|868684ff 10 700 Archivo Labels 0
+target|1108.0 179.0 37.0 13.0|e8e6dfff 11 400 JetBrains Mono 0
+##.# MB|1409.0 179.0 43.0 13.0|e8e6dfff 11 400 JetBrains Mono 0
+build output · inspect before cleanup|1108.0 192.0 344.0 12.0|868684ff 10 400 JetBrains Mono 0
+/private/tmp/gtop-disk-layout/projects/gtop/target|1108.0 204.0 344.0 11.0|e8e6dfff 9 400 JetBrains Mono 0
+FOLDERS AND FILES|1103.0 257.0 354.0 12.0|868684ff 10 700 Archivo Labels 0
+Code · projects · ##.# MB|1107.0 281.0 152.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Code · gtop · ##.# MB|1117.0 307.0 128.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Code · target · ##.# MB|1127.0 333.0 140.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Code · big · ##.# MB|1137.0 359.0 121.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Code · binary · #.# MB|1137.0 385.0 134.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Code · src · ##.# KB|1127.0 411.0 121.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Code · main.rs · ##.# KB|1137.0 437.0 146.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Code · Cargo.toml · #.# KB|1127.0 463.0 158.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Media · photos · ###.# KB|1107.0 489.0 152.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Media · img#.png · ###.# KB|1117.0 515.0 164.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · notes.txt · ##.# KB|1107.0 541.0 206.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 567.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 593.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 619.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 645.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 671.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 697.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 723.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 749.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 775.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 853.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 879.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 905.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 931.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 957.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 983.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1009.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1035.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1061.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1087.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1113.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1139.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1165.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1191.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1217.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1243.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1269.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1295.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1321.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1347.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1373.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1399.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1425.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1451.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1477.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1503.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1529.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1555.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1581.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1607.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1633.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1659.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1685.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1711.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1737.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1763.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+SCAN VOLUME|1103.0 786.0 354.0 12.0|868684ff 10 700 Archivo Labels 0
+box    0.0    0.0 1480.0  900.0
+box   10.0   10.0 1460.0   32.0
+box   10.0   10.0 1460.0  880.0
+box   10.0 1365.0  105.0   32.0
+box   20.0   10.0  127.0   12.0
+box   20.0 1376.0   83.0   12.0
+box   50.0   10.0 1460.0   50.0
+box   59.0   19.0 1092.0   32.0
+box   59.0 1028.0   83.0   32.0
+box   59.0 1123.0  338.0   32.0
+box   59.0 1362.0   99.0   32.0
+box   68.0   66.0  954.0   14.0
+box   69.0   19.0   39.0   12.0
+box   69.0 1039.0   61.0   12.0
+box   69.0 1123.0  231.0   12.0
+box   69.0 1373.0   77.0   12.0
+box  108.0   10.0 1072.0   46.0
+box  108.0   10.0 1072.0  782.0
+box  108.0   10.0 1460.0  782.0
+box  108.0 1090.0    1.0  782.0
+box  108.0 1090.0    5.0  782.0
+box  108.0 1090.0  380.0  782.0
+box  109.0 1091.0  378.0  743.0
+box  109.0 1091.0  378.0  780.0
+box  109.0 1103.0  354.0   42.0
+box  115.0   17.0   44.0   32.0
+box  115.0   17.0 1058.0   32.0
+box  115.0   65.0   61.0   32.0
+box  115.0  130.0   33.0   32.0
+box  115.0  167.0  110.0   32.0
+box  115.0  281.0   28.0   32.0
+box  117.0 1103.0  354.0   12.0
+box  125.0   28.0   22.0   12.0
+box  125.0   76.0   39.0   12.0
+box  125.0  141.0   11.0   12.0
+box  125.0  178.0   88.0   12.0
+box  125.0  292.0    6.0   12.0
+box  129.0 1103.0  354.0   14.0
+box  157.0 1103.0  354.0   12.0
+box  162.0   10.0 1072.0   34.0
+box  162.0   10.0 1072.0   54.0
+box  162.0   79.0  162.0   34.0
+box  163.0   80.0   48.0   32.0
+box  163.0  128.0   75.0   32.0
+box  163.0  203.0   37.0   32.0
+box  163.0  788.0  220.0   32.0
+box  163.0 1016.0   66.0   32.0
+box  172.0  799.0  198.0   14.0
+box  173.0   10.0   61.0   12.0
+box  173.0   90.0   28.0   12.0
+box  173.0  138.0   55.0   12.0
+box  173.0  213.0   17.0   12.0
+box  173.0 1027.0   44.0   12.0
+box  175.0 1103.0  354.0   76.0
+box  179.0 1108.0   37.0   13.0
+box  179.0 1108.0  344.0   13.0
+box  179.0 1409.0   43.0   13.0
+box  192.0 1108.0  344.0   12.0
+box  204.0   10.0 1072.0   12.0
+box  204.0 1108.0  344.0   11.0
+box  215.0 1108.0  335.0    3.0
+box  215.0 1108.0  344.0    3.0
+box  224.0   10.0 1072.0  572.0
+box  225.0   11.0 1070.0  570.0
+box  257.0 1103.0  354.0   12.0
+box  275.0 1103.0  354.0   26.0
+box  275.0 1103.0  354.0  496.0
+box  281.0 1107.0  152.0   14.0
+box  301.0 1103.0  354.0   26.0
+box  307.0 1117.0  128.0   14.0
+box  327.0 1103.0  354.0   26.0
+box  333.0 1127.0  140.0   14.0
+box  353.0 1103.0  354.0   26.0
+box  359.0 1137.0  121.0   14.0
+box  379.0 1103.0  354.0   26.0
+box  385.0 1137.0  134.0   14.0
+box  405.0 1103.0  354.0   26.0
+box  411.0 1127.0  121.0   14.0
+box  431.0 1103.0  354.0   26.0
+box  437.0 1137.0  146.0   14.0
+box  457.0 1103.0  354.0   26.0
+box  463.0 1127.0  158.0   14.0
+box  483.0 1103.0  354.0   26.0
+box  489.0 1107.0  152.0   14.0
+box  509.0 1103.0  354.0   26.0
+box  515.0 1117.0  164.0   14.0
+box  535.0 1103.0  354.0   26.0
+box  541.0 1107.0  206.0   14.0
+box  561.0 1103.0  354.0   26.0
+box  567.0 1107.0  200.0   14.0
+box  587.0 1103.0  354.0   26.0
+box  593.0 1107.0  200.0   14.0
+box  613.0 1103.0  354.0   26.0
+box  619.0 1107.0  200.0   14.0
+box  639.0 1103.0  354.0   26.0
+box  645.0 1107.0  200.0   14.0
+box  665.0 1103.0  354.0   26.0
+box  671.0 1107.0  200.0   14.0
+box  691.0 1103.0  354.0   26.0
+box  697.0 1107.0  200.0   14.0
+box  717.0 1103.0  354.0   26.0
+box  723.0 1107.0  200.0   14.0
+box  743.0 1103.0  354.0   26.0
+box  749.0 1107.0  200.0   14.0
+box  769.0 1103.0  354.0   26.0
+box  775.0 1107.0  200.0   14.0
+box  777.0 1103.0  354.0   75.0
+box  795.0 1103.0  354.0   26.0
+box  801.0 1107.0  200.0   14.0
+box  804.0   10.0   33.0   12.0
+box  804.0   10.0 1072.0   12.0
+box  804.0   10.0 1072.0   46.0
+box  804.0   21.0   22.0   12.0
+box  804.0   49.0   83.0   12.0
+box  804.0   60.0   72.0   12.0
+box  804.0  138.0   66.0   12.0
+box  804.0  149.0   55.0   12.0
+box  804.0  210.0   44.0   12.0
+box  804.0  221.0   33.0   12.0
+box  804.0  260.0   28.0   12.0
+box  804.0  271.0   17.0   12.0
+box  804.0  294.0   39.0   12.0
+box  804.0  305.0   28.0   12.0
+box  804.0  339.0   61.0   12.0
+box  804.0  350.0   50.0   12.0
+box  804.0  406.0   39.0   12.0
+box  804.0  417.0   28.0   12.0
+box  804.0  451.0   77.0   12.0
+box  804.0  462.0   66.0   12.0
+box  804.0  534.0  308.0   12.0
+box  806.0   10.0    8.0    8.0
+box  806.0   49.0    8.0    8.0
+box  806.0  138.0    8.0    8.0
+box  806.0  210.0    8.0    8.0
+box  806.0  260.0    8.0    8.0
+box  806.0  294.0    8.0    8.0
+box  806.0  339.0    8.0    8.0
+box  806.0  406.0    8.0    8.0
+box  806.0  451.0    8.0    8.0
+box  816.0   10.0 1072.0   17.0
+box  821.0 1103.0  354.0   26.0
+box  827.0 1107.0  200.0   14.0
+box  833.0   10.0 1072.0   17.0
+box  847.0 1103.0  354.0   26.0
+box  852.0 1091.0  378.0   37.0
+box  853.0 1107.0  200.0   14.0
+box  858.0   10.0 1072.0   32.0
+box  858.0 1016.0   66.0   32.0
+box  868.0 1027.0   44.0   12.0
+box  873.0 1103.0  354.0   26.0
+box  879.0 1107.0  200.0   14.0
+box  899.0 1103.0  354.0   26.0
+box  905.0 1107.0  200.0   14.0
+box  925.0 1103.0  354.0   26.0
+box  931.0 1107.0  200.0   14.0
+box  951.0 1103.0  354.0   26.0
+box  957.0 1107.0  200.0   14.0
+box  977.0 1103.0  354.0   26.0
+box  983.0 1107.0  200.0   14.0
+box 1003.0 1103.0  354.0   26.0
+box 1009.0 1107.0  200.0   14.0
+box 1029.0 1103.0  354.0   26.0
+box 1035.0 1107.0  200.0   14.0
+box 1055.0 1103.0  354.0   26.0
+box 1061.0 1107.0  200.0   14.0
+box 1081.0 1103.0  354.0   26.0
+box 1087.0 1107.0  200.0   14.0
+box 1107.0 1103.0  354.0   26.0
+box 1113.0 1107.0  200.0   14.0
+box 1133.0 1103.0  354.0   26.0
+box 1139.0 1107.0  200.0   14.0
+box 1159.0 1103.0  354.0   26.0
+box 1165.0 1107.0  200.0   14.0
+box 1185.0 1103.0  354.0   26.0
+box 1191.0 1107.0  200.0   14.0
+box 1211.0 1103.0  354.0   26.0
+box 1217.0 1107.0  200.0   14.0
+box 1237.0 1103.0  354.0   26.0
+box 1243.0 1107.0  200.0   14.0
+box 1263.0 1103.0  354.0   26.0
+box 1269.0 1107.0  200.0   14.0
+box 1289.0 1103.0  354.0   26.0
+box 1295.0 1107.0  200.0   14.0
+box 1315.0 1103.0  354.0   26.0
+box 1321.0 1107.0  200.0   14.0
+box 1341.0 1103.0  354.0   26.0
+box 1347.0 1107.0  200.0   14.0
+box 1367.0 1103.0  354.0   26.0
+box 1373.0 1107.0  200.0   14.0
+box 1393.0 1103.0  354.0   26.0
+box 1399.0 1107.0  200.0   14.0
+box 1419.0 1103.0  354.0   26.0
+box 1425.0 1107.0  200.0   14.0
+box 1445.0 1103.0  354.0   26.0
+box 1451.0 1107.0  200.0   14.0
+box 1471.0 1103.0  354.0   26.0
+box 1477.0 1107.0  200.0   14.0
+box 1497.0 1103.0  354.0   26.0
+box 1503.0 1107.0  200.0   14.0
+box 1523.0 1103.0  354.0   26.0
+box 1529.0 1107.0  200.0   14.0
+box 1549.0 1103.0  354.0   26.0
+box 1555.0 1107.0  200.0   14.0
+box 1575.0 1103.0  354.0   26.0
+box 1581.0 1107.0  200.0   14.0
+box 1601.0 1103.0  354.0   26.0
+box 1607.0 1107.0  200.0   14.0
+box 1627.0 1103.0  354.0   26.0
+box 1633.0 1107.0  200.0   14.0
+box 1653.0 1103.0  354.0   26.0
+box 1659.0 1107.0  200.0   14.0
+box 1679.0 1103.0  354.0   26.0
+box 1685.0 1107.0  200.0   14.0
+box 1705.0 1103.0  354.0   26.0
+box 1711.0 1107.0  200.0   14.0
+box 1731.0 1103.0  354.0   26.0
+box 1737.0 1107.0  200.0   14.0
+box 1757.0 1103.0  354.0   26.0
+box 1763.0 1107.0  200.0   14.0
+== age mode
+disk x1|0.0 0.0 1480.0 900.0|bg Some(0b0c0dff) border [0pt, 0pt, 0pt, 0pt] [000000ff, 000000ff, 000000ff, 000000ff]
+controls-top x1|1365.0 10.0 105.0 32.0|bg None border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+controls-scan-shelf x1|10.0 50.0 1460.0 50.0|bg Some(141618ff) border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+disk-root x1|66.0 68.0 954.0 14.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+controls-source x1|1028.0 59.0 83.0 32.0|bg None border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+controls-scan-status x1|1123.0 69.0 231.0 12.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+disk-rescan x1|1362.0 59.0 99.0 32.0|bg None border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+controls-navigation x1|10.0 108.0 1072.0 46.0|bg Some(141618ff) border [1pt, 1pt, 1pt, 1pt] [2c2e2fff, 2c2e2fff, 2c2e2fff, 2c2e2fff]
+map-back x1|17.0 115.0 44.0 32.0|bg None border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+map-forward x1|65.0 115.0 61.0 32.0|bg None border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+controls-up x1|130.0 115.0 33.0 32.0|bg None border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+map-crumb-0 x1|167.0 115.0 110.0 32.0|bg None border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+map-siblings-0 x1|281.0 115.0 28.0 32.0|bg None border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+map-mode-0 x1|80.0 163.0 48.0 32.0|bg Some(141618ff) border [0pt, 0pt, 0pt, 0pt] [434545ff, 434545ff, 434545ff, 434545ff]
+map-mode-1 x1|128.0 163.0 75.0 32.0|bg Some(141618ff) border [0pt, 0pt, 0pt, 0pt] [434545ff, 434545ff, 434545ff, 434545ff]
+map-mode-2 x1|203.0 163.0 37.0 32.0|bg Some(5c4a2dff) border [0pt, 0pt, 0pt, 0pt] [434545ff, 434545ff, 434545ff, 434545ff]
+map-filter x1|788.0 163.0 220.0 32.0|bg Some(020303ff) border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+map-filter-input x1|799.0 172.0 198.0 14.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+controls-view x1|1016.0 163.0 66.0 32.0|bg None border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+map-hint x1|10.0 204.0 1072.0 12.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+disk-treemap x1|11.0 225.0 1070.0 570.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+map-kind-legend x1|10.0 804.0 1072.0 12.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+map-matched x1|10.0 816.0 1072.0 17.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+map-hover-path x1|10.0 833.0 1072.0 17.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+controls-help x1|1016.0 858.0 66.0 32.0|bg None border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+disk-inspector x1|1090.0 108.0 380.0 782.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+disk-inspector-resize x1|1090.0 108.0 1.0 782.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+disk-screws x1|1091.0 109.0 378.0 780.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+disk-body x1|1091.0 109.0 378.0 743.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+disk-selection x1|1103.0 109.0 354.0 42.0|bg None border [0pt, 0pt, 0pt, 0pt] [000000ff, 000000ff, 000000ff, 000000ff]
+disk-findings x1|1103.0 175.0 354.0 76.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+disk-finding x1|1103.0 175.0 354.0 76.0|bg Some(141618ff) border [1pt, 1pt, 1pt, 1pt] [2c2e2fff, 2c2e2fff, 2c2e2fff, 2c2e2fff]
+map-folder-list x1|1103.0 275.0 354.0 496.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+map-entry x58|1103.0 275.0 354.0 26.0|bg Some(141618ff) border [0pt, 0pt, 0pt, 0pt] [000000ff, 000000ff, 000000ff, 000000ff]
+disk-volume x1|1103.0 777.0 354.0 75.0|bg None border [1pt, 0pt, 0pt, 0pt] [2c2e2fff, 2c2e2fff, 2c2e2fff, 2c2e2fff]
+disk-status x1|1091.0 852.0 378.0 37.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+DISK TREEMAP|10.0 20.0 127.0 12.0|868684ff 10 700 Archivo Labels 0
+Back to Top · D|1376.0 20.0 83.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+SCAN|19.0 69.0 39.0 12.0|868684ff 10 700 Archivo Labels 0
+/private/tmp/gtop-disk-layout|66.0 68.0 954.0 14.0|e8e6dfff 12 400 JetBrains Mono 0
+Change… · S|1039.0 69.0 61.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+Complete · ##.# MB observed · # unreadable|1123.0 69.0 231.0 12.0|868684ff 10 400 JetBrains Mono 0
+Scan again · R|1373.0 69.0 77.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+Back|28.0 125.0 22.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+Forward|76.0 125.0 39.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+Up|141.0 125.0 11.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+gtop-disk-layout|178.0 125.0 88.0 12.0|e8e6dfff 12 400 JetBrains Mono 0
+▾|292.0 125.0 6.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+MAP BY|10.0 173.0 61.0 12.0|868684ff 10 700 Archivo Labels 0
+Space|90.0 173.0 28.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+File count|138.0 173.0 55.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+Age|213.0 173.0 17.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+View · V|1027.0 173.0 44.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+Area = space · colour = newest write · directory strips show kind|10.0 204.0 1072.0 12.0|868684ff 10 400 JetBrains Mono 0
+Code|21.0 804.0 22.0 12.0|868684ff 10 400 JetBrains Mono 0
+Agent scratch|60.0 804.0 72.0 12.0|868684ff 10 400 JetBrains Mono 0
+Toolchains|149.0 804.0 55.0 12.0|868684ff 10 400 JetBrains Mono 0
+Synced|221.0 804.0 33.0 12.0|868684ff 10 400 JetBrains Mono 0
+Git|271.0 804.0 17.0 12.0|868684ff 10 400 JetBrains Mono 0
+Media|305.0 804.0 28.0 12.0|868684ff 10 400 JetBrains Mono 0
+Documents|350.0 804.0 50.0 12.0|868684ff 10 400 JetBrains Mono 0
+Cache|417.0 804.0 28.0 12.0|868684ff 10 400 JetBrains Mono 0
+Unknown kind|462.0 804.0 66.0 12.0|868684ff 10 400 JetBrains Mono 0
+//// Rebuildable or reclaimable · inspect before cleanup|534.0 804.0 308.0 12.0|868684ff 10 400 JetBrains Mono 0
+Keys · ?|1027.0 868.0 44.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+SELECTION|1103.0 117.0 354.0 12.0|868684ff 10 700 Archivo Labels 0
+Click a tile or choose a folder below.|1103.0 129.0 354.0 14.0|e8e6dfff 12 400 JetBrains Mono 0
+WORTH A LOOK · W|1103.0 157.0 354.0 12.0|868684ff 10 700 Archivo Labels 0
+target|1108.0 179.0 37.0 13.0|e8e6dfff 11 400 JetBrains Mono 0
+##.# MB|1409.0 179.0 43.0 13.0|e8e6dfff 11 400 JetBrains Mono 0
+build output · inspect before cleanup|1108.0 192.0 344.0 12.0|868684ff 10 400 JetBrains Mono 0
+/private/tmp/gtop-disk-layout/projects/gtop/target|1108.0 204.0 344.0 11.0|e8e6dfff 9 400 JetBrains Mono 0
+FOLDERS AND FILES|1103.0 257.0 354.0 12.0|868684ff 10 700 Archivo Labels 0
+Code · projects · ##.# MB|1107.0 281.0 152.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Code · gtop · ##.# MB|1117.0 307.0 128.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Code · target · ##.# MB|1127.0 333.0 140.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Code · big · ##.# MB|1137.0 359.0 121.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Code · binary · #.# MB|1137.0 385.0 134.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Code · src · ##.# KB|1127.0 411.0 121.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Code · main.rs · ##.# KB|1137.0 437.0 146.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Code · Cargo.toml · #.# KB|1127.0 463.0 158.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Media · photos · ###.# KB|1107.0 489.0 152.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Media · img#.png · ###.# KB|1117.0 515.0 164.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · notes.txt · ##.# KB|1107.0 541.0 206.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 567.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 593.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 619.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 645.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 671.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 697.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 723.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 749.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 775.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 853.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 879.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 905.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 931.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 957.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 983.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1009.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1035.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1061.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1087.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1113.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1139.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1165.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1191.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1217.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1243.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1269.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1295.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1321.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1347.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1373.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1399.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1425.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1451.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1477.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1503.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1529.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1555.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1581.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1607.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1633.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1659.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1685.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1711.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1737.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1763.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+SCAN VOLUME|1103.0 786.0 354.0 12.0|868684ff 10 700 Archivo Labels 0
+box    0.0    0.0 1480.0  900.0
+box   10.0   10.0 1460.0   32.0
+box   10.0   10.0 1460.0  880.0
+box   10.0 1365.0  105.0   32.0
+box   20.0   10.0  127.0   12.0
+box   20.0 1376.0   83.0   12.0
+box   50.0   10.0 1460.0   50.0
+box   59.0   19.0 1092.0   32.0
+box   59.0 1028.0   83.0   32.0
+box   59.0 1123.0  338.0   32.0
+box   59.0 1362.0   99.0   32.0
+box   68.0   66.0  954.0   14.0
+box   69.0   19.0   39.0   12.0
+box   69.0 1039.0   61.0   12.0
+box   69.0 1123.0  231.0   12.0
+box   69.0 1373.0   77.0   12.0
+box  108.0   10.0 1072.0   46.0
+box  108.0   10.0 1072.0  782.0
+box  108.0   10.0 1460.0  782.0
+box  108.0 1090.0    1.0  782.0
+box  108.0 1090.0    5.0  782.0
+box  108.0 1090.0  380.0  782.0
+box  109.0 1091.0  378.0  743.0
+box  109.0 1091.0  378.0  780.0
+box  109.0 1103.0  354.0   42.0
+box  115.0   17.0   44.0   32.0
+box  115.0   17.0 1058.0   32.0
+box  115.0   65.0   61.0   32.0
+box  115.0  130.0   33.0   32.0
+box  115.0  167.0  110.0   32.0
+box  115.0  281.0   28.0   32.0
+box  117.0 1103.0  354.0   12.0
+box  125.0   28.0   22.0   12.0
+box  125.0   76.0   39.0   12.0
+box  125.0  141.0   11.0   12.0
+box  125.0  178.0   88.0   12.0
+box  125.0  292.0    6.0   12.0
+box  129.0 1103.0  354.0   14.0
+box  157.0 1103.0  354.0   12.0
+box  162.0   10.0 1072.0   34.0
+box  162.0   10.0 1072.0   54.0
+box  162.0   79.0  162.0   34.0
+box  163.0   80.0   48.0   32.0
+box  163.0  128.0   75.0   32.0
+box  163.0  203.0   37.0   32.0
+box  163.0  788.0  220.0   32.0
+box  163.0 1016.0   66.0   32.0
+box  172.0  799.0  198.0   14.0
+box  173.0   10.0   61.0   12.0
+box  173.0   90.0   28.0   12.0
+box  173.0  138.0   55.0   12.0
+box  173.0  213.0   17.0   12.0
+box  173.0 1027.0   44.0   12.0
+box  175.0 1103.0  354.0   76.0
+box  179.0 1108.0   37.0   13.0
+box  179.0 1108.0  344.0   13.0
+box  179.0 1409.0   43.0   13.0
+box  192.0 1108.0  344.0   12.0
+box  204.0   10.0 1072.0   12.0
+box  204.0 1108.0  344.0   11.0
+box  215.0 1108.0  335.0    3.0
+box  215.0 1108.0  344.0    3.0
+box  224.0   10.0 1072.0  572.0
+box  225.0   11.0 1070.0  570.0
+box  257.0 1103.0  354.0   12.0
+box  275.0 1103.0  354.0   26.0
+box  275.0 1103.0  354.0  496.0
+box  281.0 1107.0  152.0   14.0
+box  301.0 1103.0  354.0   26.0
+box  307.0 1117.0  128.0   14.0
+box  327.0 1103.0  354.0   26.0
+box  333.0 1127.0  140.0   14.0
+box  353.0 1103.0  354.0   26.0
+box  359.0 1137.0  121.0   14.0
+box  379.0 1103.0  354.0   26.0
+box  385.0 1137.0  134.0   14.0
+box  405.0 1103.0  354.0   26.0
+box  411.0 1127.0  121.0   14.0
+box  431.0 1103.0  354.0   26.0
+box  437.0 1137.0  146.0   14.0
+box  457.0 1103.0  354.0   26.0
+box  463.0 1127.0  158.0   14.0
+box  483.0 1103.0  354.0   26.0
+box  489.0 1107.0  152.0   14.0
+box  509.0 1103.0  354.0   26.0
+box  515.0 1117.0  164.0   14.0
+box  535.0 1103.0  354.0   26.0
+box  541.0 1107.0  206.0   14.0
+box  561.0 1103.0  354.0   26.0
+box  567.0 1107.0  200.0   14.0
+box  587.0 1103.0  354.0   26.0
+box  593.0 1107.0  200.0   14.0
+box  613.0 1103.0  354.0   26.0
+box  619.0 1107.0  200.0   14.0
+box  639.0 1103.0  354.0   26.0
+box  645.0 1107.0  200.0   14.0
+box  665.0 1103.0  354.0   26.0
+box  671.0 1107.0  200.0   14.0
+box  691.0 1103.0  354.0   26.0
+box  697.0 1107.0  200.0   14.0
+box  717.0 1103.0  354.0   26.0
+box  723.0 1107.0  200.0   14.0
+box  743.0 1103.0  354.0   26.0
+box  749.0 1107.0  200.0   14.0
+box  769.0 1103.0  354.0   26.0
+box  775.0 1107.0  200.0   14.0
+box  777.0 1103.0  354.0   75.0
+box  795.0 1103.0  354.0   26.0
+box  801.0 1107.0  200.0   14.0
+box  804.0   10.0   33.0   12.0
+box  804.0   10.0 1072.0   12.0
+box  804.0   10.0 1072.0   46.0
+box  804.0   21.0   22.0   12.0
+box  804.0   49.0   83.0   12.0
+box  804.0   60.0   72.0   12.0
+box  804.0  138.0   66.0   12.0
+box  804.0  149.0   55.0   12.0
+box  804.0  210.0   44.0   12.0
+box  804.0  221.0   33.0   12.0
+box  804.0  260.0   28.0   12.0
+box  804.0  271.0   17.0   12.0
+box  804.0  294.0   39.0   12.0
+box  804.0  305.0   28.0   12.0
+box  804.0  339.0   61.0   12.0
+box  804.0  350.0   50.0   12.0
+box  804.0  406.0   39.0   12.0
+box  804.0  417.0   28.0   12.0
+box  804.0  451.0   77.0   12.0
+box  804.0  462.0   66.0   12.0
+box  804.0  534.0  308.0   12.0
+box  806.0   10.0    8.0    8.0
+box  806.0   49.0    8.0    8.0
+box  806.0  138.0    8.0    8.0
+box  806.0  210.0    8.0    8.0
+box  806.0  260.0    8.0    8.0
+box  806.0  294.0    8.0    8.0
+box  806.0  339.0    8.0    8.0
+box  806.0  406.0    8.0    8.0
+box  806.0  451.0    8.0    8.0
+box  816.0   10.0 1072.0   17.0
+box  821.0 1103.0  354.0   26.0
+box  827.0 1107.0  200.0   14.0
+box  833.0   10.0 1072.0   17.0
+box  847.0 1103.0  354.0   26.0
+box  852.0 1091.0  378.0   37.0
+box  853.0 1107.0  200.0   14.0
+box  858.0   10.0 1072.0   32.0
+box  858.0 1016.0   66.0   32.0
+box  868.0 1027.0   44.0   12.0
+box  873.0 1103.0  354.0   26.0
+box  879.0 1107.0  200.0   14.0
+box  899.0 1103.0  354.0   26.0
+box  905.0 1107.0  200.0   14.0
+box  925.0 1103.0  354.0   26.0
+box  931.0 1107.0  200.0   14.0
+box  951.0 1103.0  354.0   26.0
+box  957.0 1107.0  200.0   14.0
+box  977.0 1103.0  354.0   26.0
+box  983.0 1107.0  200.0   14.0
+box 1003.0 1103.0  354.0   26.0
+box 1009.0 1107.0  200.0   14.0
+box 1029.0 1103.0  354.0   26.0
+box 1035.0 1107.0  200.0   14.0
+box 1055.0 1103.0  354.0   26.0
+box 1061.0 1107.0  200.0   14.0
+box 1081.0 1103.0  354.0   26.0
+box 1087.0 1107.0  200.0   14.0
+box 1107.0 1103.0  354.0   26.0
+box 1113.0 1107.0  200.0   14.0
+box 1133.0 1103.0  354.0   26.0
+box 1139.0 1107.0  200.0   14.0
+box 1159.0 1103.0  354.0   26.0
+box 1165.0 1107.0  200.0   14.0
+box 1185.0 1103.0  354.0   26.0
+box 1191.0 1107.0  200.0   14.0
+box 1211.0 1103.0  354.0   26.0
+box 1217.0 1107.0  200.0   14.0
+box 1237.0 1103.0  354.0   26.0
+box 1243.0 1107.0  200.0   14.0
+box 1263.0 1103.0  354.0   26.0
+box 1269.0 1107.0  200.0   14.0
+box 1289.0 1103.0  354.0   26.0
+box 1295.0 1107.0  200.0   14.0
+box 1315.0 1103.0  354.0   26.0
+box 1321.0 1107.0  200.0   14.0
+box 1341.0 1103.0  354.0   26.0
+box 1347.0 1107.0  200.0   14.0
+box 1367.0 1103.0  354.0   26.0
+box 1373.0 1107.0  200.0   14.0
+box 1393.0 1103.0  354.0   26.0
+box 1399.0 1107.0  200.0   14.0
+box 1419.0 1103.0  354.0   26.0
+box 1425.0 1107.0  200.0   14.0
+box 1445.0 1103.0  354.0   26.0
+box 1451.0 1107.0  200.0   14.0
+box 1471.0 1103.0  354.0   26.0
+box 1477.0 1107.0  200.0   14.0
+box 1497.0 1103.0  354.0   26.0
+box 1503.0 1107.0  200.0   14.0
+box 1523.0 1103.0  354.0   26.0
+box 1529.0 1107.0  200.0   14.0
+box 1549.0 1103.0  354.0   26.0
+box 1555.0 1107.0  200.0   14.0
+box 1575.0 1103.0  354.0   26.0
+box 1581.0 1107.0  200.0   14.0
+box 1601.0 1103.0  354.0   26.0
+box 1607.0 1107.0  200.0   14.0
+box 1627.0 1103.0  354.0   26.0
+box 1633.0 1107.0  200.0   14.0
+box 1653.0 1103.0  354.0   26.0
+box 1659.0 1107.0  200.0   14.0
+box 1679.0 1103.0  354.0   26.0
+box 1685.0 1107.0  200.0   14.0
+box 1705.0 1103.0  354.0   26.0
+box 1711.0 1107.0  200.0   14.0
+box 1731.0 1103.0  354.0   26.0
+box 1737.0 1107.0  200.0   14.0
+box 1757.0 1103.0  354.0   26.0
+box 1763.0 1107.0  200.0   14.0
+== space mode again
+disk x1|0.0 0.0 1480.0 900.0|bg Some(0b0c0dff) border [0pt, 0pt, 0pt, 0pt] [000000ff, 000000ff, 000000ff, 000000ff]
+controls-top x1|1365.0 10.0 105.0 32.0|bg None border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+controls-scan-shelf x1|10.0 50.0 1460.0 50.0|bg Some(141618ff) border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+disk-root x1|66.0 68.0 954.0 14.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+controls-source x1|1028.0 59.0 83.0 32.0|bg None border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+controls-scan-status x1|1123.0 69.0 231.0 12.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+disk-rescan x1|1362.0 59.0 99.0 32.0|bg None border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+controls-navigation x1|10.0 108.0 1072.0 46.0|bg Some(141618ff) border [1pt, 1pt, 1pt, 1pt] [2c2e2fff, 2c2e2fff, 2c2e2fff, 2c2e2fff]
+map-back x1|17.0 115.0 44.0 32.0|bg None border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+map-forward x1|65.0 115.0 61.0 32.0|bg None border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+controls-up x1|130.0 115.0 33.0 32.0|bg None border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+map-crumb-0 x1|167.0 115.0 110.0 32.0|bg None border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+map-siblings-0 x1|281.0 115.0 28.0 32.0|bg None border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+map-mode-0 x1|80.0 163.0 48.0 32.0|bg Some(5c4a2dff) border [0pt, 0pt, 0pt, 0pt] [434545ff, 434545ff, 434545ff, 434545ff]
+map-mode-1 x1|128.0 163.0 75.0 32.0|bg Some(141618ff) border [0pt, 0pt, 0pt, 0pt] [434545ff, 434545ff, 434545ff, 434545ff]
+map-mode-2 x1|203.0 163.0 37.0 32.0|bg Some(141618ff) border [0pt, 0pt, 0pt, 0pt] [434545ff, 434545ff, 434545ff, 434545ff]
+map-filter x1|788.0 163.0 220.0 32.0|bg Some(020303ff) border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+map-filter-input x1|799.0 172.0 198.0 14.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+controls-view x1|1016.0 163.0 66.0 32.0|bg None border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+map-hint x1|10.0 204.0 1072.0 12.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+disk-treemap x1|11.0 225.0 1070.0 570.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+map-kind-legend x1|10.0 804.0 1072.0 12.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+map-matched x1|10.0 816.0 1072.0 17.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+map-hover-path x1|10.0 833.0 1072.0 17.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+controls-help x1|1016.0 858.0 66.0 32.0|bg None border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+disk-inspector x1|1090.0 108.0 380.0 782.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+disk-inspector-resize x1|1090.0 108.0 1.0 782.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+disk-screws x1|1091.0 109.0 378.0 780.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+disk-body x1|1091.0 109.0 378.0 743.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+disk-selection x1|1103.0 109.0 354.0 42.0|bg None border [0pt, 0pt, 0pt, 0pt] [000000ff, 000000ff, 000000ff, 000000ff]
+disk-findings x1|1103.0 175.0 354.0 76.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+disk-finding x1|1103.0 175.0 354.0 76.0|bg Some(141618ff) border [1pt, 1pt, 1pt, 1pt] [2c2e2fff, 2c2e2fff, 2c2e2fff, 2c2e2fff]
+map-folder-list x1|1103.0 275.0 354.0 496.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+map-entry x58|1103.0 275.0 354.0 26.0|bg Some(141618ff) border [0pt, 0pt, 0pt, 0pt] [000000ff, 000000ff, 000000ff, 000000ff]
+disk-volume x1|1103.0 777.0 354.0 75.0|bg None border [1pt, 0pt, 0pt, 0pt] [2c2e2fff, 2c2e2fff, 2c2e2fff, 2c2e2fff]
+disk-status x1|1091.0 852.0 378.0 37.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+DISK TREEMAP|10.0 20.0 127.0 12.0|868684ff 10 700 Archivo Labels 0
+Back to Top · D|1376.0 20.0 83.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+SCAN|19.0 69.0 39.0 12.0|868684ff 10 700 Archivo Labels 0
+/private/tmp/gtop-disk-layout|66.0 68.0 954.0 14.0|e8e6dfff 12 400 JetBrains Mono 0
+Change… · S|1039.0 69.0 61.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+Complete · ##.# MB observed · # unreadable|1123.0 69.0 231.0 12.0|868684ff 10 400 JetBrains Mono 0
+Scan again · R|1373.0 69.0 77.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+Back|28.0 125.0 22.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+Forward|76.0 125.0 39.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+Up|141.0 125.0 11.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+gtop-disk-layout|178.0 125.0 88.0 12.0|e8e6dfff 12 400 JetBrains Mono 0
+▾|292.0 125.0 6.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+MAP BY|10.0 173.0 61.0 12.0|868684ff 10 700 Archivo Labels 0
+Space|90.0 173.0 28.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+File count|138.0 173.0 55.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+Age|213.0 173.0 17.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+View · V|1027.0 173.0 44.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+Area = allocated space · unknown space has no area|10.0 204.0 1072.0 12.0|868684ff 10 400 JetBrains Mono 0
+Code|21.0 804.0 22.0 12.0|868684ff 10 400 JetBrains Mono 0
+Agent scratch|60.0 804.0 72.0 12.0|868684ff 10 400 JetBrains Mono 0
+Toolchains|149.0 804.0 55.0 12.0|868684ff 10 400 JetBrains Mono 0
+Synced|221.0 804.0 33.0 12.0|868684ff 10 400 JetBrains Mono 0
+Git|271.0 804.0 17.0 12.0|868684ff 10 400 JetBrains Mono 0
+Media|305.0 804.0 28.0 12.0|868684ff 10 400 JetBrains Mono 0
+Documents|350.0 804.0 50.0 12.0|868684ff 10 400 JetBrains Mono 0
+Cache|417.0 804.0 28.0 12.0|868684ff 10 400 JetBrains Mono 0
+Unknown kind|462.0 804.0 66.0 12.0|868684ff 10 400 JetBrains Mono 0
+//// Rebuildable or reclaimable · inspect before cleanup|534.0 804.0 308.0 12.0|868684ff 10 400 JetBrains Mono 0
+Keys · ?|1027.0 868.0 44.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+SELECTION|1103.0 117.0 354.0 12.0|868684ff 10 700 Archivo Labels 0
+Click a tile or choose a folder below.|1103.0 129.0 354.0 14.0|e8e6dfff 12 400 JetBrains Mono 0
+WORTH A LOOK · W|1103.0 157.0 354.0 12.0|868684ff 10 700 Archivo Labels 0
+target|1108.0 179.0 37.0 13.0|e8e6dfff 11 400 JetBrains Mono 0
+##.# MB|1409.0 179.0 43.0 13.0|e8e6dfff 11 400 JetBrains Mono 0
+build output · inspect before cleanup|1108.0 192.0 344.0 12.0|868684ff 10 400 JetBrains Mono 0
+/private/tmp/gtop-disk-layout/projects/gtop/target|1108.0 204.0 344.0 11.0|e8e6dfff 9 400 JetBrains Mono 0
+FOLDERS AND FILES|1103.0 257.0 354.0 12.0|868684ff 10 700 Archivo Labels 0
+Code · projects · ##.# MB|1107.0 281.0 152.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Code · gtop · ##.# MB|1117.0 307.0 128.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Code · target · ##.# MB|1127.0 333.0 140.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Code · big · ##.# MB|1137.0 359.0 121.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Code · binary · #.# MB|1137.0 385.0 134.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Code · src · ##.# KB|1127.0 411.0 121.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Code · main.rs · ##.# KB|1137.0 437.0 146.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Code · Cargo.toml · #.# KB|1127.0 463.0 158.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Media · photos · ###.# KB|1107.0 489.0 152.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Media · img#.png · ###.# KB|1117.0 515.0 164.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · notes.txt · ##.# KB|1107.0 541.0 206.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 567.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 593.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 619.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 645.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 671.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 697.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 723.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 749.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 775.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 853.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 879.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 905.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 931.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 957.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 983.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1009.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1035.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1061.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1087.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1113.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1139.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1165.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1191.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1217.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1243.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1269.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1295.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1321.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1347.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1373.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1399.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1425.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1451.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1477.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1503.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1529.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1555.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1581.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1607.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1633.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1659.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1685.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1711.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1737.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Unknown kind · small-### · #.# KB|1107.0 1763.0 200.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+SCAN VOLUME|1103.0 786.0 354.0 12.0|868684ff 10 700 Archivo Labels 0
+box    0.0    0.0 1480.0  900.0
+box   10.0   10.0 1460.0   32.0
+box   10.0   10.0 1460.0  880.0
+box   10.0 1365.0  105.0   32.0
+box   20.0   10.0  127.0   12.0
+box   20.0 1376.0   83.0   12.0
+box   50.0   10.0 1460.0   50.0
+box   59.0   19.0 1092.0   32.0
+box   59.0 1028.0   83.0   32.0
+box   59.0 1123.0  338.0   32.0
+box   59.0 1362.0   99.0   32.0
+box   68.0   66.0  954.0   14.0
+box   69.0   19.0   39.0   12.0
+box   69.0 1039.0   61.0   12.0
+box   69.0 1123.0  231.0   12.0
+box   69.0 1373.0   77.0   12.0
+box  108.0   10.0 1072.0   46.0
+box  108.0   10.0 1072.0  782.0
+box  108.0   10.0 1460.0  782.0
+box  108.0 1090.0    1.0  782.0
+box  108.0 1090.0    5.0  782.0
+box  108.0 1090.0  380.0  782.0
+box  109.0 1091.0  378.0  743.0
+box  109.0 1091.0  378.0  780.0
+box  109.0 1103.0  354.0   42.0
+box  115.0   17.0   44.0   32.0
+box  115.0   17.0 1058.0   32.0
+box  115.0   65.0   61.0   32.0
+box  115.0  130.0   33.0   32.0
+box  115.0  167.0  110.0   32.0
+box  115.0  281.0   28.0   32.0
+box  117.0 1103.0  354.0   12.0
+box  125.0   28.0   22.0   12.0
+box  125.0   76.0   39.0   12.0
+box  125.0  141.0   11.0   12.0
+box  125.0  178.0   88.0   12.0
+box  125.0  292.0    6.0   12.0
+box  129.0 1103.0  354.0   14.0
+box  157.0 1103.0  354.0   12.0
+box  162.0   10.0 1072.0   34.0
+box  162.0   10.0 1072.0   54.0
+box  162.0   79.0  162.0   34.0
+box  163.0   80.0   48.0   32.0
+box  163.0  128.0   75.0   32.0
+box  163.0  203.0   37.0   32.0
+box  163.0  788.0  220.0   32.0
+box  163.0 1016.0   66.0   32.0
+box  172.0  799.0  198.0   14.0
+box  173.0   10.0   61.0   12.0
+box  173.0   90.0   28.0   12.0
+box  173.0  138.0   55.0   12.0
+box  173.0  213.0   17.0   12.0
+box  173.0 1027.0   44.0   12.0
+box  175.0 1103.0  354.0   76.0
+box  179.0 1108.0   37.0   13.0
+box  179.0 1108.0  344.0   13.0
+box  179.0 1409.0   43.0   13.0
+box  192.0 1108.0  344.0   12.0
+box  204.0   10.0 1072.0   12.0
+box  204.0 1108.0  344.0   11.0
+box  215.0 1108.0  335.0    3.0
+box  215.0 1108.0  344.0    3.0
+box  224.0   10.0 1072.0  572.0
+box  225.0   11.0 1070.0  570.0
+box  257.0 1103.0  354.0   12.0
+box  275.0 1103.0  354.0   26.0
+box  275.0 1103.0  354.0  496.0
+box  281.0 1107.0  152.0   14.0
+box  301.0 1103.0  354.0   26.0
+box  307.0 1117.0  128.0   14.0
+box  327.0 1103.0  354.0   26.0
+box  333.0 1127.0  140.0   14.0
+box  353.0 1103.0  354.0   26.0
+box  359.0 1137.0  121.0   14.0
+box  379.0 1103.0  354.0   26.0
+box  385.0 1137.0  134.0   14.0
+box  405.0 1103.0  354.0   26.0
+box  411.0 1127.0  121.0   14.0
+box  431.0 1103.0  354.0   26.0
+box  437.0 1137.0  146.0   14.0
+box  457.0 1103.0  354.0   26.0
+box  463.0 1127.0  158.0   14.0
+box  483.0 1103.0  354.0   26.0
+box  489.0 1107.0  152.0   14.0
+box  509.0 1103.0  354.0   26.0
+box  515.0 1117.0  164.0   14.0
+box  535.0 1103.0  354.0   26.0
+box  541.0 1107.0  206.0   14.0
+box  561.0 1103.0  354.0   26.0
+box  567.0 1107.0  200.0   14.0
+box  587.0 1103.0  354.0   26.0
+box  593.0 1107.0  200.0   14.0
+box  613.0 1103.0  354.0   26.0
+box  619.0 1107.0  200.0   14.0
+box  639.0 1103.0  354.0   26.0
+box  645.0 1107.0  200.0   14.0
+box  665.0 1103.0  354.0   26.0
+box  671.0 1107.0  200.0   14.0
+box  691.0 1103.0  354.0   26.0
+box  697.0 1107.0  200.0   14.0
+box  717.0 1103.0  354.0   26.0
+box  723.0 1107.0  200.0   14.0
+box  743.0 1103.0  354.0   26.0
+box  749.0 1107.0  200.0   14.0
+box  769.0 1103.0  354.0   26.0
+box  775.0 1107.0  200.0   14.0
+box  777.0 1103.0  354.0   75.0
+box  795.0 1103.0  354.0   26.0
+box  801.0 1107.0  200.0   14.0
+box  804.0   10.0   33.0   12.0
+box  804.0   10.0 1072.0   12.0
+box  804.0   10.0 1072.0   46.0
+box  804.0   21.0   22.0   12.0
+box  804.0   49.0   83.0   12.0
+box  804.0   60.0   72.0   12.0
+box  804.0  138.0   66.0   12.0
+box  804.0  149.0   55.0   12.0
+box  804.0  210.0   44.0   12.0
+box  804.0  221.0   33.0   12.0
+box  804.0  260.0   28.0   12.0
+box  804.0  271.0   17.0   12.0
+box  804.0  294.0   39.0   12.0
+box  804.0  305.0   28.0   12.0
+box  804.0  339.0   61.0   12.0
+box  804.0  350.0   50.0   12.0
+box  804.0  406.0   39.0   12.0
+box  804.0  417.0   28.0   12.0
+box  804.0  451.0   77.0   12.0
+box  804.0  462.0   66.0   12.0
+box  804.0  534.0  308.0   12.0
+box  806.0   10.0    8.0    8.0
+box  806.0   49.0    8.0    8.0
+box  806.0  138.0    8.0    8.0
+box  806.0  210.0    8.0    8.0
+box  806.0  260.0    8.0    8.0
+box  806.0  294.0    8.0    8.0
+box  806.0  339.0    8.0    8.0
+box  806.0  406.0    8.0    8.0
+box  806.0  451.0    8.0    8.0
+box  816.0   10.0 1072.0   17.0
+box  821.0 1103.0  354.0   26.0
+box  827.0 1107.0  200.0   14.0
+box  833.0   10.0 1072.0   17.0
+box  847.0 1103.0  354.0   26.0
+box  852.0 1091.0  378.0   37.0
+box  853.0 1107.0  200.0   14.0
+box  858.0   10.0 1072.0   32.0
+box  858.0 1016.0   66.0   32.0
+box  868.0 1027.0   44.0   12.0
+box  873.0 1103.0  354.0   26.0
+box  879.0 1107.0  200.0   14.0
+box  899.0 1103.0  354.0   26.0
+box  905.0 1107.0  200.0   14.0
+box  925.0 1103.0  354.0   26.0
+box  931.0 1107.0  200.0   14.0
+box  951.0 1103.0  354.0   26.0
+box  957.0 1107.0  200.0   14.0
+box  977.0 1103.0  354.0   26.0
+box  983.0 1107.0  200.0   14.0
+box 1003.0 1103.0  354.0   26.0
+box 1009.0 1107.0  200.0   14.0
+box 1029.0 1103.0  354.0   26.0
+box 1035.0 1107.0  200.0   14.0
+box 1055.0 1103.0  354.0   26.0
+box 1061.0 1107.0  200.0   14.0
+box 1081.0 1103.0  354.0   26.0
+box 1087.0 1107.0  200.0   14.0
+box 1107.0 1103.0  354.0   26.0
+box 1113.0 1107.0  200.0   14.0
+box 1133.0 1103.0  354.0   26.0
+box 1139.0 1107.0  200.0   14.0
+box 1159.0 1103.0  354.0   26.0
+box 1165.0 1107.0  200.0   14.0
+box 1185.0 1103.0  354.0   26.0
+box 1191.0 1107.0  200.0   14.0
+box 1211.0 1103.0  354.0   26.0
+box 1217.0 1107.0  200.0   14.0
+box 1237.0 1103.0  354.0   26.0
+box 1243.0 1107.0  200.0   14.0
+box 1263.0 1103.0  354.0   26.0
+box 1269.0 1107.0  200.0   14.0
+box 1289.0 1103.0  354.0   26.0
+box 1295.0 1107.0  200.0   14.0
+box 1315.0 1103.0  354.0   26.0
+box 1321.0 1107.0  200.0   14.0
+box 1341.0 1103.0  354.0   26.0
+box 1347.0 1107.0  200.0   14.0
+box 1367.0 1103.0  354.0   26.0
+box 1373.0 1107.0  200.0   14.0
+box 1393.0 1103.0  354.0   26.0
+box 1399.0 1107.0  200.0   14.0
+box 1419.0 1103.0  354.0   26.0
+box 1425.0 1107.0  200.0   14.0
+box 1445.0 1103.0  354.0   26.0
+box 1451.0 1107.0  200.0   14.0
+box 1471.0 1103.0  354.0   26.0
+box 1477.0 1107.0  200.0   14.0
+box 1497.0 1103.0  354.0   26.0
+box 1503.0 1107.0  200.0   14.0
+box 1523.0 1103.0  354.0   26.0
+box 1529.0 1107.0  200.0   14.0
+box 1549.0 1103.0  354.0   26.0
+box 1555.0 1107.0  200.0   14.0
+box 1575.0 1103.0  354.0   26.0
+box 1581.0 1107.0  200.0   14.0
+box 1601.0 1103.0  354.0   26.0
+box 1607.0 1107.0  200.0   14.0
+box 1627.0 1103.0  354.0   26.0
+box 1633.0 1107.0  200.0   14.0
+box 1653.0 1103.0  354.0   26.0
+box 1659.0 1107.0  200.0   14.0
+box 1679.0 1103.0  354.0   26.0
+box 1685.0 1107.0  200.0   14.0
+box 1705.0 1103.0  354.0   26.0
+box 1711.0 1107.0  200.0   14.0
+box 1731.0 1103.0  354.0   26.0
+box 1737.0 1107.0  200.0   14.0
+box 1757.0 1103.0  354.0   26.0
+box 1763.0 1107.0  200.0   14.0
+== the sibling menu in a folder
+disk x1|0.0 0.0 1480.0 900.0|bg Some(0b0c0dff) border [0pt, 0pt, 0pt, 0pt] [000000ff, 000000ff, 000000ff, 000000ff]
+controls-top x1|1365.0 10.0 105.0 32.0|bg None border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+controls-scan-shelf x1|10.0 50.0 1460.0 50.0|bg Some(141618ff) border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+disk-root x1|66.0 68.0 954.0 14.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+controls-source x1|1028.0 59.0 83.0 32.0|bg None border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+controls-scan-status x1|1123.0 69.0 231.0 12.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+disk-rescan x1|1362.0 59.0 99.0 32.0|bg None border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+controls-navigation x1|10.0 108.0 1072.0 210.0|bg Some(141618ff) border [1pt, 1pt, 1pt, 1pt] [2c2e2fff, 2c2e2fff, 2c2e2fff, 2c2e2fff]
+map-back x1|17.0 115.0 44.0 32.0|bg None border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+map-forward x1|65.0 115.0 61.0 32.0|bg None border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+controls-up x1|130.0 115.0 33.0 32.0|bg None border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+map-crumb-0 x1|167.0 115.0 110.0 32.0|bg None border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+map-crumb-1 x1|313.0 115.0 66.0 32.0|bg None border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+map-siblings-0 x1|281.0 115.0 28.0 32.0|bg None border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+map-siblings-1 x1|383.0 115.0 28.0 32.0|bg None border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+map-sibling-menu x1|17.0 151.0 1058.0 160.0|bg None border [0pt, 0pt, 0pt, 0pt] [000000ff, 000000ff, 000000ff, 000000ff]
+map-mode-0 x1|80.0 327.0 48.0 32.0|bg Some(5c4a2dff) border [0pt, 0pt, 0pt, 0pt] [434545ff, 434545ff, 434545ff, 434545ff]
+map-mode-1 x1|128.0 327.0 75.0 32.0|bg Some(141618ff) border [0pt, 0pt, 0pt, 0pt] [434545ff, 434545ff, 434545ff, 434545ff]
+map-mode-2 x1|203.0 327.0 37.0 32.0|bg Some(141618ff) border [0pt, 0pt, 0pt, 0pt] [434545ff, 434545ff, 434545ff, 434545ff]
+map-filter x1|788.0 327.0 220.0 32.0|bg Some(020303ff) border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+map-filter-input x1|799.0 336.0 198.0 14.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+controls-view x1|1016.0 327.0 66.0 32.0|bg None border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+map-hint x1|10.0 368.0 1072.0 12.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+disk-treemap x1|11.0 389.0 1070.0 406.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+map-kind-legend x1|10.0 804.0 1072.0 12.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+map-matched x1|10.0 816.0 1072.0 17.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+map-hover-path x1|10.0 833.0 1072.0 17.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+controls-help x1|1016.0 858.0 66.0 32.0|bg None border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
+disk-inspector x1|1090.0 108.0 380.0 782.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+disk-inspector-resize x1|1090.0 108.0 1.0 782.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+disk-screws x1|1091.0 109.0 378.0 780.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+disk-body x1|1091.0 109.0 378.0 743.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+disk-selection x1|1103.0 109.0 354.0 42.0|bg None border [0pt, 0pt, 0pt, 0pt] [000000ff, 000000ff, 000000ff, 000000ff]
+disk-findings x1|1103.0 175.0 354.0 76.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+disk-finding x1|1103.0 175.0 354.0 76.0|bg Some(141618ff) border [1pt, 1pt, 1pt, 1pt] [2c2e2fff, 2c2e2fff, 2c2e2fff, 2c2e2fff]
+map-folder-list x1|1103.0 275.0 354.0 496.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+map-entry x7|1103.0 275.0 354.0 26.0|bg Some(141618ff) border [0pt, 0pt, 0pt, 0pt] [000000ff, 000000ff, 000000ff, 000000ff]
+disk-volume x1|1103.0 777.0 354.0 75.0|bg None border [1pt, 0pt, 0pt, 0pt] [2c2e2fff, 2c2e2fff, 2c2e2fff, 2c2e2fff]
+disk-status x1|1091.0 852.0 378.0 37.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000000, 00000000, 00000000, 00000000]
+DISK TREEMAP|10.0 20.0 127.0 12.0|868684ff 10 700 Archivo Labels 0
+Back to Top · D|1376.0 20.0 83.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+SCAN|19.0 69.0 39.0 12.0|868684ff 10 700 Archivo Labels 0
+/private/tmp/gtop-disk-layout|66.0 68.0 954.0 14.0|e8e6dfff 12 400 JetBrains Mono 0
+Change… · S|1039.0 69.0 61.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+Complete · ##.# MB observed · # unreadable|1123.0 69.0 231.0 12.0|868684ff 10 400 JetBrains Mono 0
+Scan again · R|1373.0 69.0 77.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+Back|28.0 125.0 22.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+Forward|76.0 125.0 39.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+Up|141.0 125.0 11.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+gtop-disk-layout|178.0 125.0 88.0 12.0|e8e6dfff 12 400 JetBrains Mono 0
+▾|292.0 125.0 6.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+▾|394.0 125.0 6.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+projects|324.0 125.0 44.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+MAP BY|10.0 337.0 61.0 12.0|868684ff 10 700 Archivo Labels 0
+Space|90.0 337.0 28.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+File count|138.0 337.0 55.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+Age|213.0 337.0 17.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+View · V|1027.0 337.0 44.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+Area = allocated space · unknown space has no area|10.0 368.0 1072.0 12.0|868684ff 10 400 JetBrains Mono 0
+Code|21.0 804.0 22.0 12.0|868684ff 10 400 JetBrains Mono 0
+Agent scratch|60.0 804.0 72.0 12.0|868684ff 10 400 JetBrains Mono 0
+Toolchains|149.0 804.0 55.0 12.0|868684ff 10 400 JetBrains Mono 0
+Synced|221.0 804.0 33.0 12.0|868684ff 10 400 JetBrains Mono 0
+Git|271.0 804.0 17.0 12.0|868684ff 10 400 JetBrains Mono 0
+Media|305.0 804.0 28.0 12.0|868684ff 10 400 JetBrains Mono 0
+Documents|350.0 804.0 50.0 12.0|868684ff 10 400 JetBrains Mono 0
+Cache|417.0 804.0 28.0 12.0|868684ff 10 400 JetBrains Mono 0
+Unknown kind|462.0 804.0 66.0 12.0|868684ff 10 400 JetBrains Mono 0
+//// Rebuildable or reclaimable · inspect before cleanup|534.0 804.0 308.0 12.0|868684ff 10 400 JetBrains Mono 0
+Keys · ?|1027.0 868.0 44.0 12.0|e8e6dfff 10 700 Archivo Labels 0
+SELECTION|1103.0 117.0 354.0 12.0|868684ff 10 700 Archivo Labels 0
+Click a tile or choose a folder below.|1103.0 129.0 354.0 14.0|e8e6dfff 12 400 JetBrains Mono 0
+WORTH A LOOK · W|1103.0 157.0 354.0 12.0|868684ff 10 700 Archivo Labels 0
+target|1108.0 179.0 37.0 13.0|e8e6dfff 11 400 JetBrains Mono 0
+##.# MB|1409.0 179.0 43.0 13.0|e8e6dfff 11 400 JetBrains Mono 0
+build output · inspect before cleanup|1108.0 192.0 344.0 12.0|868684ff 10 400 JetBrains Mono 0
+/private/tmp/gtop-disk-layout/projects/gtop/target|1108.0 204.0 344.0 11.0|e8e6dfff 9 400 JetBrains Mono 0
+FOLDERS AND FILES|1103.0 257.0 354.0 12.0|868684ff 10 700 Archivo Labels 0
+Code · gtop · ##.# MB|1107.0 281.0 128.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Code · target · ##.# MB|1117.0 307.0 140.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Code · big · ##.# MB|1127.0 333.0 121.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Code · binary · #.# MB|1127.0 359.0 134.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Code · src · ##.# KB|1117.0 385.0 121.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Code · main.rs · ##.# KB|1127.0 411.0 146.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+Code · Cargo.toml · #.# KB|1117.0 437.0 158.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
+SCAN VOLUME|1103.0 786.0 354.0 12.0|868684ff 10 700 Archivo Labels 0
+box    0.0    0.0 1480.0  900.0
+box   10.0   10.0 1460.0   32.0
+box   10.0   10.0 1460.0  880.0
+box   10.0 1365.0  105.0   32.0
+box   20.0   10.0  127.0   12.0
+box   20.0 1376.0   83.0   12.0
+box   50.0   10.0 1460.0   50.0
+box   59.0   19.0 1092.0   32.0
+box   59.0 1028.0   83.0   32.0
+box   59.0 1123.0  338.0   32.0
+box   59.0 1362.0   99.0   32.0
+box   68.0   66.0  954.0   14.0
+box   69.0   19.0   39.0   12.0
+box   69.0 1039.0   61.0   12.0
+box   69.0 1123.0  231.0   12.0
+box   69.0 1373.0   77.0   12.0
+box  108.0   10.0 1072.0  210.0
+box  108.0   10.0 1072.0  782.0
+box  108.0   10.0 1460.0  782.0
+box  108.0 1090.0    1.0  782.0
+box  108.0 1090.0    5.0  782.0
+box  108.0 1090.0  380.0  782.0
+box  109.0 1091.0  378.0  743.0
+box  109.0 1091.0  378.0  780.0
+box  109.0 1103.0  354.0   42.0
+box  115.0   17.0   44.0   32.0
+box  115.0   17.0 1058.0   32.0
+box  115.0   17.0 1058.0  196.0
+box  115.0   65.0   61.0   32.0
+box  115.0  130.0   33.0   32.0
+box  115.0  167.0  110.0   32.0
+box  115.0  281.0   28.0   32.0
+box  115.0  313.0   66.0   32.0
+box  115.0  383.0   28.0   32.0
+box  117.0 1103.0  354.0   12.0
+box  125.0   28.0   22.0   12.0
+box  125.0   76.0   39.0   12.0
+box  125.0  141.0   11.0   12.0
+box  125.0  178.0   88.0   12.0
+box  125.0  292.0    6.0   12.0
+box  125.0  324.0   44.0   12.0
+box  125.0  394.0    6.0   12.0
+box  129.0 1103.0  354.0   14.0
+box  151.0   17.0 1058.0  160.0
+box  157.0 1103.0  354.0   12.0
+box  175.0 1103.0  354.0   76.0
+box  179.0 1108.0   37.0   13.0
+box  179.0 1108.0  344.0   13.0
+box  179.0 1409.0   43.0   13.0
+box  192.0 1108.0  344.0   12.0
+box  204.0 1108.0  344.0   11.0
+box  215.0 1108.0  344.0    3.0
+box  257.0 1103.0  354.0   12.0
+box  275.0 1103.0  354.0   26.0
+box  275.0 1103.0  354.0  496.0
+box  281.0 1107.0  128.0   14.0
+box  301.0 1103.0  354.0   26.0
+box  307.0 1117.0  140.0   14.0
+box  326.0   10.0 1072.0   34.0
+box  326.0   10.0 1072.0   54.0
+box  326.0   79.0  162.0   34.0
+box  327.0   80.0   48.0   32.0
+box  327.0  128.0   75.0   32.0
+box  327.0  203.0   37.0   32.0
+box  327.0  788.0  220.0   32.0
+box  327.0 1016.0   66.0   32.0
+box  327.0 1103.0  354.0   26.0
+box  333.0 1127.0  121.0   14.0
+box  336.0  799.0  198.0   14.0
+box  337.0   10.0   61.0   12.0
+box  337.0   90.0   28.0   12.0
+box  337.0  138.0   55.0   12.0
+box  337.0  213.0   17.0   12.0
+box  337.0 1027.0   44.0   12.0
+box  353.0 1103.0  354.0   26.0
+box  359.0 1127.0  134.0   14.0
+box  368.0   10.0 1072.0   12.0
+box  379.0 1103.0  354.0   26.0
+box  385.0 1117.0  121.0   14.0
+box  388.0   10.0 1072.0  408.0
+box  389.0   11.0 1070.0  406.0
+box  405.0 1103.0  354.0   26.0
+box  411.0 1127.0  146.0   14.0
+box  431.0 1103.0  354.0   26.0
+box  437.0 1117.0  158.0   14.0
+box  777.0 1103.0  354.0   75.0
+box  804.0   10.0   33.0   12.0
+box  804.0   10.0 1072.0   12.0
+box  804.0   10.0 1072.0   46.0
+box  804.0   21.0   22.0   12.0
+box  804.0   49.0   83.0   12.0
+box  804.0   60.0   72.0   12.0
+box  804.0  138.0   66.0   12.0
+box  804.0  149.0   55.0   12.0
+box  804.0  210.0   44.0   12.0
+box  804.0  221.0   33.0   12.0
+box  804.0  260.0   28.0   12.0
+box  804.0  271.0   17.0   12.0
+box  804.0  294.0   39.0   12.0
+box  804.0  305.0   28.0   12.0
+box  804.0  339.0   61.0   12.0
+box  804.0  350.0   50.0   12.0
+box  804.0  406.0   39.0   12.0
+box  804.0  417.0   28.0   12.0
+box  804.0  451.0   77.0   12.0
+box  804.0  462.0   66.0   12.0
+box  804.0  534.0  308.0   12.0
+box  806.0   10.0    8.0    8.0
+box  806.0   49.0    8.0    8.0
+box  806.0  138.0    8.0    8.0
+box  806.0  210.0    8.0    8.0
+box  806.0  260.0    8.0    8.0
+box  806.0  294.0    8.0    8.0
+box  806.0  339.0    8.0    8.0
+box  806.0  406.0    8.0    8.0
+box  806.0  451.0    8.0    8.0
+box  816.0   10.0 1072.0   17.0
+box  833.0   10.0 1072.0   17.0
+box  852.0 1091.0  378.0   37.0
+box  858.0   10.0 1072.0   32.0
+box  858.0 1016.0   66.0   32.0
+box  868.0 1027.0   44.0   12.0
 == a failed scan
 disk x1|0.0 0.0 1480.0 900.0|bg Some(0b0c0dff) border [0pt, 0pt, 0pt, 0pt] [000000ff, 000000ff, 000000ff, 000000ff]
 controls-top x1|1365.0 10.0 105.0 32.0|bg None border [1pt, 1pt, 1pt, 1pt] [434545ff, 434545ff, 434545ff, 434545ff]
@@ -3952,6 +5237,8 @@ disk-status x1|1091.0 857.0 378.0 32.0|bg None border [0pt, 0pt, 0pt, 0pt] [0000
 DISK TREEMAP|10.0 20.0 127.0 12.0|868684ff 10 700 Archivo Labels 0
 Back to Top · D|1376.0 20.0 83.0 12.0|e8e6dfff 10 700 Archivo Labels 0
 SCAN|19.0 69.0 39.0 12.0|868684ff 10 700 Archivo Labels 0
+/private/tmp/gtop-disk-layout/missing|66.0 68.0 888.0 14.0|e8e6dfff 12 400 JetBrains Mono 0
+/private/tmp/gtop-disk-layout/missing|1103.0 199.0 354.0 12.0|e8e6dfff 10 400 JetBrains Mono 0
 Change… · S|973.0 69.0 61.0 12.0|e8e6dfff 10 700 Archivo Labels 0
 Failed · partial sizes · #.# B observed · # unreadable|1057.0 69.0 297.0 12.0|868684ff 10 400 JetBrains Mono 0
 Scan again · R|1373.0 69.0 77.0 12.0|e8e6dfff 10 700 Archivo Labels 0
@@ -3975,6 +5262,7 @@ Media|305.0 804.0 28.0 12.0|868684ff 10 400 JetBrains Mono 0
 Documents|350.0 804.0 50.0 12.0|868684ff 10 400 JetBrains Mono 0
 Cache|417.0 804.0 28.0 12.0|868684ff 10 400 JetBrains Mono 0
 Unknown kind|462.0 804.0 66.0 12.0|868684ff 10 400 JetBrains Mono 0
+//// Rebuildable or reclaimable · inspect before cleanup|534.0 804.0 308.0 12.0|868684ff 10 400 JetBrains Mono 0
 Keys · ?|1027.0 868.0 44.0 12.0|e8e6dfff 10 700 Archivo Labels 0
 Scan failed: No such file or directory (os error #)|1103.0 119.0 354.0 24.0|868684ff 10 700 Archivo Labels 0
 #.# B · # items|1103.0 149.0 354.0 14.0|e8e6dfff 12 400 JetBrains Mono 0
@@ -4131,6 +5419,7 @@ disk-status x1|811.0 672.0 378.0 37.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000
 DISK TREEMAP|10.0 20.0 127.0 12.0|868684ff 10 700 Archivo Labels 0
 Back to Top · D|1096.0 20.0 83.0 12.0|e8e6dfff 10 700 Archivo Labels 0
 SCAN|19.0 69.0 39.0 12.0|868684ff 10 700 Archivo Labels 0
+/private/tmp/gtop-disk-layout|66.0 68.0 674.0 14.0|e8e6dfff 12 400 JetBrains Mono 0
 Change… · S|759.0 69.0 61.0 12.0|e8e6dfff 10 700 Archivo Labels 0
 Complete · ##.# MB observed · # unreadable|843.0 69.0 231.0 12.0|868684ff 10 400 JetBrains Mono 0
 Scan again · R|1093.0 69.0 77.0 12.0|e8e6dfff 10 700 Archivo Labels 0
@@ -4154,9 +5443,11 @@ Media|305.0 606.0 28.0 12.0|868684ff 10 400 JetBrains Mono 0
 Documents|350.0 606.0 50.0 12.0|868684ff 10 400 JetBrains Mono 0
 Cache|417.0 606.0 28.0 12.0|868684ff 10 400 JetBrains Mono 0
 Unknown kind|462.0 606.0 66.0 12.0|868684ff 10 400 JetBrains Mono 0
+//// Rebuildable or reclaimable · inspect before cleanup|10.0 624.0 308.0 12.0|868684ff 10 400 JetBrains Mono 0
 Keys · ?|747.0 688.0 44.0 12.0|e8e6dfff 10 700 Archivo Labels 0
 SELECTION|823.0 117.0 354.0 12.0|868684ff 10 700 Archivo Labels 0
 notes.txt|823.0 129.0 354.0 29.0|e8e6dfff 24 400 Archivo Display 0
+/private/tmp/gtop-disk-layout/notes.txt|823.0 158.0 354.0 12.0|e8e6dfff 10 400 JetBrains Mono 0
 ##.# KB|823.0 170.0 162.0 42.0|2f2517ff 42 900 Doto Display 0
 ##.# KB|823.0 170.0 354.0 42.0|ffb000ff 42 900 Doto Display 0
 ##### bytes|823.0 212.0 354.0 13.0|e8e6dfff 11 400 JetBrains Mono 0
@@ -4171,6 +5462,7 @@ WORTH A LOOK · W|823.0 343.0 354.0 12.0|868684ff 10 700 Archivo Labels 0
 target|828.0 365.0 37.0 13.0|e8e6dfff 11 400 JetBrains Mono 0
 ##.# MB|1129.0 365.0 43.0 13.0|e8e6dfff 11 400 JetBrains Mono 0
 build output · inspect before cleanup|828.0 378.0 344.0 12.0|868684ff 10 400 JetBrains Mono 0
+/private/tmp/gtop-disk-layout/projects/gtop/target|828.0 390.0 344.0 11.0|e8e6dfff 9 400 JetBrains Mono 0
 FOLDERS AND FILES|823.0 443.0 354.0 12.0|868684ff 10 700 Archivo Labels 0
 Code · projects · ##.# MB|827.0 467.0 152.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
 Code · gtop · ##.# MB|837.0 493.0 128.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
@@ -4448,6 +5740,7 @@ disk-status x1|811.0 672.0 378.0 37.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000
 DISK TREEMAP|10.0 20.0 127.0 12.0|868684ff 10 700 Archivo Labels 0
 Back to Top · D|1096.0 20.0 83.0 12.0|e8e6dfff 10 700 Archivo Labels 0
 SCAN|19.0 69.0 39.0 12.0|868684ff 10 700 Archivo Labels 0
+/private/tmp/gtop-disk-layout|66.0 68.0 674.0 14.0|e8e6dfff 12 400 JetBrains Mono 0
 Change… · S|759.0 69.0 61.0 12.0|e8e6dfff 10 700 Archivo Labels 0
 Complete · ##.# MB observed · # unreadable|843.0 69.0 231.0 12.0|868684ff 10 400 JetBrains Mono 0
 Scan again · R|1093.0 69.0 77.0 12.0|e8e6dfff 10 700 Archivo Labels 0
@@ -4471,6 +5764,7 @@ Media|305.0 606.0 28.0 12.0|868684ff 10 400 JetBrains Mono 0
 Documents|350.0 606.0 50.0 12.0|868684ff 10 400 JetBrains Mono 0
 Cache|417.0 606.0 28.0 12.0|868684ff 10 400 JetBrains Mono 0
 Unknown kind|462.0 606.0 66.0 12.0|868684ff 10 400 JetBrains Mono 0
+//// Rebuildable or reclaimable · inspect before cleanup|10.0 624.0 308.0 12.0|868684ff 10 400 JetBrains Mono 0
 Keys · ?|747.0 688.0 44.0 12.0|e8e6dfff 10 700 Archivo Labels 0
 VIEW OPTIONS|515.0 191.0 274.0 12.0|868684ff 10 700 Archivo Labels 0
 Fewer levels    [    depth #|575.0 219.0 154.0 12.0|e8e6dfff 10 700 Archivo Labels 0
@@ -4483,6 +5777,7 @@ Apparent size   off · rescans|572.0 447.0 160.0 12.0|e8e6dfff 10 700 Archivo La
 ↑ ↓ choose · Enter apply · Esc close|515.0 475.0 274.0 12.0|868684ff 10 400 JetBrains Mono 0
 SELECTION|823.0 117.0 354.0 12.0|868684ff 10 700 Archivo Labels 0
 notes.txt|823.0 129.0 354.0 29.0|e8e6dfff 24 400 Archivo Display 0
+/private/tmp/gtop-disk-layout/notes.txt|823.0 158.0 354.0 12.0|e8e6dfff 10 400 JetBrains Mono 0
 ##.# KB|823.0 170.0 162.0 42.0|2f2517ff 42 900 Doto Display 0
 ##.# KB|823.0 170.0 354.0 42.0|ffb000ff 42 900 Doto Display 0
 ##### bytes|823.0 212.0 354.0 13.0|e8e6dfff 11 400 JetBrains Mono 0
@@ -4497,6 +5792,7 @@ WORTH A LOOK · W|823.0 343.0 354.0 12.0|868684ff 10 700 Archivo Labels 0
 target|828.0 365.0 37.0 13.0|e8e6dfff 11 400 JetBrains Mono 0
 ##.# MB|1129.0 365.0 43.0 13.0|e8e6dfff 11 400 JetBrains Mono 0
 build output · inspect before cleanup|828.0 378.0 344.0 12.0|868684ff 10 400 JetBrains Mono 0
+/private/tmp/gtop-disk-layout/projects/gtop/target|828.0 390.0 344.0 11.0|e8e6dfff 9 400 JetBrains Mono 0
 FOLDERS AND FILES|823.0 443.0 354.0 12.0|868684ff 10 700 Archivo Labels 0
 Code · projects · ##.# MB|827.0 467.0 152.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
 Code · gtop · ##.# MB|837.0 493.0 128.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
@@ -4786,6 +6082,7 @@ disk-status x1|811.0 672.0 378.0 37.0|bg None border [0pt, 0pt, 0pt, 0pt] [00000
 DISK TREEMAP|10.0 20.0 127.0 12.0|868684ff 10 700 Archivo Labels 0
 Back to Top · D|1096.0 20.0 83.0 12.0|e8e6dfff 10 700 Archivo Labels 0
 SCAN|19.0 69.0 39.0 12.0|868684ff 10 700 Archivo Labels 0
+/private/tmp/gtop-disk-layout|66.0 68.0 674.0 14.0|e8e6dfff 12 400 JetBrains Mono 0
 Change… · S|759.0 69.0 61.0 12.0|e8e6dfff 10 700 Archivo Labels 0
 Complete · ##.# MB observed · # unreadable|843.0 69.0 231.0 12.0|868684ff 10 400 JetBrains Mono 0
 Scan again · R|1093.0 69.0 77.0 12.0|e8e6dfff 10 700 Archivo Labels 0
@@ -4809,9 +6106,11 @@ Media|305.0 606.0 28.0 12.0|868684ff 10 400 JetBrains Mono 0
 Documents|350.0 606.0 50.0 12.0|868684ff 10 400 JetBrains Mono 0
 Cache|417.0 606.0 28.0 12.0|868684ff 10 400 JetBrains Mono 0
 Unknown kind|462.0 606.0 66.0 12.0|868684ff 10 400 JetBrains Mono 0
+//// Rebuildable or reclaimable · inspect before cleanup|10.0 624.0 308.0 12.0|868684ff 10 400 JetBrains Mono 0
 Keys · ?|747.0 688.0 44.0 12.0|e8e6dfff 10 700 Archivo Labels 0
 SELECTION|823.0 117.0 354.0 12.0|868684ff 10 700 Archivo Labels 0
 notes.txt|823.0 129.0 354.0 29.0|e8e6dfff 24 400 Archivo Display 0
+/private/tmp/gtop-disk-layout/notes.txt|823.0 158.0 354.0 12.0|e8e6dfff 10 400 JetBrains Mono 0
 ##.# KB|823.0 170.0 162.0 42.0|2f2517ff 42 900 Doto Display 0
 ##.# KB|823.0 170.0 354.0 42.0|ffb000ff 42 900 Doto Display 0
 ##### bytes|823.0 212.0 354.0 13.0|e8e6dfff 11 400 JetBrains Mono 0
@@ -4826,6 +6125,7 @@ WORTH A LOOK · W|823.0 343.0 354.0 12.0|868684ff 10 700 Archivo Labels 0
 target|828.0 365.0 37.0 13.0|e8e6dfff 11 400 JetBrains Mono 0
 ##.# MB|1129.0 365.0 43.0 13.0|e8e6dfff 11 400 JetBrains Mono 0
 build output · inspect before cleanup|828.0 378.0 344.0 12.0|868684ff 10 400 JetBrains Mono 0
+/private/tmp/gtop-disk-layout/projects/gtop/target|828.0 390.0 344.0 11.0|e8e6dfff 9 400 JetBrains Mono 0
 FOLDERS AND FILES|823.0 443.0 354.0 12.0|868684ff 10 700 Archivo Labels 0
 Code · projects · ##.# MB|827.0 467.0 152.0 14.0|e8e6dfff 11 400 JetBrains Mono 0
 Code · gtop · ##.# MB|837.0 493.0 128.0 14.0|e8e6dfff 11 400 JetBrains Mono 0

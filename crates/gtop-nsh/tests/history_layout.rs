@@ -35,7 +35,13 @@ const IDS: [&str; 16] = [
     "keys",
 ];
 
+/// The time every run stands at, ten seconds into a minute. The app then adds no
+/// time to the seeded records, so each moment and each digit is the same in every
+/// run, however long the run takes.
+const START: u64 = 2_000_000_050;
+
 fn seed(dir: &Path) {
+    format::stop_clock(START);
     let now = format::now() as u64;
     let snapshot = test_data::snapshot();
     let mut history =

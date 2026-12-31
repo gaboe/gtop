@@ -4,7 +4,8 @@
 //!
 //! macOS only: the file holds the sizes the file system of a Mac reports and the text
 //! of the macOS Trash. The scan volume's own lines follow the machine, so their frames
-//! are left out. The tree is made at one fixed path: the Trash question wraps it.
+//! are left out. Each run makes its tree in a folder of its own, whose name is as long
+//! as [`NAME`] and is written as it: the Trash question and the crumbs wrap the path.
 #![cfg(target_os = "macos")]
 
 mod common;
@@ -30,7 +31,8 @@ use gtop_nsh::{
 use nsh_core::{NodeId, Point, Points, Size, prelude::*};
 use nsh_testing::Headless;
 
-const ROOT: &str = "/private/tmp/gtop-disk-layout";
+/// What the file says in place of the folder a run made.
+const NAME: &str = "gtop-disk-layout";
 
 /// The two ends of a held scan: it says when it waits, and waits to be told to go on.
 type Gate = (Receiver<()>, SyncSender<()>);
@@ -136,13 +138,17 @@ fn write(root: &Path, path: &str, size: usize) {
     fs::write(path, vec![1u8; size]).unwrap();
 }
 
-/// A tree with known sizes under [`ROOT`]: enough files at the root for a grouped tail,
-/// and with `finding` a reclaimable folder big enough to be worth a look.
-fn tree(finding: bool) -> PathBuf {
-    let root = PathBuf::from(ROOT);
-    if root.exists() {
-        fs::remove_dir_all(&root).unwrap();
-    }
+/// A tree with known sizes: enough files at the root for a grouped tail, and with
+/// `finding` a reclaimable folder big enough to be worth a look. The folder goes when
+/// the value does.
+fn tree(finding: bool) -> (tempfile::TempDir, PathBuf) {
+    let prefix = "gtop-layout-";
+    let dir = tempfile::Builder::new()
+        .prefix(prefix)
+        .rand_bytes(NAME.len() - prefix.len())
+        .tempdir_in("/private/tmp")
+        .unwrap();
+    let root = dir.path().to_path_buf();
     write(&root, "projects/gtop/Cargo.toml", 1 << 10);
     write(&root, "projects/gtop/src/main.rs", 64 << 10);
     write(&root, "projects/gtop/target/binary", 2 << 20);
@@ -154,7 +160,7 @@ fn tree(finding: bool) -> PathBuf {
     if finding {
         write(&root, "projects/gtop/target/big", 66 << 20);
     }
-    root
+    (dir, root)
 }
 
 /// The button over the app that holds the next scan.
@@ -251,8 +257,26 @@ fn under(app: &Headless, test_id: &str, skipped: &str) -> Vec<String> {
     frames
 }
 
-/// One line for each known id, each text and each box of the explorer or the strip.
-fn dump(app: &Headless, case: &str) -> String {
+/// The selector of exactly `text`. A text that starts with a slash would else be read
+/// as a regular expression.
+fn exactly(text: &str) -> String {
+    if !text.starts_with('/') {
+        return format!("text:{text}");
+    }
+    let mut pattern = String::new();
+    for c in text.chars() {
+        if c.is_ascii_punctuation() && c != '<' && c != '>' {
+            pattern.push('\\');
+        }
+        pattern.push(c);
+    }
+    format!("text:/^{pattern}$/")
+}
+
+/// One line for each known id, each text and each box of the explorer or the strip,
+/// with the folder of the run written as [`NAME`].
+fn dump(app: &Headless, case: &str, root: &Path) -> String {
+    let name = root.file_name().unwrap().to_str().unwrap();
     let screen = app.screen();
     let mut out = format!("== {case}\n");
     let frame = |selector: &str| {
@@ -263,7 +287,7 @@ fn dump(app: &Headless, case: &str) -> String {
     };
     for id in IDS {
         let selector = format!("id:{id}");
-        let shown = screen.count(&selector).unwrap_or(0);
+        let shown = screen.count(&selector).unwrap();
         let first = format!("{selector} >> nth=0");
         if let Some((x, y, w, h)) = frame(&first) {
             out.push_str(&format!(
@@ -287,8 +311,8 @@ fn dump(app: &Headless, case: &str) -> String {
             if text.is_empty() || !seen.insert(text) {
                 continue;
             }
-            let selector = format!("id:{scope} >> text:{text}");
-            for nth in 0..screen.count(&selector).unwrap_or(0) {
+            let selector = format!("id:{scope} >> {}", exactly(text));
+            for nth in 0..screen.count(&selector).unwrap() {
                 let one = format!("{selector} >> nth={nth}");
                 let Some((x, y, w, h)) = frame(&one) else {
                     continue;
@@ -300,6 +324,7 @@ fn dump(app: &Headless, case: &str) -> String {
                     continue;
                 }
                 let shown: String = text
+                    .replace(name, NAME)
                     .chars()
                     .filter(|c| *c != '\u{200a}' && *c != '\u{2060}')
                     .map(|c| if c.is_ascii_digit() { '#' } else { c })
@@ -406,26 +431,27 @@ fn the_explorer_and_the_questions_keep_their_frames_and_styles() {
     let support = tempfile::tempdir().unwrap();
     let mut out = String::new();
     {
-        let mut app = start(tree(false), &support.path().join("a"), 1480.0, 900.0);
+        let (_tree, root) = tree(false);
+        let mut app = start(root.clone(), &support.path().join("a"), 1480.0, 900.0);
         open(&mut app);
-        out += &dump(&app, "no selection, no findings");
+        out += &dump(&app, "no selection, no findings", &root);
         press(&mut app, &entry("notes.txt"), "the selection", |app| {
             count(app, "map-trash") == 1
         });
-        out += &dump(&app, "a selection");
+        out += &dump(&app, "a selection", &root);
         press(&mut app, "id:map-trash", "the Trash strip", |app| {
             count(app, "disk-confirmation") == 1
         });
-        out += &dump(&app, "the Trash strip");
+        out += &dump(&app, "the Trash strip", &root);
         key(&mut app, "n", "no strip", |app| {
             count(app, "disk-confirmation") == 0
         });
-        let at = tail_at(Path::new(ROOT));
+        let at = tail_at(&root);
         app.press_at("id:disk-treemap", at).unwrap();
         until(&mut app, "the grouped tail", |app| {
             shows(app, "Grouped items")
         });
-        out += &dump(&app, "the grouped tail");
+        out += &dump(&app, "the grouped tail", &root);
         for (button, case) in [
             ("id:controls-source", "the scan location menu"),
             ("id:controls-view", "the view menu"),
@@ -434,7 +460,7 @@ fn the_explorer_and_the_questions_keep_their_frames_and_styles() {
             press(&mut app, button, case, |app| {
                 count(app, "controls-disclosure") == 1
             });
-            out += &dump(&app, case);
+            out += &dump(&app, case, &root);
             key(&mut app, "escape", "no menu", |app| {
                 count(app, "controls-disclosure") == 0
             });
@@ -445,7 +471,7 @@ fn the_explorer_and_the_questions_keep_their_frames_and_styles() {
         until(&mut app, "the match line", |app| {
             shows(app, "matched bytes")
         });
-        out += &dump(&app, "filtering with a match line");
+        out += &dump(&app, "filtering with a match line", &root);
         key(&mut app, "enter", "the applied filter", |app| {
             !shows(app, "Enter applies")
         });
@@ -455,7 +481,7 @@ fn the_explorer_and_the_questions_keep_their_frames_and_styles() {
         press(&mut app, "id:map-siblings-0", "the sibling menu", |app| {
             count(app, "map-sibling-menu") == 1
         });
-        out += &dump(&app, "the sibling menu");
+        out += &dump(&app, "the sibling menu", &root);
         key(&mut app, "escape", "no sibling menu", |app| {
             count(app, "map-sibling-menu") == 0
         });
@@ -473,7 +499,7 @@ fn the_explorer_and_the_questions_keep_their_frames_and_styles() {
         until(&mut app, "the running scan", |app| {
             count(app, "disk-cancel") == 1
         });
-        out += &dump(&app, "a scan that runs");
+        out += &dump(&app, "a scan that runs", &root);
         resume.send(()).unwrap();
         until(&mut app, "the end of the scan", |app| {
             shows(app, "Complete")
@@ -482,42 +508,67 @@ fn the_explorer_and_the_questions_keep_their_frames_and_styles() {
         key(&mut app, "x", "the Kill strip", |app| {
             count(app, "kill-confirmation") == 1
         });
-        out += &dump(&app, "the Kill strip");
+        out += &dump(&app, "the Kill strip", &root);
     }
     {
-        let mut app = start(tree(true), &support.path().join("b"), 1480.0, 900.0);
+        let (_tree, root) = tree(true);
+        let mut app = start(root.clone(), &support.path().join("b"), 1480.0, 900.0);
         open(&mut app);
         until(&mut app, "the finding", |app| {
             count(app, "disk-finding") == 1
         });
-        out += &dump(&app, "findings");
+        out += &dump(&app, "findings", &root);
+        for (button, hint, case) in [
+            ("id:map-mode-1", "Area = file count", "file count mode"),
+            ("id:map-mode-2", "colour = newest write", "age mode"),
+            (
+                "id:map-mode-0",
+                "Area = allocated space",
+                "space mode again",
+            ),
+        ] {
+            press(&mut app, button, case, |app| shows(app, hint));
+            out += &dump(&app, case, &root);
+        }
+        press(&mut app, &entry("projects"), "the selection", |app| {
+            count(app, "map-trash") == 1
+        });
+        key(&mut app, "enter", "the folder", |app| {
+            count(app, "map-crumb-1") == 1 && shows(app, "gtop/")
+        });
+        press(&mut app, "id:map-siblings-1", "the sibling menu", |app| {
+            count(app, "map-sibling-menu") == 1
+        });
+        out += &dump(&app, "the sibling menu in a folder", &root);
     }
     {
-        let missing = tree(false).join("missing");
+        let (_tree, root) = tree(false);
+        let missing = root.join("missing");
         let mut app = start(missing, &support.path().join("c"), 1480.0, 900.0);
         key(&mut app, "d", "the failure", |app| {
             shows(app, "Scan failed")
         });
-        out += &dump(&app, "a failed scan");
+        out += &dump(&app, "a failed scan", &root);
     }
     {
-        let mut app = start(tree(true), &support.path().join("d"), 1200.0, 720.0);
+        let (_tree, root) = tree(true);
+        let mut app = start(root.clone(), &support.path().join("d"), 1200.0, 720.0);
         open(&mut app);
         press(&mut app, &entry("notes.txt"), "the selection", |app| {
             count(app, "map-trash") == 1
         });
-        out += &dump(&app, "smallest, a selection");
+        out += &dump(&app, "smallest, a selection", &root);
         press(&mut app, "id:controls-view", "the view menu", |app| {
             count(app, "controls-disclosure") == 1
         });
-        out += &dump(&app, "smallest, the view menu");
+        out += &dump(&app, "smallest, the view menu", &root);
         key(&mut app, "escape", "no menu", |app| {
             count(app, "controls-disclosure") == 0
         });
         press(&mut app, "id:map-trash", "the Trash strip", |app| {
             count(app, "disk-confirmation") == 1
         });
-        out += &dump(&app, "smallest, the Trash strip");
+        out += &dump(&app, "smallest, the Trash strip", &root);
         key(&mut app, "n", "no strip", |app| {
             count(app, "disk-confirmation") == 0
         });
@@ -525,9 +576,8 @@ fn the_explorer_and_the_questions_keep_their_frames_and_styles() {
         key(&mut app, "x", "the Kill strip", |app| {
             count(app, "kill-confirmation") == 1
         });
-        out += &dump(&app, "smallest, the Kill strip");
+        out += &dump(&app, "smallest, the Kill strip", &root);
     }
-    fs::remove_dir_all(ROOT).unwrap();
     if let Some(path) = std::env::var_os("GTOP_DISK_LAYOUT_DUMP") {
         std::fs::write(&path, &out).unwrap();
         return;

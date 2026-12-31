@@ -144,7 +144,7 @@ RECORDED ## OF ## MIN|835.0 63.0 226.0 12.0|868684ff 10 700 Archivo Labels 0
 ##:##|841.0 316.0 50.0 12.0|868684ff 10 700 Archivo Labels 0
 ##:##|1011.0 316.0 50.0 12.0|868684ff 10 700 Archivo Labels 0
 rustc|341.0 381.0 100.0 14.0|ffb000ff 12 400 JetBrains Mono 0
-rustc|1112.0 410.0 142.0 15.0|ffb000ff 12 400 JetBrains Mono 0
+rustc|1112.0 464.0 142.0 15.0|ffb000ff 12 400 JetBrains Mono 0
 ##.# min|490.0 381.0 53.0 14.0|ffb000ff 12 400 JetBrains Mono 0
 ##.#%|690.0 381.0 33.0 14.0|ffb000ff 12 400 JetBrains Mono 0
 ##.# min|765.0 381.0 53.0 14.0|ffb000ff 12 400 JetBrains Mono 0
@@ -152,13 +152,13 @@ rustc|1112.0 410.0 142.0 15.0|ffb000ff 12 400 JetBrains Mono 0
 #.# KB|898.0 403.0 40.0 14.0|ffb000ff 12 400 JetBrains Mono 0
 ##.#|1021.0 381.0 27.0 14.0|ffb000ff 12 400 JetBrains Mono 0
 cargo|341.0 403.0 100.0 14.0|ffb000ff 12 400 JetBrains Mono 0
-cargo|1112.0 437.0 142.0 15.0|ffb000ff 12 400 JetBrains Mono 0
+cargo|1112.0 410.0 142.0 15.0|ffb000ff 12 400 JetBrains Mono 0
 ##.# min|490.0 403.0 53.0 14.0|ffb000ff 12 400 JetBrains Mono 0
 ##.#%|690.0 403.0 33.0 14.0|ffb000ff 12 400 JetBrains Mono 0
 #.# min|771.0 403.0 47.0 14.0|ffb000ff 12 400 JetBrains Mono 0
 ##.#|1021.0 403.0 27.0 14.0|ffb000ff 12 400 JetBrains Mono 0
 quiet|341.0 425.0 100.0 14.0|ffb000ff 12 400 JetBrains Mono 0
-quiet|1112.0 464.0 142.0 15.0|ffb000ff 12 400 JetBrains Mono 0
+quiet|1112.0 437.0 142.0 15.0|ffb000ff 12 400 JetBrains Mono 0
 #.# min|496.0 425.0 47.0 14.0|ffb000ff 12 400 JetBrains Mono 0
 #.#%|696.0 425.0 27.0 14.0|ffb000ff 12 400 JetBrains Mono 0
 #.# min|771.0 425.0 47.0 14.0|ffb000ff 12 400 JetBrains Mono 0
@@ -635,7 +635,7 @@ NET ↑|1277.0 277.0 154.0 12.0|e8e6dfff 9 700 Archivo Labels 0
 SSD WRITE|1277.0 329.0 154.0 12.0|e8e6dfff 9 700 Archivo Labels 0
 TOP PROCESSES · CORE TIME|1095.0 385.0 354.0 12.0|868684ff 10 700 Archivo Labels 0
 ##.# min|1392.0 412.0 44.0 12.0|ffb000ff 10 400 JetBrains Mono 0
-##.# min|1392.0 439.0 44.0 12.0|ffb000ff 10 400 JetBrains Mono 0
+#.# min|1397.0 439.0 39.0 12.0|ffb000ff 10 400 JetBrains Mono 0
 #.# min|1397.0 466.0 39.0 12.0|ffb000ff 10 400 JetBrains Mono 0
 CLICK A RUNNING PROCESS TO OPEN IT. EXITED PROCESSES KEEP ONLY THEIR HISTORY.|1095.0 493.0 354.0 36.0|868684ff 10 700 Archivo Labels 0
 Close · Esc|1100.0 862.0 116.0 12.0|868684ff 10 700 Archivo Labels 0
@@ -811,7 +811,7 @@ PORTS|944.0 270.0 45.0 12.0|868684ff 10 700 Archivo Labels 0
 COMMAND|1009.0 270.0 80.0 12.0|868684ff 10 700 Archivo Labels 0
 rustc|351.0 292.0 80.0 29.0|ffb000ff 14 600 JetBrains Mono 0
 rustc|351.0 322.0 80.0 29.0|ffb000ff 14 600 JetBrains Mono 0
-rustc|1112.0 410.0 142.0 15.0|ffb000ff 12 400 JetBrains Mono 0
+rustc|1112.0 464.0 142.0 15.0|ffb000ff 12 400 JetBrains Mono 0
 test|511.0 292.0 40.0 29.0|ffb000ff 14 400 JetBrains Mono 0
 test|511.0 322.0 40.0 29.0|ffb000ff 14 400 JetBrains Mono 0
 test|511.0 352.0 40.0 29.0|ffb000ff 14 400 JetBrains Mono 0
@@ -828,12 +828,12 @@ test|511.0 382.0 40.0 29.0|b3b3aeff 14 400 JetBrains Mono 0
 #.# KB|716.0 322.0 60.0 29.0|ffb000ff 14 400 JetBrains Mono 0
 ##.#|884.0 322.0 40.0 29.0|ffb000ff 14 400 JetBrains Mono 0
 cargo|351.0 352.0 80.0 29.0|ffb000ff 14 600 JetBrains Mono 0
-cargo|1112.0 437.0 142.0 15.0|ffb000ff 12 400 JetBrains Mono 0
+cargo|1112.0 410.0 142.0 15.0|ffb000ff 12 400 JetBrains Mono 0
 ##.#|657.0 352.0 39.0 29.0|ffb000ff 14 400 JetBrains Mono 0
 #.# KB|716.0 352.0 60.0 29.0|ffb000ff 14 400 JetBrains Mono 0
 ##.#|884.0 352.0 40.0 29.0|ffb000ff 14 400 JetBrains Mono 0
 quiet|351.0 382.0 80.0 29.0|b3b3aeff 14 600 JetBrains Mono 0
-quiet|1112.0 464.0 142.0 15.0|ffb000ff 12 400 JetBrains Mono 0
+quiet|1112.0 437.0 142.0 15.0|ffb000ff 12 400 JetBrains Mono 0
 ##.#|657.0 382.0 39.0 29.0|b3b3aeff 14 400 JetBrains Mono 0
 #.# KB|716.0 382.0 60.0 29.0|b3b3aeff 14 400 JetBrains Mono 0
 ##.#|884.0 382.0 40.0 29.0|b3b3aeff 14 400 JetBrains Mono 0
@@ -1131,17 +1131,17 @@ RECORDED ## OF ## MIN|733.0 63.0 226.0 12.0|868684ff 10 700 Archivo Labels 0
 ##:##|631.0 342.0 50.0 12.0|868684ff 10 700 Archivo Labels 0
 ##:##|731.0 342.0 50.0 12.0|868684ff 10 700 Archivo Labels 0
 rustc|341.0 407.0 100.0 14.0|ffb000ff 12 400 JetBrains Mono 0
-rustc|832.0 410.0 142.0 15.0|ffb000ff 12 400 JetBrains Mono 0
+rustc|832.0 464.0 142.0 15.0|ffb000ff 12 400 JetBrains Mono 0
 ##.# min|490.0 407.0 53.0 14.0|ffb000ff 12 400 JetBrains Mono 0
 ##.#%|690.0 407.0 33.0 14.0|ffb000ff 12 400 JetBrains Mono 0
 ##.# min|765.0 407.0 53.0 14.0|ffb000ff 12 400 JetBrains Mono 0
 cargo|341.0 429.0 100.0 14.0|ffb000ff 12 400 JetBrains Mono 0
-cargo|832.0 437.0 142.0 15.0|ffb000ff 12 400 JetBrains Mono 0
+cargo|832.0 410.0 142.0 15.0|ffb000ff 12 400 JetBrains Mono 0
 ##.# min|490.0 429.0 53.0 14.0|ffb000ff 12 400 JetBrains Mono 0
 ##.#%|690.0 429.0 33.0 14.0|ffb000ff 12 400 JetBrains Mono 0
 #.# min|771.0 429.0 47.0 14.0|ffb000ff 12 400 JetBrains Mono 0
 quiet|341.0 451.0 100.0 14.0|ffb000ff 12 400 JetBrains Mono 0
-quiet|832.0 464.0 142.0 15.0|ffb000ff 12 400 JetBrains Mono 0
+quiet|832.0 437.0 142.0 15.0|ffb000ff 12 400 JetBrains Mono 0
 #.# min|496.0 451.0 47.0 14.0|ffb000ff 12 400 JetBrains Mono 0
 #.#%|696.0 451.0 27.0 14.0|ffb000ff 12 400 JetBrains Mono 0
 #.# min|771.0 451.0 47.0 14.0|ffb000ff 12 400 JetBrains Mono 0
@@ -1180,7 +1180,7 @@ NET ↑|997.0 277.0 154.0 12.0|e8e6dfff 9 700 Archivo Labels 0
 SSD READ|821.0 329.0 154.0 12.0|e8e6dfff 9 700 Archivo Labels 0
 SSD WRITE|997.0 329.0 154.0 12.0|e8e6dfff 9 700 Archivo Labels 0
 TOP PROCESSES · CORE TIME|815.0 385.0 354.0 12.0|868684ff 10 700 Archivo Labels 0
-##.# min|1112.0 412.0 44.0 12.0|ffb000ff 10 400 JetBrains Mono 0
+#.# min|1117.0 412.0 39.0 12.0|ffb000ff 10 400 JetBrains Mono 0
 #.# min|1117.0 439.0 39.0 12.0|ffb000ff 10 400 JetBrains Mono 0
 #.# min|1117.0 466.0 39.0 12.0|ffb000ff 10 400 JetBrains Mono 0
 CLICK A RUNNING PROCESS TO OPEN IT. EXITED PROCESSES KEEP ONLY THEIR HISTORY.|815.0 493.0 354.0 36.0|868684ff 10 700 Archivo Labels 0
