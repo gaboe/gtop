@@ -67,7 +67,7 @@ Click a column header to sort. Click again to reverse it. Select a process to op
 
 Use Tab and Shift-Tab to change views. Press / to search, J or K to move between processes, D for the disk browser, and Space to pause. Refresh intervals range from 1 to 10 seconds. The kill action asks for confirmation.
 
-While the window is hidden or covered, gtop still reads CPU, memory, disks, network, GPU, temperatures, battery and fans at the set interval, but it reads the processes only every 15 seconds. A process that lives shorter than that can be missing from the history, and the peaks of a process are less exact. The list is read again as soon as the window shows.
+While the window is hidden or covered, gtop still samples CPU, memory, disks, network and GPU at the set interval (temperatures every 5 seconds), but it reads the processes only at the first sample 15 seconds or more after the last read. A process that lives shorter than that can be missing from the history, the history can miss the last 15 seconds or so of a process that ends, and the peaks of a process are less exact. The list is read again as soon as the window shows.
 
 History and settings live in `~/Library/Application Support/gtop`, and in `~/.local/share/gtop` on Linux. The app also writes its latest metrics to [`now.json`](crates/gtop-nsh/README.md#current-metrics-file) there.
 
@@ -78,7 +78,7 @@ Measured on an Apple M5 Pro in December 2026, with a sample every three seconds.
 | | |
 | --- | --- |
 | CPU, window visible | 1.5 % |
-| CPU, window hidden or covered | 0.7 % |
+| CPU, window hidden or covered | not measured since gtop reads processes less often there |
 | Memory after a start | 92 MB |
 | Memory after half an hour | about 160 MB |
 | Power | 23 mW |
