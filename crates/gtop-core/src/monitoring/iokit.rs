@@ -11,7 +11,8 @@ use objc2_core_foundation::{
 use objc2_io_kit::{
     io_iterator_t, io_object_t, kIOReturnSuccess, kIOServicePlane, IOIteratorNext, IOObjectRelease,
     IORegistryEntryCreateCFProperty, IORegistryEntryGetChildIterator,
-    IORegistryEntryGetParentEntry, IOServiceGetMatchingServices, IOServiceMatching,
+    IORegistryEntryGetParentEntry, IORegistryEntryGetRegistryEntryID, IOServiceGetMatchingServices,
+    IOServiceMatching,
 };
 use std::{
     collections::HashMap,
@@ -53,6 +54,14 @@ impl Object {
     fn property(&self, key: &'static str) -> Option<CFRetained<CFType>> {
         let key = CFString::from_static_str(key);
         unsafe { IORegistryEntryCreateCFProperty(self.0, Some(&key), None, 0) }
+    }
+
+    /// The ID of the entry, which no other entry gets until the next boot.
+    fn registry_id(&self) -> Option<u64> {
+        let mut id = 0;
+        // SAFETY: `self.0` is a live registry entry and `id` a place for its ID.
+        let read = unsafe { IORegistryEntryGetRegistryEntryID(self.0, &mut id) };
+        (read == kIOReturnSuccess).then_some(id)
     }
 
     fn children(&self) -> Vec<Object> {
@@ -137,15 +146,29 @@ impl Accelerator {
     }
 
     /// Sums the GPU time, in nanoseconds, each process has used so far
-    pub fn gpu_time_per_process(&self, totals: &mut HashMap<u32, u64>) {
+    ///
+    /// The process that opened a client never changes, and reading it costs as much
+    /// as reading the client's times, so `known` gives the ones of the sample before,
+    /// by registry entry ID. Every client of this sample goes into `seen`.
+    pub fn gpu_time_per_process(
+        &self,
+        totals: &mut HashMap<u32, u64>,
+        known: &HashMap<u64, u32>,
+        seen: &mut HashMap<u64, u32>,
+    ) {
         for client in self.0.children() {
-            let Some(pid) = client
-                .property("IOUserClientCreator")
-                .and_then(|value| value.downcast::<CFString>().ok())
-                .and_then(|creator| parse_creator_pid(&creator.to_string()))
-            else {
+            let id = client.registry_id();
+            let Some(pid) = id.and_then(|id| known.get(&id).copied()).or_else(|| {
+                client
+                    .property("IOUserClientCreator")
+                    .and_then(|value| value.downcast::<CFString>().ok())
+                    .and_then(|creator| parse_creator_pid(&creator.to_string()))
+            }) else {
                 continue;
             };
+            if let Some(id) = id {
+                seen.insert(id, pid);
+            }
             let Some(usage) = client
                 .property("AppUsage")
                 .and_then(|value| value.downcast::<CFArray>().ok())

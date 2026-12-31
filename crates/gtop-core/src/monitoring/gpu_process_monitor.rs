@@ -27,6 +27,9 @@ pub struct GpuProcessMonitor {
     /// The GPUs whose clients are sampled
     #[cfg(target_os = "macos")]
     accelerators: Vec<super::iokit::Accelerator>,
+    /// The process behind each GPU client of the previous sample
+    #[cfg(target_os = "macos")]
+    client_pids: HashMap<u64, u32>,
 }
 
 impl Default for GpuProcessMonitor {
@@ -45,6 +48,8 @@ impl GpuProcessMonitor {
             supported: true,
             #[cfg(target_os = "macos")]
             accelerators: super::iokit::Accelerator::all(),
+            #[cfg(target_os = "macos")]
+            client_pids: HashMap::new(),
             previous: HashMap::new(),
             sampled_at: Instant::now(),
         }
@@ -98,17 +103,19 @@ impl GpuProcessMonitor {
 impl GpuProcessMonitor {
     /// Cumulative GPU nanoseconds per process
     #[cfg(not(target_os = "macos"))]
-    fn engine_times(&self) -> HashMap<u32, u64> {
+    fn engine_times(&mut self) -> HashMap<u32, u64> {
         super::drm::collect_engine_times()
     }
 
     /// Cumulative GPU nanoseconds per process
     #[cfg(target_os = "macos")]
-    fn engine_times(&self) -> HashMap<u32, u64> {
+    fn engine_times(&mut self) -> HashMap<u32, u64> {
         let mut totals = HashMap::new();
+        let mut seen = HashMap::new();
         for accelerator in &self.accelerators {
-            accelerator.gpu_time_per_process(&mut totals);
+            accelerator.gpu_time_per_process(&mut totals, &self.client_pids, &mut seen);
         }
+        self.client_pids = seen;
         totals
     }
 }
@@ -125,6 +132,19 @@ mod tests {
     fn test_first_sample_has_no_baseline() {
         let mut monitor = GpuProcessMonitor::new();
         assert!(monitor.collect().is_empty());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_known_gpu_client_is_not_asked_for_its_process_again() {
+        let mut monitor = GpuProcessMonitor::new();
+        monitor.collect();
+        // No process has this PID, so only the kept answer can give it.
+        let kept = u32::MAX;
+        monitor.client_pids.values_mut().for_each(|pid| *pid = kept);
+        let known = monitor.client_pids.len();
+        monitor.collect();
+        assert!(known == 0 || monitor.previous.contains_key(&kept));
     }
 
     /// Percentages must stay non-negative and finite
