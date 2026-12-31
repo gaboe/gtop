@@ -11,8 +11,8 @@
 //! selection model (selection.rs) selects from one text to another in document
 //! order, so a drag or Select All takes the values and leaves the labels out.
 //!
-//! The panel is made again when the selected process changes ([`dynamic`] on its
-//! key); a sample changes only the parts that read the sample. State that
+//! The TSX panel is keyed by the selected process. A sample changes only the
+//! parts that read the sample. State that
 //! outlives a panel (the width, the environment of the process, a kill in
 //! flight) lives in [`Details`].
 
@@ -51,11 +51,12 @@ use crate::{
     confirm,
     glow::{self, Glow},
     refresh::{IDLE_STATUS, Source},
-    theme::{ARCHIVO_DISPLAY, ARCHIVO_LABELS, JETBRAINS_MONO},
+    theme::{ARCHIVO_LABELS, JETBRAINS_MONO},
     vfd,
 };
 
 mod paint;
+pub(crate) mod projection;
 pub use paint::*;
 mod widgets;
 use widgets::*;
@@ -718,17 +719,6 @@ impl Details {
                 }
             })
         });
-    }
-
-    /// The panel, or nothing while no process is shown.
-    pub fn view(&self) -> AnyElement {
-        let (details, key, shown) = (self.clone(), self.key, self.shown);
-        dynamic(move || {
-            if !shown.get() {
-                return Vec::new();
-            }
-            key.get().map(|_| vec![panel(&details)]).unwrap_or_default()
-        })
     }
 }
 

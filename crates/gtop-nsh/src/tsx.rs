@@ -15,7 +15,10 @@ use nsh_core::prelude::*;
 
 use crate::{
     app::{self, AppModel},
-    details::ProcessControl,
+    details::{
+        Details, ProcessControl,
+        projection::{self, CommandText, DetailsProjection, DetailsView},
+    },
     keys::{self, Keys},
     menu,
     palette_panel::PaletteState,
@@ -46,11 +49,17 @@ pub fn laid_out() -> bool {
 
 /// The handles the views of the frame read, while an [`AppHost`] is up.
 #[derive(Default)]
-struct Installed(Option<(Keys, Arc<Probe>)>);
+struct Installed(Option<AppParts>);
+
+struct AppParts {
+    keys: Keys,
+    probe: Arc<Probe>,
+    details: DetailsProjection,
+}
 
 fn installed() -> Keys {
     global::<Installed>()
-        .with_untracked(|installed| installed.0.as_ref().map(|(keys, _)| keys.clone()))
+        .with_untracked(|installed| installed.0.as_ref().map(|parts| parts.keys.clone()))
         .expect("AppHost holds the views of the frame")
 }
 
@@ -79,7 +88,12 @@ pub fn AppHost(props: AppHostProps) -> impl IntoElement {
     refresh::start_settings_writer(config.support_dir.clone(), settings_events, &model);
     let control = ProcessControl::for_source(config.source);
     let keys = app::wire(&model, control, config.probe.clone());
-    global::<Installed>().set(Installed(Some((keys, config.probe))));
+    let details = projection::project(&keys.details, config.probe.clone());
+    global::<Installed>().set(Installed(Some(AppParts {
+        keys,
+        probe: config.probe,
+        details,
+    })));
     cleanup(|| global::<Installed>().set(Installed::default()));
     view()
         .flex_1()
@@ -132,10 +146,25 @@ pub fn DiskPane() -> impl IntoElement {
         .child(crate::disk::disk(&model))
 }
 
-/// Details for the selected process.
-#[component]
-pub fn SidePane() -> impl IntoElement {
-    installed().details.view()
+/// The current app’s details state.
+pub fn details_state() -> Details {
+    installed().details
+}
+
+pub(crate) fn details_view() -> Memo<Option<DetailsView>> {
+    let details = global::<Installed>();
+    computed(move || details.with(|d| d.0.as_ref()?.details.view.get()))
+}
+
+pub(crate) fn details_commands() -> Memo<Option<CommandText>> {
+    global::<Installed>().with_untracked(|installed| {
+        installed
+            .0
+            .as_ref()
+            .expect("AppHost owns details")
+            .details
+            .commands
+    })
 }
 
 /// The current app's palette state.
@@ -147,7 +176,7 @@ pub(crate) fn palette_view() -> Memo<Option<PaletteView>> {
     let installed = global::<Installed>();
     computed(move || {
         installed.with(|i| {
-            let (keys, probe) = i.0.as_ref()?;
+            let AppParts { keys, probe, .. } = i.0.as_ref()?;
             if !keys.model.palette_open.get() {
                 return None;
             }
@@ -232,14 +261,14 @@ impl Frame {
     /// The colors and the key strip, `null` until the app is up.
     pub fn view(_cx: &mut ModuleCx) -> Memo<Option<FrameView>> {
         let installed = global::<Installed>();
-        computed(move || installed.with(|i| i.0.as_ref().map(|(keys, _)| frame_view(keys))))
+        computed(move || installed.with(|i| i.0.as_ref().map(|parts| frame_view(&parts.keys))))
     }
 
     /// Records the first layout of the frame: the content size the window gave it, in
     /// points. With GTOP_PERF it prints the same as one line.
     pub fn first_layout(width: f64, height: f64, _cx: &mut ModuleCx) {
         let Some(probe) =
-            global::<Installed>().with_untracked(|i| i.0.as_ref().map(|(_, probe)| probe.clone()))
+            global::<Installed>().with_untracked(|i| i.0.as_ref().map(|parts| parts.probe.clone()))
         else {
             return;
         };

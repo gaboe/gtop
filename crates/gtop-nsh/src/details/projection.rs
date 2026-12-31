@@ -1,0 +1,254 @@
+use super::*;
+use crate::{palette_panel::format_hex, tsx};
+
+#[derive(Debug, Clone, PartialEq, Props)]
+pub struct DetailChildren {
+    /// The content drawn by the process details screen.
+    #[prop(lazy)]
+    pub children: Prop<Children>,
+}
+
+/// The panel chrome and the native resize band.
+#[component]
+pub fn DetailsFrame(props: DetailChildren) -> impl IntoElement {
+    panel::frame(&tsx::details_state(), props.children)
+}
+
+/// One scroll view and one text selection for the entire body.
+#[component]
+pub fn DetailsBody(props: DetailChildren) -> impl IntoElement {
+    let details = tsx::details_state();
+    let tokens = details.model.tokens;
+    let selection = details.selection;
+    cleanup(move || selection.set(String::new()));
+    scroll()
+        .test_id("detail-body")
+        .element_ref(&details.body)
+        .flex_1()
+        .min_h(px(0.0))
+        .selectable(true)
+        .select_none()
+        .selection_color(move || Hsla::from(rgb(tokens.get().selection)))
+        .on_text_selection_change(move |event: &TextSelectionEvent| {
+            selection.set(event.text.clone());
+        })
+        .child(props.children)
+}
+
+/// The live CPU well.
+#[component]
+pub fn DetailsCpu() -> impl IntoElement {
+    let details = tsx::details_state();
+    if let Some(key) = details.key.get_untracked() {
+        cpu_section(&details, key).into_element()
+    } else {
+        view().hidden().into_element()
+    }
+}
+
+/// The process analysis and its history graphs.
+#[component]
+pub fn DetailsAnalysis() -> impl IntoElement {
+    analysis_section(&tsx::details_state())
+}
+
+/// The live readings of the process.
+#[component]
+pub fn DetailsReadouts() -> impl IntoElement {
+    readouts_section(&tsx::details_state())
+}
+
+/// The on-demand environment of the process.
+#[component]
+pub fn DetailsEnvironment() -> impl IntoElement {
+    environment_section(&tsx::details_state())
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct DetailArgument {
+    pub text: String,
+    pub flag: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct DetailsView {
+    pub key: String,
+    pub title: String,
+    pub identity: String,
+    pub exit_line: Option<String>,
+    pub exited: bool,
+    pub directory: String,
+    pub file: String,
+    pub arguments: Vec<DetailArgument>,
+    pub command: Option<String>,
+    pub silk: String,
+    pub silk_dim: String,
+    pub led: String,
+    pub on_led: String,
+    pub hot: String,
+    pub cmd: String,
+    pub rule: String,
+    pub rule_hi: String,
+    pub plate2: String,
+    pub well: String,
+}
+
+#[derive(Clone, PartialEq)]
+pub(crate) struct CommandText {
+    key: String,
+    executable: String,
+    directory: String,
+    file: String,
+    arguments: Vec<DetailArgument>,
+    shell: String,
+    command: Option<String>,
+}
+
+fn key_text(key: ProcessKey) -> String {
+    format!("{}:{}", key.pid, key.start_time)
+}
+
+fn shown_key(details: &Details) -> Option<ProcessKey> {
+    if details.shown.get() {
+        details.key.get()
+    } else {
+        None
+    }
+}
+
+pub(crate) struct DetailsProjection {
+    pub(crate) view: Memo<Option<DetailsView>>,
+    pub(crate) commands: Memo<Option<CommandText>>,
+}
+
+pub(crate) fn project(details: &Details, probe: Arc<crate::Probe>) -> DetailsProjection {
+    let details = details.clone();
+    let commands = computed({
+        let details = details.clone();
+        move || {
+            let key = shown_key(&details)?;
+            details.known.with_untracked(|known| {
+                let process = &known.as_ref()?.process;
+                let executable = &process.executable;
+                let (directory, file) = path_parts(executable);
+                let arguments = detail_arguments(&process.argv, executable);
+                Some(CommandText {
+                    key: key_text(key),
+                    executable: executable.clone(),
+                    directory: directory.to_owned(),
+                    file: file.to_owned(),
+                    arguments: arguments
+                        .iter()
+                        .map(|text| DetailArgument {
+                            text: text.clone(),
+                            flag: is_flag_argument(text),
+                        })
+                        .collect(),
+                    shell: shell_arguments(arguments),
+                    command: (!command_is_duplicate(executable, &process.argv, &process.command))
+                        .then(|| process.command.clone()),
+                })
+            })
+        }
+    });
+    let runs = probe.clone();
+    let view = computed(move || {
+        let command = commands.get()?;
+        runs.details_projections.fetch_add(1, Ordering::Relaxed);
+        details.known.with(|known| {
+            let known = known.as_ref()?;
+            let exited = details.exited.get();
+            let tokens = details.model.tokens.get();
+            Some(DetailsView {
+                key: command.key,
+                title: known.process.name.to_uppercase(),
+                identity: format!("PID {} · {}", known.process.pid, known.process.user),
+                exit_line: exited.then(|| {
+                    format!(
+                        "EXITED · last seen {}",
+                        timestamp(known.seen_at, "%H:%M:%S")
+                    )
+                }),
+                exited,
+                directory: command.directory,
+                file: command.file,
+                arguments: command.arguments,
+                command: command.command,
+                silk: format_hex(tokens.base.silk),
+                silk_dim: format_hex(tokens.silk_dim),
+                led: format_hex(tokens.base.led),
+                on_led: format_hex(tokens.on_led),
+                hot: format_hex(tokens.base.hot),
+                cmd: format_hex(tokens.cmd),
+                rule: format_hex(tokens.rule),
+                rule_hi: format_hex(tokens.rule_hi),
+                plate2: format_hex(tokens.plate2),
+                well: format_hex(tokens.well),
+            })
+        })
+    });
+    effect(move || {
+        if view.with(Option::is_some) {
+            probe.details_updates.fetch_add(1, Ordering::Relaxed);
+        }
+    });
+    DetailsProjection { view, commands }
+}
+
+fn matches_shown(details: &Details, key: &str) -> bool {
+    details.shown.get_untracked()
+        && details
+            .key
+            .get_untracked()
+            .is_some_and(|shown| key_text(shown) == key)
+}
+
+/// The values and actions of the selected process panel.
+#[module]
+pub struct ProcessDetails;
+
+#[module]
+impl ProcessDetails {
+    /// Reads display values while the panel is open.
+    pub fn view(_cx: &mut ModuleCx) -> Memo<Option<DetailsView>> {
+        tsx::details_view()
+    }
+
+    /// Closes the panel.
+    pub fn close(_cx: &mut ModuleCx) {
+        tsx::details_state().close();
+    }
+
+    /// Asks to kill the process that was showing at the start of the press.
+    pub fn request_kill(key: String, _cx: &mut ModuleCx) {
+        let details = tsx::details_state();
+        if matches_shown(&details, &key) && !details.exited.get_untracked() {
+            details.request_kill_by_press();
+        }
+    }
+
+    /// Copies the requested part of the process that was showing at press-down.
+    pub fn copy(part: String, key: String, _cx: &mut ModuleCx) {
+        let details = tsx::details_state();
+        if !matches_shown(&details, &key) {
+            return;
+        }
+        tsx::details_commands().with_untracked(|commands| {
+            let Some(commands) = commands.as_ref().filter(|commands| commands.key == key) else {
+                return;
+            };
+            let content = match part.as_str() {
+                "executable" => &commands.executable,
+                "arguments" => &commands.shell,
+                "command" => {
+                    let Some(command) = &commands.command else {
+                        return;
+                    };
+                    command
+                }
+                _ => return,
+            };
+            drop(set_clipboard_text(content.clone()));
+        });
+    }
+}

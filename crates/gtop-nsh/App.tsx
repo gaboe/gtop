@@ -7,7 +7,8 @@ import {
   type FrameView,
   HistoryPane,
   KillQuestion,
-  SidePane,
+  ProcessDetails as Details,
+  type DetailsView,
   Settings,
   type PaletteView,
   TowerPane,
@@ -15,6 +16,7 @@ import {
 import { mount, signal, View } from "nsh";
 import { Application, Window } from "nsh/desktop";
 import { KeyStrip } from "./ui/KeyStrip";
+import { ProcessDetails } from "./ui/ProcessDetails";
 import { PalettePanel } from "./ui/PalettePanel";
 import { windowOptions } from "./ui/window";
 
@@ -25,6 +27,12 @@ function App() {
   const frame = () => answer()?.read();
   const settings = signal<{ read: () => PaletteView | null } | null>(null);
   Settings.view().then((read) => settings.set({ read }));
+  const details = signal<{ read: () => DetailsView | null } | null>(null);
+  Details.view().then((read) => details.set({ read }));
+  const shownDetails = () => {
+    const view = details()?.read();
+    return view ? [view] : [];
+  };
   // The text styles the Rust views inside inherit. A view's `style` has no key for them.
   const lettering = () => {
     const color = frame()?.silk;
@@ -56,7 +64,9 @@ function App() {
             <DiskPane />
           </View>
           <View testID="side" style={{ flexDirection: "column", flexShrink: 0, minHeight: 0 }}>
-            <SidePane />
+            <Each of={shownDetails()} key={(view) => view.key}>
+              {(view) => <ProcessDetails view={view()} />}
+            </Each>
             <If when={settings()?.read()}>
               {(view) => <PalettePanel view={view()} />}
             </If>

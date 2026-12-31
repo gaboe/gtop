@@ -30,8 +30,8 @@ use gtop_model::{
 use gtop_nsh::{
     AppConfig, AppModel, Probe, Source,
     details::{
-        BAR_COUNT, Column, Details, FIXTURE_ENVIRONMENT, ProcessControl, bar_height,
-        columns_painter, cpu_bars_painter, cpu_columns, disk_columns, fixture_kills, trace_bars,
+        BAR_COUNT, Column, FIXTURE_ENVIRONMENT, bar_height, columns_painter, cpu_bars_painter,
+        cpu_columns, disk_columns, fixture_kills, trace_bars,
     },
 };
 use nsh_core::{
@@ -41,7 +41,7 @@ use nsh_core::{
     prelude::*,
 };
 use nsh_engine::EngineConfig;
-use nsh_testing::{DragOptions, Headless, Screen, windowed_root};
+use nsh_testing::{DragOptions, Headless, Screen};
 
 const WORKER: u32 = 10;
 const EXECUTABLE: &str = "/opt/tools/very/long/dir/bin/worker";
@@ -61,11 +61,19 @@ fn worker() -> gtop_core::ProcessInfo {
         "4".into(),
         "two words".into(),
     ];
-    process.command = "worker-wrapper --jobs 4 'two words' --extra".into();
+    process.command = if WORKER_DUPLICATE_COMMAND.load(Ordering::SeqCst) {
+        process.argv.join(" ")
+    } else {
+        "worker-wrapper --jobs 4 'two words' --extra".into()
+    };
     process.ports = vec![8080, 9090];
-    process.memory_usage = 2_000_000_000;
-    process.disk_usage = (3_000_000, 6_000_000);
-    process.run_time = 3_700;
+    process.memory_usage = if calm { 3_000_000_000 } else { 2_000_000_000 };
+    process.disk_usage = if calm {
+        (2_000_000, 4_000_000)
+    } else {
+        (3_000_000, 6_000_000)
+    };
+    process.run_time = if calm { 3_701 } else { 3_700 };
     process
 }
 
@@ -79,6 +87,7 @@ static WORKER_GONE: AtomicBool = AtomicBool::new(false);
 static WORKER_RENAMED: AtomicBool = AtomicBool::new(false);
 /// Set to give the worker less CPU in the next samples.
 static WORKER_CALM: AtomicBool = AtomicBool::new(false);
+static WORKER_DUPLICATE_COMMAND: AtomicBool = AtomicBool::new(false);
 /// Dot meshes the engine sent to the platform.
 static MESHES: AtomicU64 = AtomicU64::new(0);
 
@@ -91,61 +100,53 @@ fn snapshot() -> Snapshot {
     snapshot
 }
 
-static CONFIG: Mutex<Option<AppConfig>> = Mutex::new(None);
 static ONE_APP: Mutex<()> = Mutex::new(());
-/// What the panel harness publishes.
-static STATUS: Mutex<String> = Mutex::new(String::new());
 static SELECTION: Mutex<String> = Mutex::new(String::new());
 static HELD: Mutex<Option<Arc<Mutex<History>>>> = Mutex::new(None);
 
 /// The panel alone, with a model of its own and the worker already selected.
-#[component]
-fn Panel() -> impl IntoElement {
-    let config = CONFIG.lock().unwrap().clone().expect("a config to mount");
-    let (model, _wake, _settings) = AppModel::new(&config);
+fn panel_setup(model: &AppModel) -> Option<View> {
     model.snapshot.set(Some(Arc::new(snapshot())));
     model.selected.set(Some(key()));
-    let panel = Details::new(&model, ProcessControl::for_source(config.source));
-    let (status, selection) = (model.status, panel.selection);
-    effect(move || *STATUS.lock().unwrap() = status.get());
-    effect(move || *SELECTION.lock().unwrap() = selection.get());
-    view()
-        .w(px(1480.0))
-        .h(px(900.0))
-        .flex_row()
-        .justify_end()
-        .child(panel.view())
+    Some(selection_probe())
 }
 
-#[component]
-fn HeldPanel() -> impl IntoElement {
-    let config = CONFIG.lock().unwrap().clone().expect("a config to mount");
-    let (model, _wake, _settings) = AppModel::new(&config);
+fn selection_probe() -> View {
+    view().absolute().child(dynamic(move || {
+        let selection = gtop_nsh::tsx::details_state().selection;
+        effect(move || *SELECTION.lock().unwrap() = selection.get());
+        Vec::<View>::new()
+    }))
+}
+
+fn held_setup(model: &AppModel) -> Option<View> {
     model.snapshot.set(Some(Arc::new(snapshot())));
     *HELD.lock().unwrap() = Some(model.history.clone());
-    let panel = Details::new(&model, ProcessControl::for_source(config.source));
     let (selected, ticks) = (model.selected, model.ticks);
-    view()
-        .w(px(1480.0))
-        .h(px(900.0))
-        .flex_row()
-        .child(
-            view()
-                .w(px(100.0))
-                .h(px(32.0))
-                .test_id("select-worker")
-                .child(text("Select worker"))
-                .on_press(move || selected.set(Some(key()))),
-        )
-        .child(
-            view()
-                .w(px(100.0))
-                .h(px(32.0))
-                .test_id("publish-sample")
-                .child(text("Publish sample"))
-                .on_press(move || ticks.update(|value| *value += 1)),
-        )
-        .child(panel.view())
+    Some(
+        view()
+            .absolute()
+            .top_0()
+            .left_0()
+            .z_index(1)
+            .flex_row()
+            .child(
+                view()
+                    .w(px(100.0))
+                    .h(px(32.0))
+                    .test_id("select-worker")
+                    .child(text("Select worker"))
+                    .on_press(move || selected.set(Some(key()))),
+            )
+            .child(
+                view()
+                    .w(px(100.0))
+                    .h(px(32.0))
+                    .test_id("publish-sample")
+                    .child(text("Publish sample"))
+                    .on_press(move || ticks.update(|value| *value += 1)),
+            ),
+    )
 }
 
 fn config(dir: &Path, interval: Duration) -> AppConfig {
@@ -157,15 +158,10 @@ fn config(dir: &Path, interval: Duration) -> AppConfig {
     }
 }
 
-/// An engine that runs the Rust component `C` alone.
-fn rust_root<C: Component>(_: AppConfig, viewport: Size<Points>) -> EngineConfig
-where
-    C::Props: Default,
-{
-    EngineConfig {
-        viewport,
-        ..EngineConfig::new(windowed_root::<C>())
-    }
+fn app_root(
+    setup: fn(&AppModel) -> Option<View>,
+) -> impl FnOnce(AppConfig, Size<Points>) -> EngineConfig {
+    move |config, viewport| common::engine(common::app_with(config, setup), viewport)
 }
 
 /// Starts what `engine` makes of the config, once this test owns the fixtures.
@@ -178,9 +174,7 @@ fn start(
     let guard = ONE_APP.lock().unwrap_or_else(|e| e.into_inner());
     WORKER_GONE.store(false, Ordering::SeqCst);
     fixture_kills().lock().unwrap().clear();
-    STATUS.lock().unwrap().clear();
     SELECTION.lock().unwrap().clear();
-    *CONFIG.lock().unwrap() = Some(config.clone());
     let mut engine = engine(config, viewport);
     // The AppKit backend's own idiom: a mouse drag selects text.
     engine.environment.os = Os::MacOs;
@@ -200,7 +194,7 @@ fn launch_in(
     interval: Duration,
     viewport: Size<Points>,
 ) -> (Headless, Arc<Probe>, MutexGuard<'static, ()>) {
-    let whole_app = |config, viewport| common::engine(common::app_with(config, |_| None), viewport);
+    let whole_app = app_root(|_| Some(selection_probe()));
     let (mut app, probe, guard) = start(config(dir, interval), whole_app, viewport);
     run_until(&mut app, "the first sample", |_| ticks(&probe) >= 1);
     app.wait(Duration::from_millis(200)).unwrap();
@@ -210,7 +204,7 @@ fn launch_in(
 fn launch_panel(dir: &Path) -> (Headless, MutexGuard<'static, ()>) {
     let (mut app, _probe, guard) = start(
         config(dir, Duration::from_secs(60)),
-        rust_root::<Panel>,
+        app_root(panel_setup),
         Size::new(px(1480.0), px(900.0)),
     );
     app.wait(Duration::from_millis(300)).unwrap();
@@ -252,6 +246,108 @@ fn width(screen: &Screen, id: &str) -> f32 {
 
 fn clipboard(app: &Headless) -> String {
     app.screen().clipboard().unwrap_or_default().to_owned()
+}
+
+#[test]
+fn process_details_layout_frames() {
+    let home = tempfile::tempdir().unwrap();
+    let mut actual = Vec::new();
+    for duplicate in [false, true] {
+        let (mut app, probe, _guard) =
+            launch(&home.path().join("gtop-nsh"), Duration::from_secs(1));
+        WORKER_DUPLICATE_COMMAND.store(duplicate, Ordering::SeqCst);
+        let seen = ticks(&probe);
+        run_until(&mut app, "a sample with the command", |_| {
+            ticks(&probe) > seen
+        });
+        select_worker(&mut app);
+        for exited in [false, true] {
+            if exited {
+                WORKER_GONE.store(true, Ordering::SeqCst);
+                run_until(&mut app, "the exit marker", |app| {
+                    shows(app.screen(), "EXITED")
+                });
+            }
+            actual.push(format!("duplicate={duplicate} exited={exited}"));
+            for id in [
+                "details",
+                "detail-header",
+                "detail-exit-marker",
+                "detail-identity",
+                "detail-process-title",
+                "detail-body",
+                "detail-cpu",
+                "detail-analysis",
+                "detail-readouts",
+                "copy-executable",
+                "executable-value",
+                "copy-arguments",
+                "arguments-value",
+                "command-scroll",
+                "command-value",
+                "environment-section",
+                "close-details",
+                "kill",
+                "details-edge",
+            ] {
+                let frame = app
+                    .screen()
+                    .layout(&format!("id:{id}"))
+                    .unwrap()
+                    .map(|view| {
+                        let bounds = view.bounds;
+                        format!(
+                            "{:.2} {:.2} {:.2} {:.2}",
+                            bounds.origin.x.0,
+                            bounds.origin.y.0,
+                            bounds.size.width.0,
+                            bounds.size.height.0
+                        )
+                    });
+                actual.push(format!("{id} {}", frame.as_deref().unwrap_or("-")));
+            }
+        }
+        WORKER_DUPLICATE_COMMAND.store(false, Ordering::SeqCst);
+    }
+    let baseline = include_str!("details-layout.txt");
+    println!("{}", actual.join("\n"));
+    assert_eq!(actual.len(), baseline.lines().count());
+    for (actual, baseline) in actual.iter().zip(baseline.lines()) {
+        assert_eq!(actual, baseline);
+    }
+}
+
+#[test]
+fn live_readouts_and_resize_leave_the_details_accessor_unchanged() {
+    let home = tempfile::tempdir().unwrap();
+    let (mut app, probe, _guard) = launch(home.path(), Duration::from_secs(1));
+    let seen = ticks(&probe);
+    run_until(&mut app, "a sample while details are closed", |_| {
+        ticks(&probe) > seen
+    });
+    assert_eq!(probe.details_projections.load(Ordering::Acquire), 0);
+
+    select_worker(&mut app);
+    let updates = probe.details_updates.load(Ordering::Acquire);
+    assert_eq!(updates, 1);
+    WORKER_CALM.store(true, Ordering::SeqCst);
+    let seen = ticks(&probe);
+    run_until(&mut app, "a calm sample", |_| ticks(&probe) > seen);
+    WORKER_CALM.store(false, Ordering::SeqCst);
+    assert_eq!(probe.details_updates.load(Ordering::Acquire), updates);
+
+    for (delta, expected) in [(-20.0, 400.0), (-20.0, 420.0)] {
+        app.wait(Duration::from_millis(700)).unwrap();
+        app.drag_and_hold(
+            "id:details-edge-grip",
+            Point::new(px(delta), px(0.0)),
+            DragOptions::default(),
+        )
+        .unwrap();
+        assert_eq!(width(app.screen(), "details"), expected);
+        assert_eq!(probe.details_updates.load(Ordering::Acquire), updates);
+        app.drop_held().unwrap();
+    }
 }
 
 #[test]
@@ -322,8 +418,8 @@ fn the_analysis_names_the_process_and_says_when_the_history_has_none() {
 fn an_analysis_cut_short_by_a_sample_is_read_again() {
     let home = tempfile::tempdir().unwrap();
     let (mut app, _probe, _guard) = start(
-        config(home.path(), Duration::from_millis(250)),
-        rust_root::<HeldPanel>,
+        config(home.path(), Duration::from_secs(60)),
+        app_root(held_setup),
         Size::new(px(1480.0), px(900.0)),
     );
     gtop_model::format::skip_to_next_minute();
@@ -367,6 +463,118 @@ fn each_copy_button_puts_its_section_on_the_clipboard() {
     assert_eq!(clipboard(&app), worker().command);
 }
 
+fn press_edge(app: &mut Headless, selector: &str, edge: EventKind) {
+    let screen = app.screen();
+    let target = screen.id(selector).unwrap();
+    let bounds = screen.layout(selector).unwrap().unwrap().bounds;
+    let position = bounds.size.center();
+    let payload = EventPayload::Press(nsh_core::PressEvent {
+        position,
+        page_position: bounds.origin + position,
+        modifiers: Default::default(),
+        clicks: 1,
+    });
+    app.engine().control().dispatch_event(target, edge, payload);
+    app.wait(Duration::from_millis(50)).unwrap();
+}
+
+fn press_then_switch(app: &mut Headless, selector: &str) {
+    press_edge(app, selector, EventKind::PressDown);
+    app.press_key("down").unwrap();
+    app.press_key("enter").unwrap();
+    run_until(app, "a different process in details", |app| {
+        app.screen().count("id:details").unwrap() == 1 && !shows(app.screen(), "PID 10 ·")
+    });
+    press_edge(app, selector, EventKind::Press);
+}
+
+#[test]
+fn a_press_on_the_previous_process_cannot_kill_the_next_process() {
+    let home = tempfile::tempdir().unwrap();
+    let (mut app, _probe, _guard) = launch(home.path(), Duration::from_secs(60));
+    select_worker(&mut app);
+    press_then_switch(&mut app, "id:kill");
+    assert_eq!(app.screen().count("id:kill-confirmation").unwrap(), 0);
+}
+
+#[test]
+fn a_press_on_the_previous_process_cannot_copy_the_next_process() {
+    let home = tempfile::tempdir().unwrap();
+    let (mut app, _probe, _guard) = launch(home.path(), Duration::from_secs(60));
+    select_worker(&mut app);
+    app.press("id:copy-arguments").unwrap();
+    let before = clipboard(&app);
+    press_then_switch(&mut app, "id:copy-executable");
+    assert_eq!(clipboard(&app), before);
+}
+
+#[test]
+fn a_held_kill_cannot_ask_after_the_process_has_exited() {
+    let home = tempfile::tempdir().unwrap();
+    let (mut app, _probe, _guard) = launch(&home.path().join("gtop-nsh"), Duration::from_secs(1));
+    select_worker(&mut app);
+    press_edge(&mut app, "id:kill", EventKind::PressDown);
+    WORKER_GONE.store(true, Ordering::SeqCst);
+    run_until(&mut app, "the exit marker", |app| {
+        shows(app.screen(), "EXITED")
+    });
+    press_edge(&mut app, "id:kill", EventKind::Press);
+    assert_eq!(app.screen().count("id:kill-confirmation").unwrap(), 0);
+}
+
+#[test]
+fn details_keep_scroll_and_selection_until_a_different_process_is_shown() {
+    let home = tempfile::tempdir().unwrap();
+    let (mut app, probe, _guard) = launch(home.path(), Duration::from_secs(60));
+    select_worker(&mut app);
+    app.press_key("e").unwrap();
+    run_until(&mut app, "the environment", |app| {
+        shows(app.screen(), "HOME=/Users/fixture")
+    });
+    app.drag(
+        "id:executable-value",
+        Point::new(px(0.), px(900.)),
+        DragOptions::default(),
+    )
+    .unwrap();
+    let selected = SELECTION.lock().unwrap().clone();
+    assert!(!selected.is_empty());
+    let screen =
+        |app: &Headless, id: &str| app.screen().layout(id).unwrap().unwrap().bounds.origin.y;
+    let offset = |app: &Headless| screen(app, "id:detail-body") - screen(app, "id:detail-cpu");
+    let scrolled = offset(&app);
+    assert!(scrolled.0 > 0.0);
+    let stable = |app: &Headless| {
+        assert_eq!(offset(app), scrolled);
+        assert_eq!(*SELECTION.lock().unwrap(), selected);
+        assert!(shows(app.screen(), "HOME=/Users/fixture"));
+    };
+    for (flag, title) in [
+        (&WORKER_CALM, "WORKER"),
+        (&WORKER_RENAMED, "WORKER-RENAMED"),
+        (&WORKER_GONE, "EXITED"),
+    ] {
+        flag.store(true, Ordering::SeqCst);
+        let seen = ticks(&probe);
+        app.press_key("r").unwrap();
+        run_until(&mut app, "the refreshed details", |app| {
+            ticks(&probe) > seen && shows(app.screen(), title)
+        });
+        stable(&app);
+        if !std::ptr::eq(flag, &WORKER_GONE) {
+            flag.store(false, Ordering::SeqCst);
+        }
+    }
+
+    app.press_key("t").unwrap();
+    stable(&app);
+    app.press("label:/^cargo PID 3 /").unwrap();
+    app.wait_for("text:PID 3 · test").unwrap();
+    assert_eq!(offset(&app), px(0.));
+    assert!(SELECTION.lock().unwrap().is_empty());
+    assert!(!shows(app.screen(), "HOME=/Users/fixture"));
+}
+
 #[test]
 fn a_renamed_process_shows_its_new_name_in_the_title() {
     let home = tempfile::tempdir().unwrap();
@@ -400,34 +608,46 @@ static TITLE_AND_MOUSE: Mutex<(&str, Point<Points>)> = Mutex::new((
 /// The panel of a worker with a given name, and the mouse over it as a view that
 /// takes no pointer itself. `Headless::hover` on a text reaches it even where the
 /// text takes no pointer; on this view it reaches what a real mouse there does.
-#[component]
-fn PanelUnderMouse() -> impl IntoElement {
-    let (name, at) = *TITLE_AND_MOUSE.lock().unwrap();
-    let config = CONFIG.lock().unwrap().clone().expect("a config to mount");
-    let (model, _wake, _settings) = AppModel::new(&config);
+fn titled_snapshot() -> Snapshot {
+    let (name, _) = *TITLE_AND_MOUSE.lock().unwrap();
     let mut snapshot = snapshot();
     let processes = Arc::make_mut(&mut snapshot.processes);
     let worker = processes.iter_mut().find(|process| process.pid == WORKER);
     worker.expect("the worker").name = name.into();
-    model.snapshot.set(Some(Arc::new(snapshot)));
-    model.selected.set(Some(key()));
-    let panel = Details::new(&model, ProcessControl::for_source(config.source));
-    view()
-        .w(px(1480.0))
-        .h(px(900.0))
-        .flex_row()
-        .justify_end()
-        .child(panel.view())
-        .child(
-            view()
-                .test_id("mouse")
-                .absolute()
-                .left(at.x - px(1.0))
-                .top(at.y - px(1.0))
-                .w(px(2.0))
-                .h(px(2.0))
-                .pointer_events(PointerEvents::None),
-        )
+    snapshot
+}
+
+fn panel_under_mouse(model: &AppModel) -> Option<View> {
+    let (_, at) = *TITLE_AND_MOUSE.lock().unwrap();
+    model.snapshot.set(Some(Arc::new(titled_snapshot())));
+    let selected = model.selected;
+    Some(
+        view()
+            .absolute()
+            .inset_0()
+            .z_index(1)
+            .pointer_events(PointerEvents::BoxNone)
+            .child(
+                view()
+                    .test_id("select-fixture-title")
+                    .absolute()
+                    .left_0()
+                    .bottom_0()
+                    .w(px(8.0))
+                    .h(px(8.0))
+                    .on_press(move || selected.set(Some(key()))),
+            )
+            .child(
+                view()
+                    .test_id("mouse")
+                    .absolute()
+                    .left(at.x - px(1.0))
+                    .top(at.y - px(1.0))
+                    .w(px(2.0))
+                    .h(px(2.0))
+                    .pointer_events(PointerEvents::None),
+            ),
+    )
 }
 
 #[test]
@@ -436,11 +656,17 @@ fn the_title_shows_no_tooltip_whether_it_fits_or_is_cut() {
     for name in ["worker", LONG_NAME] {
         let mount = |mouse: Point<Points>| {
             *TITLE_AND_MOUSE.lock().unwrap() = (name, mouse);
+            let mut config = config(home.path(), Duration::from_secs(60));
+            config.source = Source::Fixture {
+                snapshot: titled_snapshot,
+            };
             let (mut app, _probe, guard) = start(
-                config(home.path(), Duration::from_secs(60)),
-                rust_root::<PanelUnderMouse>,
+                config,
+                app_root(panel_under_mouse),
                 Size::new(px(1480.0), px(900.0)),
             );
+            app.type_text("id:search", "cargo").unwrap();
+            app.press("id:select-fixture-title").unwrap();
             app.wait(Duration::from_millis(300)).unwrap();
             (app, guard)
         };

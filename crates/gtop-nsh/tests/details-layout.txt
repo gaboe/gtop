@@ -1,0 +1,80 @@
+duplicate=false exited=false
+details 1090.00 10.00 380.00 910.00
+detail-header 1091.00 11.00 378.00 81.00
+detail-exit-marker -
+detail-identity 1103.00 21.00 354.00 12.00
+detail-process-title 1103.00 45.00 354.00 36.00
+detail-body 1091.00 92.00 378.00 775.00
+detail-cpu 1091.00 92.00 378.00 134.00
+detail-analysis 1091.00 226.00 378.00 502.00
+detail-readouts 1091.00 728.00 378.00 234.00
+copy-executable 1417.00 972.00 40.00 24.00
+executable-value 1103.00 996.00 354.00 14.00
+copy-arguments 1417.00 1014.00 40.00 24.00
+arguments-value 1103.00 1038.00 354.00 44.00
+command-scroll 1103.00 1131.00 354.00 30.00
+command-value 1111.00 1139.00 338.00 14.00
+environment-section 1091.00 1172.00 378.00 44.00
+close-details 1103.00 877.00 173.00 32.00
+kill 1284.00 877.00 173.00 32.00
+details-edge 1091.00 11.00 7.00 908.00
+duplicate=false exited=true
+details 1090.00 10.00 380.00 910.00
+detail-header 1091.00 11.00 378.00 114.00
+detail-exit-marker 1091.00 11.00 378.00 33.00
+detail-identity 1103.00 54.00 354.00 12.00
+detail-process-title 1103.00 78.00 354.00 36.00
+detail-body 1091.00 125.00 378.00 742.00
+detail-cpu 1091.00 125.00 378.00 134.00
+detail-analysis 1091.00 259.00 378.00 502.00
+detail-readouts 1091.00 761.00 378.00 234.00
+copy-executable 1417.00 1005.00 40.00 24.00
+executable-value 1103.00 1029.00 354.00 14.00
+copy-arguments 1417.00 1047.00 40.00 24.00
+arguments-value 1103.00 1071.00 354.00 44.00
+command-scroll 1103.00 1164.00 354.00 30.00
+command-value 1111.00 1172.00 338.00 14.00
+environment-section 1091.00 1205.00 378.00 44.00
+close-details 1103.00 877.00 173.00 32.00
+kill 1284.00 877.00 173.00 32.00
+details-edge 1091.00 11.00 7.00 908.00
+duplicate=true exited=false
+details 1090.00 10.00 380.00 910.00
+detail-header 1091.00 11.00 378.00 81.00
+detail-exit-marker -
+detail-identity 1103.00 21.00 354.00 12.00
+detail-process-title 1103.00 45.00 354.00 36.00
+detail-body 1091.00 92.00 378.00 775.00
+detail-cpu 1091.00 92.00 378.00 134.00
+detail-analysis 1091.00 226.00 378.00 502.00
+detail-readouts 1091.00 728.00 378.00 234.00
+copy-executable 1417.00 972.00 40.00 24.00
+executable-value 1103.00 996.00 354.00 14.00
+copy-arguments 1417.00 1014.00 40.00 24.00
+arguments-value 1103.00 1038.00 354.00 44.00
+command-scroll -
+command-value -
+environment-section 1091.00 1093.00 378.00 44.00
+close-details 1103.00 877.00 173.00 32.00
+kill 1284.00 877.00 173.00 32.00
+details-edge 1091.00 11.00 7.00 908.00
+duplicate=true exited=true
+details 1090.00 10.00 380.00 910.00
+detail-header 1091.00 11.00 378.00 114.00
+detail-exit-marker 1091.00 11.00 378.00 33.00
+detail-identity 1103.00 54.00 354.00 12.00
+detail-process-title 1103.00 78.00 354.00 36.00
+detail-body 1091.00 125.00 378.00 742.00
+detail-cpu 1091.00 125.00 378.00 134.00
+detail-analysis 1091.00 259.00 378.00 502.00
+detail-readouts 1091.00 761.00 378.00 234.00
+copy-executable 1417.00 1005.00 40.00 24.00
+executable-value 1103.00 1029.00 354.00 14.00
+copy-arguments 1417.00 1047.00 40.00 24.00
+arguments-value 1103.00 1071.00 354.00 44.00
+command-scroll -
+command-value -
+environment-section 1091.00 1126.00 378.00 44.00
+close-details 1103.00 877.00 173.00 32.00
+kill 1284.00 877.00 173.00 32.00
+details-edge 1091.00 11.00 7.00 908.00

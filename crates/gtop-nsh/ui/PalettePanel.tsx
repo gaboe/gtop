@@ -2,20 +2,10 @@ import { PaletteHex, Settings, type PaletteRole, type PaletteRow, type PaletteVi
 import { Scroll, Text, View, type ViewProps } from "nsh";
 import { ColorArea, ColorField, ColorPicker, ColorSlider, Input, Popover } from "nsh/base";
 
+import { pressShown } from "./pressShown";
+
 const labelFont = { fontFamily: "Archivo Labels", fontWeight: "bold", fontSize: 10 } as const;
 const centeredRow = { flexDirection: "row", alignItems: "center", gap: 8 } as const;
-
-function pressShown<T>(shown: () => T, act: (value: T) => void) {
-  let pressed: T | undefined;
-  return {
-    onPressDown: () => { pressed = shown(); },
-    onPress: ({ clickCount }: Parameters<NonNullable<ViewProps["onPress"]>>[0]) => {
-      const value = clickCount === 0 ? shown() : pressed;
-      pressed = undefined;
-      if (value !== undefined) act(value);
-    },
-  };
-}
 
 function Label(props: { view: PaletteView; text: string; testID?: string; tracked?: boolean }) {
   return (

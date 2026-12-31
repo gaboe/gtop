@@ -318,30 +318,3 @@ pub(super) fn environment_section(d: &Details) -> impl IntoElement + use<> {
         )
         .child(values)
 }
-
-/// Close and Kill.
-pub(super) fn footer(d: &Details) -> View {
-    let (tokens, exited) = (d.model.tokens, d.exited);
-    let close = d.clone();
-    let kill = d.clone();
-    view()
-        .flex_row()
-        .flex_none()
-        .gap(px(8.0))
-        .px(px(12.0))
-        .py(px(10.0))
-        .child(
-            button(tokens, "Close · Esc")
-                .test_id("close-details")
-                .flex_1()
-                .on_press(move || close.close()),
-        )
-        .child(
-            danger_button(tokens, "Kill · X")
-                .test_id("kill")
-                .flex_1()
-                .opacity(move || if exited.get() { 0.4_f32 } else { 1.0 })
-                .disabled(move || exited.get())
-                .on_press(move || kill.request_kill_by_press()),
-        )
-}
