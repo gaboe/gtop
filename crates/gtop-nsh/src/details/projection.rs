@@ -265,9 +265,10 @@ impl ProcessDetails {
     /// nothing when it is not the one on screen, or when that process exited.
     pub fn answer_kill(pid: u32, start_time: f64, yes: bool, _cx: &mut ModuleCx) {
         let details = tsx::details_state();
-        let asked = details.key.get_untracked().is_some_and(|key| {
-            key.pid == pid && key.start_time as f64 == start_time
-        });
+        let asked = details
+            .key
+            .get_untracked()
+            .is_some_and(|key| key.pid == pid && key.start_time as f64 == start_time);
         if !asked || !details.confirming_kill() || details.exited.get_untracked() {
             return;
         }
