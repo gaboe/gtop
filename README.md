@@ -67,6 +67,8 @@ Click a column header to sort. Click again to reverse it. Select a process to op
 
 Use Tab and Shift-Tab to change views. Press / to search, J or K to move between processes, D for the disk browser, and Space to pause. Refresh intervals range from 1 to 10 seconds. The kill action asks for confirmation.
 
+While the window is hidden or covered, gtop still reads CPU, memory, disks, network, GPU, temperatures, battery and fans at the set interval, but it reads the processes only every 15 seconds. A process that lives shorter than that can be missing from the history, and the peaks of a process are less exact. The list is read again as soon as the window shows.
+
 History and settings live in `~/Library/Application Support/gtop`, and in `~/.local/share/gtop` on Linux. The app also writes its latest metrics to [`now.json`](crates/gtop-nsh/README.md#current-metrics-file) there.
 
 ## What gtop itself costs
