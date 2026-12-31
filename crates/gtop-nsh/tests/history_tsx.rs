@@ -15,6 +15,9 @@ use gtop_nsh::{AppConfig, Probe, Source, tsx::HistoryPart};
 use nsh_core::{Point, Size, prelude::*};
 use nsh_testing::Headless;
 
+/// Time between two samples.
+const SAMPLE: Duration = Duration::from_millis(200);
+
 static ONE_APP: Mutex<()> = Mutex::new(());
 static HELD: Mutex<Option<Arc<Mutex<History>>>> = Mutex::new(None);
 
@@ -53,14 +56,14 @@ struct Run {
     _guard: MutexGuard<'static, ()>,
 }
 
-fn launch_with(snapshot: fn() -> Snapshot) -> Run {
+fn launch_with(snapshot: fn() -> Snapshot, interval: Duration) -> Run {
     let guard = ONE_APP.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
     seed(home.path(), &snapshot());
     let config = AppConfig {
         source: Source::Fixture { snapshot },
         support_dir: home.path().to_path_buf(),
-        interval: Duration::from_millis(200),
+        interval,
         probe: Default::default(),
     };
     let probe = config.probe.clone();
@@ -80,7 +83,7 @@ fn launch_with(snapshot: fn() -> Snapshot) -> Run {
 }
 
 fn launch() -> Run {
-    launch_with(test_data::snapshot)
+    launch_with(test_data::snapshot, SAMPLE)
 }
 
 /// The texts on screen with the tracking spaces removed.
@@ -242,10 +245,10 @@ fn a_sample_that_changes_no_text_gives_tsx_nothing_and_the_hidden_part_computes_
         "the first sample of a new minute"
     );
 
+    let hidden = run.runs(HistoryPart::Live);
     run.span_with_moment();
     run.next_minute();
     let before = run.values();
-    let hidden = run.runs(HistoryPart::Live);
     assert!(before[2] > 0 && before[3] > 0, "TSX read the span values");
     run.two_samples();
     assert_eq!(run.values(), before, "a sample in a span");
@@ -332,7 +335,8 @@ fn a_held_full_hour_does_not_leave_live_for_the_moment_picked_since() {
 
 #[test]
 fn a_metric_and_a_span_show_in_the_tab_the_heading_and_the_ranking_at_once() {
-    let mut run = launch();
+    // No sample comes to repair a text that a press left behind.
+    let mut run = launch_with(test_data::snapshot, Duration::from_secs(60));
     run.span_with_moment();
     // Waits for the heading, then reads the rest of the same screen.
     let agree = |run: &mut Run, metric: &str, hours: u32, ranking: &str| {
@@ -417,7 +421,7 @@ fn rows(run: &Run, id: &str) -> Vec<String> {
 
 #[test]
 fn the_scroll_of_both_tables_stays_over_a_sample_a_metric_and_a_palette() {
-    let mut run = launch_with(many);
+    let mut run = launch_with(many, SAMPLE);
     for (view, id, scrolled) in [
         ("id:view-1h", "id:history-table", "id:history-table"),
         ("id:view-live", "id:process-rows", "id:process-rows"),
