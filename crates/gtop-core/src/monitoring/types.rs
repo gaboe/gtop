@@ -14,6 +14,9 @@ pub struct ProcessInfo {
     pub cpu_usage: f32,
     /// Seconds covered by this CPU sample; None when no counter delta is available.
     pub cpu_sample_seconds: Option<f64>,
+    /// The share of a process over its life so far, at its first read only. No
+    /// measured rate: it counts for the history, and `cpu_usage` stays 0.
+    pub first_cpu_usage: f32,
     /// GPU usage as percentage, or `None` where the platform cannot report it
     pub gpu_usage: Option<f32>,
     /// Physical memory usage in bytes

@@ -2,7 +2,7 @@
 
 use std::{collections::VecDeque, time::Duration};
 
-use gtop_core::Snapshot;
+use gtop_core::{ProcessInfo, Snapshot};
 use gtop_model::{format, model::ProcessKey};
 
 use crate::app::AppModel;
@@ -37,21 +37,23 @@ pub(super) fn observe_sample(
     drop(commands);
     for process in snapshot.processes.iter() {
         let trace = traces.entry(ProcessKey::from(process)).or_default();
-        // After a pause or a sleep only the moment of the read is known.
-        let covers = process.cpu_sample_seconds.filter(|_| continued);
-        push_trace_point(
-            trace,
-            now,
-            process.cpu_usage,
-            covers.map(|span| span.min(seconds)),
-        );
+        push_trace_point(trace, now, process, continued.then_some(seconds));
     }
     Some(seconds)
 }
 
-/// Adds a read to a trace. Its share is the average of the `covers` seconds before
-/// it, so it stands every 3 s of them: the bars of that time have no holes.
-pub fn push_trace_point(trace: &mut VecDeque<(f64, f32)>, now: f64, cpu: f32, covers: Option<f64>) {
+/// Adds the read of a process to its trace. Its share is the average of the span of
+/// the row, so it stands every 3 s of it: the bars of that time have no holes.
+/// `since` is the time back to the last read, or None after a pause or a sleep,
+/// when only the moment of this read is known.
+pub fn push_trace_point(
+    trace: &mut VecDeque<(f64, f32)>,
+    now: f64,
+    process: &ProcessInfo,
+    since: Option<f64>,
+) {
+    let cpu = process.cpu_usage;
+    let covers = since.and_then(|since| Some(process.cpu_sample_seconds?.min(since)));
     let from = covers.map_or(now, |span| {
         let last = trace.back().map_or(f64::MIN, |(time, _)| *time);
         (now - span).max(last)

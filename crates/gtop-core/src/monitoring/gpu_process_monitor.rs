@@ -67,10 +67,10 @@ impl GpuProcessMonitor {
     /// exceed 100% by keeping several engines busy at once, in the same way
     /// CPU usage exceeds 100% across cores.
     ///
-    /// `born` gets a process without an earlier sample and the seconds since the
-    /// last one. For a process born in that time it gives its age, over which all
-    /// its GPU time then counts.
-    pub fn collect(&mut self, born: impl Fn(u32, f64) -> Option<f64>) -> HashMap<u32, f32> {
+    /// `span` gets a process without an earlier sample. It gives the seconds over
+    /// which all the GPU time of the process then counts, or None to leave the
+    /// process without a share.
+    pub fn collect(&mut self, span: impl Fn(u32) -> Option<f64>) -> HashMap<u32, f32> {
         if !self.supported {
             return HashMap::new();
         }
@@ -94,8 +94,9 @@ impl GpuProcessMonitor {
                             total.checked_sub(*previous)? as f64 / elapsed as f64 * 100.0
                         }
                         None => {
-                            let age = born(*pid, elapsed as f64 / 1e9)?;
-                            *total as f64 / (age * 1e9).max(1.0) * 100.0
+                            // More time than the span holds is older than it.
+                            let span = (span(*pid)? * 1e9).max(1.0);
+                            (*total as f64 <= span).then(|| *total as f64 / span * 100.0)?
                         }
                     };
                     Some((*pid, percentage as f32))
@@ -138,29 +139,19 @@ mod tests {
     /// Capacity lines describe how many engines exist, not how busy they were
     /// Descriptors that are not DRM clients carry no client id
     /// The first sample only establishes a baseline, so it reports nothing
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn a_new_process_born_since_the_last_sample_has_its_share_at_once() {
-        // Every GPU client is new to a new monitor.
-        assert!(GpuProcessMonitor::new().collect(|_, _| None).is_empty());
-        assert!(!GpuProcessMonitor::new()
-            .collect(|_, _| Some(3600.))
-            .is_empty());
-    }
-
     #[test]
     fn test_first_sample_has_no_baseline() {
         let mut monitor = GpuProcessMonitor::new();
-        assert!(monitor.collect(|_, _| None).is_empty());
+        assert!(monitor.collect(|_| None).is_empty());
     }
 
     /// Percentages must stay non-negative and finite
     #[test]
     fn test_collected_usage_is_plausible() {
         let mut monitor = GpuProcessMonitor::new();
-        monitor.collect(|_, _| None);
+        monitor.collect(|_| None);
 
-        for (_, usage) in monitor.collect(|_, _| None) {
+        for (_, usage) in monitor.collect(|_| None) {
             assert!(usage.is_finite());
             assert!(usage >= 0.0);
         }

@@ -21,6 +21,7 @@ fn process(pid: u32, name: &str, cpu: f32, ports: Vec<u16>) -> ProcessInfo {
         run_time: 60,
         disk_usage: (0, 0),
         disk_sample_seconds: None,
+        first_cpu_usage: 0.,
         ports,
     }
 }

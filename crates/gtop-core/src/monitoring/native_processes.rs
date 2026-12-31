@@ -440,6 +440,8 @@ impl Collector {
         include_environ: bool,
         ports: &HashMap<u32, Vec<u16>>,
     ) -> Result<Vec<ProcessInfo>, String> {
+        // A process born while this read runs has this time as its base.
+        let started = Instant::now();
         let mut timebase = Timebase::default();
         let status = unsafe { mach_timebase_info(&mut timebase) };
         let nanos_per_unit =
@@ -643,6 +645,9 @@ impl Collector {
                     sampled,
                 },
             );
+            if !existing {
+                row.first_cpu_usage = std::mem::take(&mut row.cpu_usage);
+            }
             if !self.primed {
                 row.cpu_usage = 0.;
                 row.cpu_sample_seconds = None;
@@ -651,7 +656,7 @@ impl Collector {
             rows.push(row);
         }
         self.primed = true;
-        self.last_collection = Some(Instant::now());
+        self.last_collection = Some(started);
         Ok(rows)
     }
 }
@@ -695,7 +700,8 @@ mod tests {
         let row = rows.iter().find(|row| row.pid == child.0.id()).unwrap();
         let age = row.cpu_sample_seconds.expect("a span from its start");
         assert!((1.4..10.).contains(&age), "{age}");
-        let used = f64::from(row.cpu_usage) / 100. * age;
+        assert_eq!(row.cpu_usage, 0., "no rate at the first read");
+        let used = f64::from(row.first_cpu_usage) / 100. * age;
         assert!(used > 0.05, "{used} s of CPU");
     }
 

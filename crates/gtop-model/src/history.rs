@@ -966,7 +966,13 @@ impl History {
             let cpu_seconds = process.cpu_sample_seconds.map_or(0., |span| {
                 (part.end - part.start.max(now - span).max(cpu_start).max(process_start)).max(0.)
             });
-            let gpu_seconds = (part.end - part.start.max(gpu_start).max(process_start)).max(0.);
+            // The span of a new process starts at its birth, which `start_time`
+            // gives only in whole seconds.
+            let born = process
+                .cpu_sample_seconds
+                .map_or(part.start, |span| now - span);
+            let gpu_seconds =
+                (part.end - part.start.max(born).max(gpu_start).max(process_start)).max(0.);
             let disk_fraction = process
                 .disk_sample_seconds
                 .filter(|span| *span > 0.)
@@ -993,7 +999,8 @@ impl History {
             let total = sampled_processes.entry(name).or_default();
             total.disk_read_bytes += process.disk_usage.0 as f64 * disk_fraction;
             total.disk_write_bytes += process.disk_usage.1 as f64 * disk_fraction;
-            total.cpu_seconds += process.cpu_usage as f64 / 100. * cpu_seconds;
+            let share = process.cpu_usage + process.first_cpu_usage;
+            total.cpu_seconds += share as f64 / 100. * cpu_seconds;
             total.gpu_seconds += process.gpu_usage.unwrap_or(0.) as f64 / 100. * gpu_seconds;
             if cpu_seconds > 0. || gpu_seconds > 0. || part.is_empty() {
                 total.peak_memory += process.memory_usage;
@@ -1327,6 +1334,23 @@ mod tests {
     }
 
     #[test]
+    fn a_new_process_has_its_gpu_share_over_its_life_only() {
+        let mut h = History::default();
+        let mut snapshot = crate::test_data::snapshot();
+        snapshot.processes = Default::default();
+        h.record(&snapshot, 6000., 3.).unwrap();
+        // Born at 6002.9, read at 6003: half of its tenth of a second on the GPU.
+        let mut process = crate::test_data::process(9, "newborn", 0.);
+        process.start_time = 6002;
+        process.cpu_sample_seconds = Some(0.1);
+        process.gpu_usage = Some(50.);
+        snapshot.processes = vec![process].into();
+        h.record(&snapshot, 6003., 3.).unwrap();
+        let gpu = h.buckets.back().unwrap().processes["newborn"].gpu_seconds;
+        assert!((gpu - 0.05).abs() < 1e-6, "{gpu}");
+    }
+
+    #[test]
     fn process_io_uses_sample_span_once_and_ignores_retained_snapshots() {
         let mut h = History::default();
         let mut snapshot = crate::test_data::snapshot();
@@ -1523,6 +1547,9 @@ mod tests {
                 // since the last read covers its whole life.
                 let span = if seen { now - read_at } else { now - born };
                 let mut process = crate::test_data::process(1, "steady", 100.);
+                if !seen {
+                    process.first_cpu_usage = std::mem::take(&mut process.cpu_usage);
+                }
                 process.start_time = born as u64;
                 process.cpu_sample_seconds = Some(span);
                 rows.processes = if alive { vec![process] } else { vec![] }.into();

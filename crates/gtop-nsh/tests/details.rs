@@ -913,14 +913,17 @@ fn the_analysis_charts_scale_their_columns_and_hatch_the_minutes_without_data() 
     assert_eq!(strokes, 1, "one stroke for the hatch of every empty minute");
 }
 
-/// The bars of a steady process read at `times`, each read covering the time since the
-/// one before it unless `broken` names it.
+/// The bars of a steady process read at `times`, each row covering the time since the
+/// read before it. A read that `broken` names follows a pause or a sleep.
 fn bars_of_reads(times: &[f64], broken: &[f64]) -> Vec<bool> {
     let mut trace = VecDeque::new();
     let mut last = times[0];
     for &now in times {
-        let covers = (!broken.contains(&now)).then_some(now - last);
-        gtop_nsh::refresh::push_trace_point(&mut trace, now, 50.0, covers);
+        let mut row = worker();
+        row.cpu_usage = 50.0;
+        row.cpu_sample_seconds = Some(now - last);
+        let since = (!broken.contains(&now)).then_some(now - last);
+        gtop_nsh::refresh::push_trace_point(&mut trace, now, &row, since);
         last = now;
     }
     let bars = trace_bars(Some(&trace), times[times.len() - 1]);
@@ -945,7 +948,7 @@ fn a_steady_process_has_no_holes_at_any_read_interval() {
 
 #[test]
 fn a_gap_in_the_reads_stays_empty_in_the_trace() {
-    // Paused or asleep from 30 to 90: the read at 90 knows only its own moment.
+    // Paused or asleep from 30 to 90: the row covers it, the trace does not.
     let times = [0.0, 15.0, 30.0, 90.0, 105.0, 120.0];
     let bars = bars_of_reads(&times, &[90.0]);
     let empty = bars.iter().filter(|&&lit| !lit).count();
