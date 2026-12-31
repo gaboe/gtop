@@ -1,6 +1,6 @@
 //! What one hidden sample of the app costs: the machine sampler, and with `--app DIR` the
 //! history and now.json that the app writes beside it, without a window.
-//! `cargo run --release -p gtop-model --example sampler -- --seconds 120 --app <empty folder>`
+//! `cargo run --release -p gtop-model --example sampler -- --seconds 120 --app <new or empty folder>`
 //! Prints one JSON line: samples taken, the CPU cost of the process per app second and per
 //! sample, and the CPU milliseconds per sample of each step on the sampling thread.
 
@@ -14,7 +14,7 @@ use serde_json::json;
 
 /// The interval both apps sample at.
 const INTERVAL: Duration = Duration::from_secs(3);
-/// How often the ports are collected with `--ports`; each sample reads the cached ones.
+/// How often the ports are collected; each sample reads the cached ones.
 const PORTS_INTERVAL: Duration = Duration::from_secs(10);
 
 fn main() {
@@ -102,12 +102,12 @@ struct Args {
     app: Option<PathBuf>,
 }
 
-/// `--seconds N` (120), `--ports` to collect them as the app did, `--app DIR`.
+/// `--seconds N` (120), `--no-ports` to leave the ports out, `--app DIR`.
 fn args() -> Args {
     let mut args = std::env::args().skip(1);
     let mut parsed = Args {
         seconds: 120,
-        ports: false,
+        ports: true,
         app: None,
     };
     while let Some(arg) = args.next() {
@@ -118,10 +118,18 @@ fn args() -> Args {
                     .and_then(|value| value.parse().ok())
                     .expect("--seconds takes a whole number");
             }
-            "--ports" => parsed.ports = true,
+            "--no-ports" => parsed.ports = false,
             "--app" => parsed.app = Some(args.next().expect("--app takes a folder").into()),
             other => panic!("unknown flag {other}"),
         }
+    }
+    // The folder may be gtop's own data: the sample would write into it.
+    if let Some(dir) = &parsed.app {
+        let empty = match std::fs::read_dir(dir) {
+            Ok(mut entries) => entries.next().is_none(),
+            Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+        };
+        assert!(empty, "--app takes a new or an empty folder");
     }
     parsed
 }
