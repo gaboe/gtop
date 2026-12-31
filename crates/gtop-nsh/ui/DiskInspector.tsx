@@ -11,6 +11,7 @@ import {
   type InspectorView,
   type QuestionView,
   type SelectedNode,
+  type VolumeView,
 } from "gtop/native";
 import { Text, View } from "nsh";
 
@@ -40,8 +41,8 @@ function Node(props: { theme: DiskTheme; node: SelectedNode; details: string[] }
         theme={props.theme}
         testID="map-trash"
         face="Review cleanup · X"
-        value={props.node.path}
-        act={(path) => Rust.requestTrash(path)}
+        value={props.node.key}
+        act={(key) => Rust.requestTrash(key)}
       />
     </>
   );
@@ -68,7 +69,7 @@ function Selection(props: { theme: DiskTheme; view: InspectorView }) {
   );
 }
 
-function Volume(props: { theme: DiskTheme; view: InspectorView }) {
+function Volume(props: { theme: DiskTheme; view: VolumeView }) {
   return (
     <View
       testID="disk-volume"
@@ -77,9 +78,9 @@ function Volume(props: { theme: DiskTheme; view: InspectorView }) {
       <Label color={props.theme.silkDim} text="SCAN VOLUME" />
       <View style={column}>
         <View style={column}>
-          <Text class="truncate" style={{ fontSize: 10 }}>{props.view.volume.identity}</Text>
-          <Lit text={props.view.volume.free} size={22} />
-          <Text style={{ fontSize: 10 }}>{props.view.volume.space}</Text>
+          <Text class="truncate" style={{ fontSize: 10 }}>{props.view.identity}</Text>
+          <Lit text={props.view.free} size={22} />
+          <Text style={{ fontSize: 10 }}>{props.view.space}</Text>
         </View>
       </View>
     </View>
@@ -102,6 +103,7 @@ function TrashQuestion(props: { theme: DiskTheme; view: QuestionView }) {
           colors={{ ...props.theme, onLed: props.view.onLed }}
           shown={props.view.proposal}
           answer={(proposal, yes) => Rust.answerTrash(proposal, yes)}
+          onLayout={() => Rust.questionDrawn(props.view.proposal)}
         />
       </View>
     </View>
@@ -116,14 +118,16 @@ export function DiskInspector(props: { theme: DiskTheme; view: InspectorView; qu
       >
         <DiskScrews />
         <View testID="disk-body" style={body}>
-          <If when={props.view.hierarchy} else={<DiskFolderRows />}>
+          <If when={props.view.volume != null} else={<DiskFolderRows />}>
             <View style={{ ...body, paddingHorizontal: 12, gap: 6 }}>
               <Selection theme={props.theme} view={props.view} />
               <Label color={props.theme.silkDim} text="WORTH A LOOK · W" />
               <DiskFindings />
               <Label color={props.theme.silkDim} text="FOLDERS AND FILES" />
               <DiskEntries />
-              <Volume theme={props.theme} view={props.view} />
+              <If when={props.view.volume}>
+                {(volume) => <Volume theme={props.theme} view={volume()} />}
+              </If>
             </View>
           </If>
         </View>

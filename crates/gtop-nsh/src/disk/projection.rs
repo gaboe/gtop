@@ -2,6 +2,8 @@
 //! `null` while the explorer is closed, when it computes nothing. No tile, row, hover,
 //! wheel delta or list count crosses.
 
+use std::path::Path;
+
 use super::*;
 use crate::{
     palette_panel::format_hex,
@@ -72,7 +74,8 @@ pub struct ShelfView {
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct Crumb {
     pub label: String,
-    pub path: String,
+    /// Names the folder for a press: see [`path_key`].
+    pub key: String,
 }
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -88,7 +91,7 @@ pub struct KindLegend {
     pub color: String,
 }
 
-/// The map column: its mode, its two lines of text and its legend.
+/// The map column: its mode and its two lines of text.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct MapView {
     /// The id of the chosen mode's button.
@@ -96,7 +99,6 @@ pub struct MapView {
     pub hint: String,
     /// What the filter matched; empty without a filter.
     pub matched: String,
-    pub kinds: Vec<KindLegend>,
     /// Behind the chosen mode and the chosen menu row.
     pub selection: String,
 }
@@ -121,6 +123,8 @@ pub struct DisclosureView {
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct SelectedNode {
     pub path: String,
+    /// Names the item for a press: see [`path_key`].
+    pub key: String,
     pub name: String,
     pub figure: String,
     pub bytes: String,
@@ -138,12 +142,11 @@ pub struct VolumeView {
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct InspectorView {
     pub width: f64,
-    /// The scan has a hierarchy; else the folder's own rows show.
-    pub hierarchy: bool,
     pub node: Option<SelectedNode>,
     pub others: Option<u32>,
     pub details: Vec<String>,
-    pub volume: VolumeView,
+    /// `None` while the scan has no hierarchy: the folder's own rows show then.
+    pub volume: Option<VolumeView>,
     pub status: String,
 }
 
@@ -155,6 +158,13 @@ pub struct QuestionView {
     pub message: String,
     /// The text of the answer that destroys.
     pub on_led: String,
+}
+
+/// A path as a press carries it: every byte of it, because two names that show
+/// the same text can be two folders.
+fn path_key(path: &Path) -> String {
+    let bytes = path.as_os_str().as_encoded_bytes();
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 fn shelf(ex: &Explorer, tokens: Tokens) -> Option<ShelfView> {
@@ -206,7 +216,7 @@ fn navigation(ex: &Explorer, _: Tokens) -> Option<NavigationView> {
             .into_iter()
             .map(|(label, path)| Crumb {
                 label,
-                path: path.display().to_string(),
+                key: path_key(&path),
             })
             .collect(),
         siblings: disk.map.siblings.is_some(),
@@ -244,16 +254,18 @@ fn map(ex: &Explorer, tokens: Tokens) -> Option<MapView> {
             mode: id_of(Command::Mode(disk.map.mode)).to_owned(),
             hint: hint.to_owned(),
             matched: matched.unwrap_or_default(),
-            kinds: Category::ALL
-                .into_iter()
-                .map(|kind| KindLegend {
-                    label: kind.label().to_owned(),
-                    color: format_hex(kind_style(&tokens, kind, 0).strip),
-                })
-                .collect(),
             selection: format_hex(tokens.selection),
         }
     })
+}
+
+/// The kinds of the map with their colors: they change only with the palette.
+fn legend(_: &Explorer, tokens: Tokens) -> Option<Vec<KindLegend>> {
+    let kinds = Category::ALL.into_iter().map(|kind| KindLegend {
+        label: kind.label().to_owned(),
+        color: format_hex(kind_style(&tokens, kind, 0).strip),
+    });
+    Some(kinds.collect())
 }
 
 fn disclosure(ex: &Explorer, _: Tokens) -> Option<DisclosureView> {
@@ -314,12 +326,9 @@ fn volume(disk: &DiskSession) -> VolumeView {
 fn inspector(ex: &Explorer, width: f32) -> Option<InspectorView> {
     ex.read(|disk| InspectorView {
         width: width.into(),
-        hierarchy: disk
-            .folder
-            .as_ref()
-            .is_some_and(|folder| folder.hierarchy.is_some()),
         node: disk.map_row().map(|row| SelectedNode {
             path: row.path.display().to_string(),
+            key: path_key(&row.path),
             name: row
                 .path
                 .file_name()
@@ -334,7 +343,11 @@ fn inspector(ex: &Explorer, width: f32) -> Option<InspectorView> {
             _ => None,
         },
         details: disk.selection_details(),
-        volume: volume(disk),
+        volume: disk
+            .folder
+            .as_ref()
+            .is_some_and(|folder| folder.hierarchy.is_some())
+            .then(|| volume(disk)),
         status: disk.status.clone(),
     })
 }
@@ -369,13 +382,19 @@ fn memo<T: Clone + PartialEq + 'static>(
     })
 }
 
-/// Enters the folder of the crumb at `index`, if it still is `path`.
-fn crumb_at(ex: &Explorer, index: u32, path: &str) -> Option<PathBuf> {
+/// The explorer while it is open: a closed one takes no order.
+fn open_explorer() -> Option<Explorer> {
+    let explorer = explorer();
+    untracked(|| explorer.is_open()).then_some(explorer)
+}
+
+/// The folder of the crumb at `index`, if `key` still names it.
+fn crumb_at(ex: &Explorer, index: u32, key: &str) -> Option<PathBuf> {
     untracked(|| ex.read(crumbs))?
         .into_iter()
         .nth(index as usize)
         .map(|(_, crumb)| crumb)
-        .filter(|crumb| crumb.display().to_string() == path)
+        .filter(|crumb| path_key(crumb) == key)
 }
 
 /// The values and actions of the disk explorer.
@@ -394,9 +413,14 @@ impl Disk {
         memo(DiskPart::Navigation, navigation)
     }
 
-    /// The map's mode, lines and legend.
+    /// The map's mode and lines.
     pub fn map(_cx: &mut ModuleCx) -> Memo<Option<MapView>> {
         memo(DiskPart::Map, map)
+    }
+
+    /// The kinds of the map and their colors.
+    pub fn legend(_cx: &mut ModuleCx) -> Memo<Option<Vec<KindLegend>>> {
+        memo(DiskPart::Legend, legend)
     }
 
     /// The open menu; null without one.
@@ -423,51 +447,66 @@ impl Disk {
 
     /// Does what the button or menu row `id` does.
     pub fn command(id: String, _cx: &mut ModuleCx) {
-        if let Some(command) = command_of(&id) {
-            explorer().command(command);
+        if let (Some(explorer), Some(command)) = (open_explorer(), command_of(&id)) {
+            explorer.command(command);
         }
     }
 
     /// Draws the map by the mode of the button `id`.
     pub fn set_mode(id: String, _cx: &mut ModuleCx) {
-        if let Some(command @ Command::Mode(_)) = command_of(&id) {
-            explorer().command(command);
+        if let (Some(explorer), Some(command @ Command::Mode(_))) =
+            (open_explorer(), command_of(&id))
+        {
+            explorer.command(command);
         }
     }
 
-    /// Opens the folder of a crumb, if the crumb at `index` still has `path`.
-    pub fn enter_crumb(index: u32, path: String, _cx: &mut ModuleCx) {
-        let explorer = explorer();
-        if let Some(path) = crumb_at(&explorer, index, &path) {
+    /// Opens the folder of a crumb, if `key` still names the crumb at `index`.
+    pub fn enter_crumb(index: u32, key: String, _cx: &mut ModuleCx) {
+        let Some(explorer) = open_explorer() else {
+            return;
+        };
+        if let Some(path) = crumb_at(&explorer, index, &key) {
             explorer.act(|disk| disk.enter(path));
         }
     }
 
     /// Opens or closes the sibling menu of a crumb, under the same rule.
-    pub fn toggle_siblings(index: u32, path: String, _cx: &mut ModuleCx) {
-        let explorer = explorer();
-        if let Some(path) = crumb_at(&explorer, index, &path) {
+    pub fn toggle_siblings(index: u32, key: String, _cx: &mut ModuleCx) {
+        let Some(explorer) = open_explorer() else {
+            return;
+        };
+        if let Some(path) = crumb_at(&explorer, index, &key) {
             explorer.act(|disk| disk.toggle_siblings(&path));
         }
     }
 
-    /// Asks to move the selected row to Trash, if it still is `path`.
-    pub fn request_trash(path: String, _cx: &mut ModuleCx) {
-        explorer().act(|disk| {
+    /// Asks to move the selected row to Trash, if `key` still names it.
+    pub fn request_trash(key: String, _cx: &mut ModuleCx) {
+        let Some(explorer) = open_explorer() else {
+            return;
+        };
+        explorer.act(|disk| {
             if let Some(row) = disk.map_row()
-                && row.path.display().to_string() == path
+                && path_key(&row.path) == key
             {
                 disk.request_trash(&row);
             }
         });
     }
 
+    /// The strip of the proposal `proposal` is on screen: keys answer it now.
+    pub fn question_drawn(proposal: String, _cx: &mut ModuleCx) {
+        if let (Some(explorer), Ok(proposal)) = (open_explorer(), proposal.parse()) {
+            explorer.question_drawn(proposal);
+        }
+    }
+
     /// Answers the question `proposal`; nothing when another one waits, or none.
     pub fn answer_trash(proposal: String, yes: bool, _cx: &mut ModuleCx) {
-        let Ok(proposal) = proposal.parse::<u64>() else {
+        let (Some(explorer), Ok(proposal)) = (open_explorer(), proposal.parse::<u64>()) else {
             return;
         };
-        let explorer = explorer();
         let waits = untracked(|| {
             explorer.read(|disk| disk.confirmation.is_some() && disk.proposal_id == proposal)
         });
@@ -481,5 +520,20 @@ impl Disk {
                 disk.confirmation = None;
             }
         });
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+
+    use super::*;
+
+    #[test]
+    fn a_key_keeps_every_byte_of_a_path_that_shows_the_same_as_another() {
+        let broken = Path::new(OsStr::from_bytes(b"/tmp/tie\xff"));
+        let replaced = Path::new("/tmp/tie\u{fffd}");
+        assert_eq!(broken.display().to_string(), replaced.display().to_string());
+        assert_ne!(path_key(broken), path_key(replaced));
     }
 }

@@ -67,7 +67,8 @@ export function Answers<T>(props: {
   colors: QuestionColors;
   answer: (shown: T, yes: boolean) => void;
   ref?: (view: ViewRef) => void;
-  onLayout?: () => void;
+  /** The question is on screen. */
+  onLayout: () => void;
 }) {
   return (
     <>
@@ -127,12 +128,13 @@ function KillStrip(props: { view: KillView; silk: string; ruleHi: string }) {
         yes={{ testID: "confirm-kill", face: "Kill · Y" }}
         no={{ testID: "cancel-kill", face: "Keep · N" }}
         colors={colors()}
-        shown={{ pid: props.view.pid, startTime: props.view.startTime }}
-        answer={({ pid, startTime }, yes) => ProcessDetails.answerKill(pid, startTime, yes)}
+        shown={props.view.number}
+        answer={(number, yes) => ProcessDetails.answerKill(number, yes)}
         ref={(view) => (confirm = view)}
         onLayout={() => {
-          if (props.view.focus !== 0 && props.view.focus !== focused) {
-            focused = props.view.focus;
+          ProcessDetails.questionDrawn(props.view.number);
+          if (props.view.takesFocus && props.view.number !== focused) {
+            focused = props.view.number;
             confirm?.focus();
           }
         }}
@@ -144,7 +146,7 @@ function KillStrip(props: { view: KillView; silk: string; ruleHi: string }) {
 /** The question a kill waits on. Each new question is new buttons. */
 export function KillQuestion(props: { view: KillView; silk: string; ruleHi: string }) {
   return (
-    <Each of={[props.view]} key={(view) => view.pid + ":" + view.startTime + ":" + view.focus}>
+    <Each of={[props.view]} key={(view) => view.number}>
       {(view) => <KillStrip view={view()} silk={props.silk} ruleHi={props.ruleHi} />}
     </Each>
   );

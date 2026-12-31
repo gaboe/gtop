@@ -224,6 +224,7 @@ pub enum DiskPart {
     Shelf,
     Navigation,
     Map,
+    Legend,
     Disclosure,
     Inspector,
     Question,

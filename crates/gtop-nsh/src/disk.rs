@@ -10,7 +10,7 @@
 //!
 //! The explorer covers the whole window while it is open (an `overlay`).
 //! The move-to-Trash confirmation is a strip in the inspector, above the status
-//! ([`confirm`](crate::confirm)).
+//! (`ui/DiskInspector.tsx`).
 //!
 //! The screen is `ui/Disk.tsx`; [`pane`] puts it over the window. The key map sends
 //! its keys to [`Explorer::key`], and `d` opens the explorer.
@@ -116,6 +116,8 @@ struct Shared {
     /// Whether the model had the filter on the keyboard after the last change.
     was_filtering: Cell<bool>,
     lists: Lists,
+    /// The proposal whose strip TSX drew last: a key answers no other.
+    drawn: Cell<u64>,
     probe: Arc<PaintProbe>,
 }
 
@@ -165,6 +167,7 @@ impl Explorer {
             window: signal(1480.0),
             was_filtering: Cell::new(false),
             lists: Lists::default(),
+            drawn: Cell::new(0),
             probe,
         }))
     }
@@ -190,6 +193,19 @@ impl Explorer {
         self.0.rev.get();
         self.read(|disk| disk.confirmation.is_some())
             .unwrap_or(false)
+    }
+
+    /// TSX drew the strip of the proposal `proposal`.
+    fn question_drawn(&self, proposal: u64) {
+        self.0.drawn.set(proposal);
+    }
+
+    /// Whether the proposal that waits is on screen, so a key may answer it.
+    pub(crate) fn question_is_drawn(&self) -> bool {
+        let session = self.0.session.borrow();
+        session
+            .as_ref()
+            .is_some_and(|disk| disk.proposal_id == self.0.drawn.get())
     }
 
     /// Opens the explorer: the first time over a fresh scan of the home folder,

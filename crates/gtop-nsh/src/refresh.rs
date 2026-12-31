@@ -75,9 +75,9 @@ pub struct Probe {
     /// Values each history accessor TSX reads got, by the same parts.
     pub history_updates: [AtomicU64; 4],
     /// Runs of the disk explorer's projections, by [`crate::tsx::DiskPart`].
-    pub disk_projections: [AtomicU64; 6],
+    pub disk_projections: [AtomicU64; 7],
     /// Values each disk accessor TSX reads got, by the same parts.
-    pub disk_updates: [AtomicU64; 6],
+    pub disk_updates: [AtomicU64; 7],
     /// When the five fonts were answered, and their family names.
     pub fonts: Mutex<Option<FontsAnswer>>,
     /// When the root view was laid out first, and its content size in points.

@@ -166,15 +166,20 @@ impl Keys {
         // A question waits for its answer, whatever else is open: Y or Enter
         // answers yes, N or Escape no, and no other key does anything.
         if self.details.confirming_kill() {
-            match key {
-                "y" | "enter" => self.details.confirm_kill(),
-                "n" | "escape" => self.details.keep_process(),
-                _ => {}
+            // A key answers only a question that is on screen.
+            if self.details.question_is_drawn() {
+                match key {
+                    "y" | "enter" => self.details.confirm_kill(),
+                    "n" | "escape" => self.details.keep_process(),
+                    _ => {}
+                }
             }
             return;
         }
         if explorer.is_open() && untracked(|| explorer.confirming()) {
-            explorer.key(key);
+            if explorer.question_is_drawn() || !matches!(key, "y" | "enter" | "n" | "escape") {
+                explorer.key(key);
+            }
             return;
         }
         // A color picker owns the keyboard.

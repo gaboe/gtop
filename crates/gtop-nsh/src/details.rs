@@ -55,7 +55,7 @@ use crate::{
 };
 
 mod paint;
-pub(crate) mod projection;
+pub mod projection;
 pub use paint::*;
 mod widgets;
 use widgets::*;
@@ -263,12 +263,14 @@ pub struct Details {
     pending_kill: Signal<Option<ProcessKey>>,
     /// A process the key map asked to kill: asked once the panel shows it.
     ask: Signal<Option<ProcessKey>>,
-    /// Numbers the question on screen when a button opened it, 0 else: such a
-    /// question takes the keyboard focus once, so a text field that had it cannot
-    /// take Enter or Y.
-    pub(crate) kill_focus: Rc<Cell<u32>>,
-    /// The last number given to such a question.
-    presses: Rc<Cell<u32>>,
+    /// The number of the last question; each opening takes a new one. It names the
+    /// question for its answer.
+    question: Rc<Cell<u32>>,
+    /// The number of the last question TSX drew: a key answers no other.
+    drawn: Rc<Cell<u32>>,
+    /// Whether a button opened the question: it then takes the keyboard focus
+    /// once, so a text field that had it cannot take Enter or Y.
+    takes_focus: Rc<Cell<bool>>,
     /// What a copy of the selection gives; empty when nothing is selected.
     pub selection: Signal<String>,
     body: ElementRef,
@@ -332,8 +334,9 @@ impl Details {
             kill: signal(KillState::Ready),
             pending_kill: signal(None),
             ask: signal(None),
-            kill_focus: Rc::default(),
-            presses: Rc::default(),
+            question: Rc::default(),
+            drawn: Rc::default(),
+            takes_focus: Rc::default(),
             selection: signal(String::new()),
             body: element_ref(),
         };
@@ -572,27 +575,46 @@ impl Details {
     /// Asks for the confirmation of a kill: the strip under the table shows
     /// (`ui/Question.tsx`) until Kill sends the signal or Keep drops it.
     pub fn request_kill(&self) {
-        self.open_question(0);
+        self.open_question(false);
     }
 
-    /// Asks; `focus` names a question that takes the keyboard, 0 one that does not.
-    fn open_question(&self, focus: u32) {
+    /// Asks; `takes_focus` when the strip takes the keyboard.
+    fn open_question(&self, takes_focus: bool) {
         if self.known.get_untracked().is_none()
             || self.exited.get_untracked()
             || self.kill.get_untracked() != KillState::Ready
         {
             return;
         }
-        self.kill_focus.set(focus);
+        self.question.set(self.question.get().wrapping_add(1));
+        self.takes_focus.set(takes_focus);
         self.kill.set(KillState::Confirming);
     }
 
     /// The Kill button: asks as the X key does, and the strip that opens takes the
     /// keyboard focus.
     pub fn request_kill_by_press(&self) {
-        let press = self.presses.get().wrapping_add(1).max(1);
-        self.presses.set(press);
-        self.open_question(press);
+        self.open_question(true);
+    }
+
+    /// The number of the question on screen, while one waits.
+    pub fn question_number(&self) -> u32 {
+        self.question.get()
+    }
+
+    /// Whether the button that opened the question asks for the keyboard.
+    pub(crate) fn takes_focus(&self) -> bool {
+        self.takes_focus.get()
+    }
+
+    /// TSX drew the strip of the question `number`.
+    pub(crate) fn question_drawn(&self, number: u32) {
+        self.drawn.set(number);
+    }
+
+    /// Whether the question that waits is on screen, so a key may answer it.
+    pub(crate) fn question_is_drawn(&self) -> bool {
+        self.drawn.get() == self.question.get()
     }
 
     /// [`Self::confirming_kill`], subscribing the running computation.

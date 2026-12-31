@@ -211,6 +211,9 @@ pub struct DiskSession {
     pub selected: usize,
     pub confirmation: Option<Confirmation>,
     pub proposal_id: u64,
+    /// The yes answers that found their question still waiting, for the tests.
+    #[cfg(any(test, feature = "test-data"))]
+    pub trash_answers: u32,
     pub sending: bool,
     pub row_children: std::cell::RefCell<Vec<(PathBuf, usize)>>,
     pub status: String,

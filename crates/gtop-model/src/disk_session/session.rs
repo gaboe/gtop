@@ -79,6 +79,8 @@ impl DiskSession {
             selected: 0,
             confirmation: None,
             proposal_id: 0,
+            #[cfg(any(test, feature = "test-data"))]
+            trash_answers: 0,
             sending: false,
             row_children: Default::default(),
             status: String::new(),
@@ -531,6 +533,10 @@ impl DiskSession {
     }
 
     pub fn confirm(&mut self, rendered_proposal: u64) {
+        #[cfg(any(test, feature = "test-data"))]
+        if rendered_proposal == self.proposal_id && self.confirmation.is_some() {
+            self.trash_answers += 1;
+        }
         if rendered_proposal != self.proposal_id || !self.open || self.sending {
             return;
         }

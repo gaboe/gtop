@@ -8,6 +8,7 @@ import {
   type DisclosureView,
   type FrameView,
   type InspectorView,
+  type KindLegend,
   type MapView,
   type NavigationView,
   type QuestionView,
@@ -26,6 +27,7 @@ export type DiskReads = {
   shelf: Read<ShelfView>;
   navigation: Read<NavigationView>;
   map: Read<MapView>;
+  legend: Read<KindLegend[]>;
   disclosure: Read<DisclosureView>;
   inspector: Read<InspectorView>;
   question: Read<QuestionView>;
@@ -90,8 +92,8 @@ function Shelf(props: { theme: DiskTheme; view: ShelfView }) {
   );
 }
 
-function CrumbButtons(props: { theme: DiskTheme; index: number; label: string; path: string }) {
-  const shown = () => ({ index: props.index, path: props.path });
+function CrumbButtons(props: { theme: DiskTheme; index: number; label: string; folder: string }) {
+  const shown = () => ({ index: props.index, folder: props.folder });
   return (
     <>
       <DiskButton
@@ -100,14 +102,14 @@ function CrumbButtons(props: { theme: DiskTheme; index: number; label: string; p
         face={props.label}
         maxWidth={180}
         value={shown()}
-        act={({ index, path }) => Rust.enterCrumb(index, path)}
+        act={({ index, folder }) => Rust.enterCrumb(index, folder)}
       />
       <DiskButton
         theme={props.theme}
         testID={"map-siblings-" + props.index}
         face="▾"
         value={shown()}
-        act={({ index, path }) => Rust.toggleSiblings(index, path)}
+        act={({ index, folder }) => Rust.toggleSiblings(index, folder)}
       />
     </>
   );
@@ -126,7 +128,7 @@ function Navigation(props: { theme: DiskTheme; view: NavigationView }) {
           <DiskButton theme={props.theme} testID="controls-up" face="Up" />
           <Each of={props.view.crumbs} key="index">
             {(crumb, index) => (
-              <CrumbButtons theme={props.theme} index={index()} label={crumb().label} path={crumb().path} />
+              <CrumbButtons theme={props.theme} index={index()} label={crumb().label} folder={crumb().key} />
             )}
           </Each>
         </View>
@@ -175,12 +177,12 @@ function Toolbar(props: { theme: DiskTheme; view: MapView }) {
   );
 }
 
-function Legend(props: { theme: DiskTheme; view: MapView }) {
+function Legend(props: { theme: DiskTheme; view: MapView; kinds: KindLegend[] }) {
   const small = () => ({ fontSize: 10, color: props.theme.silkDim });
   return (
     <View style={{ flexDirection: "column" }}>
       <View testID="map-kind-legend" style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-        <Each of={props.view.kinds} key="index">
+        <Each of={props.kinds} key="index">
           {(kind) => (
             <View style={{ ...row, gap: 3 }}>
               <View style={{ width: 8, height: 8, backgroundColor: kind().color }} />
@@ -257,7 +259,7 @@ function Workspace(props: { theme: DiskTheme; shelf: ShelfView; navigation: Navi
           <Navigation theme={props.theme} view={props.navigation} />
           <Toolbar theme={props.theme} view={props.map} />
           <DiskMap />
-          <Legend theme={props.theme} view={props.map} />
+          <Legend theme={props.theme} view={props.map} kinds={props.reads.legend() ?? []} />
           <View style={row}>
             <View style={spacer} />
             <DiskButton theme={props.theme} testID="controls-help" face="Keys · ?" />
