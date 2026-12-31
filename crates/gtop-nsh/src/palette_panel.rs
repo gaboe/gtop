@@ -146,14 +146,19 @@ impl PaletteState {
             self.draft.set(Some(base));
             self.apply(base);
         } else {
-            let makes_copy = self
+            let saved = self
                 .model
                 .settings
-                .with_untracked(|settings| settings.active < palette::presets().len());
+                .with_untracked(|settings| settings.saved.len());
             self.model.edit_settings(|settings| {
                 settings.edit_base(base);
             });
-            if makes_copy {
+            if self
+                .model
+                .settings
+                .with_untracked(|settings| settings.saved.len())
+                != saved
+            {
                 self.list_changed();
             }
         }
@@ -203,6 +208,7 @@ impl PaletteState {
         let base = palette::random_base(random_unit(format::now().to_bits()));
         self.draft.set(Some(base));
         self.apply(base);
+        self.list_changed();
         self.sync_hex(before);
     }
 

@@ -717,6 +717,37 @@ fn palette_fix_held_rename_does_not_save_a_new_draft() {
 }
 
 #[test]
+fn a_second_random_mix_cancels_the_held_save() {
+    let mut panel = launch_desktop();
+    panel.app.press_key("r").unwrap();
+    panel.app.wait_for("text:draft=true").unwrap();
+    rename_press_edge(&mut panel, EventKind::PressDown);
+    panel.app.press_key("r").unwrap();
+    rename_press_edge(&mut panel, EventKind::Press);
+    assert!(panel.shows("draft=true"));
+    assert_eq!(panel.app.screen().count("id:palette-5").unwrap(), 0);
+    assert!(panel.saved().saved.is_empty());
+}
+
+#[test]
+fn dragging_a_preset_color_saves_while_the_picker_is_held() {
+    let mut panel = launch(930.0);
+    panel.app.press("id:picker-led").unwrap();
+    panel.app.wait_for("id:picker-led-popup").unwrap();
+    panel
+        .app
+        .drag_and_hold(
+            "label:Accent color area",
+            nsh_core::geometry::point(px(40.), px(-20.)),
+            DragOptions::default(),
+        )
+        .unwrap();
+    let saved = panel.wait_saved("the held color", |s| s.saved.len() == 1);
+    assert_ne!(saved.base().led, amber().led);
+    panel.app.drop_held().unwrap();
+}
+
+#[test]
 fn palette_fix_deleting_a_focused_mix_retires_its_row() {
     let mut panel = launch_desktop();
     saved_mixes(&mut panel, ["Twin", "Twin"]);
