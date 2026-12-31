@@ -17,6 +17,15 @@ impl DiskSession {
     pub fn with_home(home: PathBuf) -> Self {
         Self::with_home_and_visibility(home, false)
     }
+    /// Holds the next scan at its first partial tree: the receiver hears when it waits,
+    /// and the sender lets it go on. For the tests of a running scan.
+    #[cfg(any(test, feature = "test-data"))]
+    pub fn hold_next_scan(&self) -> (mpsc::Receiver<()>, mpsc::SyncSender<()>) {
+        let (started, waits) = mpsc::sync_channel(1);
+        let (resume, suspended) = mpsc::sync_channel(1);
+        self.mailbox.lock().unwrap().scan_gate = Some((started, suspended));
+        (waits, resume)
+    }
     pub fn with_home_and_visibility(home: PathBuf, visible: bool) -> Self {
         let (sender, receiver) = mpsc::sync_channel(32);
         let (wake, events) = futures::channel::mpsc::channel(1);

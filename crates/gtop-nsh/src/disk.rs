@@ -169,6 +169,12 @@ impl Explorer {
         }))
     }
 
+    /// Changes the session as the views do ([`Self::act`]): for the tests.
+    #[doc(hidden)]
+    pub fn with_session<R>(&self, change: impl FnOnce(&mut DiskSession) -> R) -> Option<R> {
+        self.act(change)
+    }
+
     /// What the painter drew.
     pub fn probe(&self) -> Arc<PaintProbe> {
         self.0.probe.clone()

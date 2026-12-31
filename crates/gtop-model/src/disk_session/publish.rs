@@ -21,7 +21,7 @@ pub(super) fn publish(
         mailbox.folder = Some((generation, navigation, folder));
         mailbox.notify();
     }
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-data"))]
     if tree.state == ScanState::Scanning {
         let gate = output.lock().unwrap().scan_gate.take();
         if let Some((started, resume)) = gate {
