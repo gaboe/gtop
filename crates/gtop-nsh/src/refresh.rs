@@ -74,6 +74,11 @@ pub struct Probe {
     pub history_projections: [AtomicU64; 4],
     /// Values each history accessor TSX reads got, by the same parts.
     pub history_updates: [AtomicU64; 4],
+    /// Span reads that are over: answered, or dropped because another span
+    /// was picked.
+    pub ended_span_reads: AtomicU64,
+    /// A test holds the next read of one span here, after it read the store.
+    pub span_read_gate: Mutex<Option<SpanReadGate>>,
     /// Runs of the disk explorer's projections, by [`crate::tsx::DiskPart`].
     pub disk_projections: [AtomicU64; 7],
     /// Values each disk accessor TSX reads got, by the same parts.
@@ -84,6 +89,39 @@ pub struct Probe {
     pub first_layout: Mutex<Option<(Instant, (f32, f32))>>,
     /// What the next perf row is written from.
     pub counters: Arc<perf::PerfCounters>,
+}
+
+/// The span, in hours, whose next read waits; the read says so on the sender and
+/// goes on when the receiver hears from the test.
+pub type SpanReadGate = (
+    usize,
+    std::sync::mpsc::SyncSender<()>,
+    std::sync::mpsc::Receiver<()>,
+);
+
+impl Probe {
+    /// Waits where a test holds the read of `hours`. Blocks.
+    pub(crate) fn hold_span_read(&self, hours: usize) {
+        let held = self
+            .span_read_gate
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take_if(|(span, ..)| *span == hours);
+        if let Some((_, started, resume)) = held {
+            // A test that went away holds nothing.
+            let _ = started.send(());
+            let _ = resume.recv();
+        }
+    }
+}
+
+/// Counts a span read in [`Probe::ended_span_reads`] when its task goes away.
+pub(crate) struct SpanRead(pub(crate) Arc<Probe>);
+
+impl Drop for SpanRead {
+    fn drop(&mut self) {
+        self.0.ended_span_reads.fetch_add(1, Ordering::SeqCst);
+    }
 }
 
 /// Everything the app is told when it starts.

@@ -61,7 +61,8 @@ struct AppParts {
     details: DetailsProjection,
 }
 
-pub(crate) fn keys() -> Keys {
+/// The key map of the current app: the views and the tests use it.
+pub fn keys() -> Keys {
     global::<Installed>()
         .with_untracked(|installed| installed.0.as_ref().map(|parts| parts.keys.clone()))
         .expect("AppHost holds the views of the frame")
@@ -92,7 +93,7 @@ pub fn AppHost(props: AppHostProps) -> impl IntoElement {
     refresh::start_settings_writer(config.support_dir.clone(), settings_events, &model);
     let control = ProcessControl::for_source(config.source);
     let keys = app::wire(&model, control, config.probe.clone());
-    history_view::follow(&model, keys.history);
+    history_view::follow(&model, keys.history, config.probe.clone());
     let details = projection::project(&keys.details, config.probe.clone());
     global::<Installed>().set(Installed(Some(AppParts {
         keys,

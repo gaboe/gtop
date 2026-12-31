@@ -5,7 +5,7 @@ mod common;
 
 use std::{
     path::Path,
-    sync::{Arc, Mutex, MutexGuard, atomic::Ordering},
+    sync::{Arc, Mutex, MutexGuard, atomic::Ordering, mpsc},
     time::{Duration, Instant},
 };
 
@@ -711,20 +711,29 @@ fn a_late_answer_of_the_old_span_draws_nothing() {
     let mut run = launch_with(test_data::snapshot, Duration::from_secs(3600));
     run.shows("LAST HOUR");
     run.wait();
-    let store = HELD.lock().unwrap().clone().expect("the mounted store");
-    let busy = store.lock().unwrap();
-    // The 1 h read starts and waits for the store.
+    let (started, reading) = mpsc::sync_channel(1);
+    let (resume, held) = mpsc::sync_channel(1);
+    *run.probe.span_read_gate.lock().unwrap() = Some((1, started, held));
+    // The 1 h read reads the store and is held before it answers.
     run.app.press("id:view-1h").unwrap();
+    reading
+        .recv_timeout(Duration::from_secs(30))
+        .expect("the 1 h read");
     run.shows("CPU · LAST 1 H · ONE COLUMN PER 1 MIN");
-    run.wait();
     run.app.press("id:view-24h").unwrap();
     run.shows("CPU · LAST 24 H · ONE COLUMN PER 10 MIN");
-    run.wait();
-    let seen = batch_texts(&mut run.app);
-    drop(busy);
     run.until("the 24 h read", |app| clocks(app).len() == 5);
     run.wait();
     let axis = clocks(&run.app);
+    let seen = batch_texts(&mut run.app);
+    resume.send(()).unwrap();
+    // Both span reads are over: the one of 24 h and the one of 1 h.
+    let probe = run.probe.clone();
+    run.until("the drop of the 1 h read", |_| {
+        probe.ended_span_reads.load(Ordering::Acquire) == 2
+    });
+    run.wait();
+    assert_eq!(clocks(&run.app), axis, "the axis of the 24 h read");
     let strange: Vec<String> = seen
         .lock()
         .unwrap()
