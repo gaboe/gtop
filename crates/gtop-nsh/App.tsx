@@ -2,7 +2,13 @@
 // the side panels. The model, its tasks and the views in the slots are Rust.
 import {
   AppHost,
+  Disk,
   DiskPane,
+  type DisclosureView,
+  type InspectorView,
+  type MapView,
+  type NavigationView,
+  type ShelfView,
   Frame,
   type FrameView,
   History,
@@ -19,11 +25,19 @@ import {
 } from "gtop/native";
 import { mount, signal, View } from "nsh";
 import { Application, Window } from "nsh/desktop";
+import { DiskWorkspace } from "./ui/Disk";
 import { History as HistoryViews } from "./ui/History";
 import { KeyStrip } from "./ui/KeyStrip";
 import { ProcessDetails } from "./ui/ProcessDetails";
 import { PalettePanel } from "./ui/PalettePanel";
 import { windowOptions } from "./ui/window";
+
+/** A read of a Rust module: what it shows, once the module has answered. */
+function answered<T>(call: Promise<() => T | null>) {
+  const answer = signal<{ read: () => T | null } | null>(null);
+  call.then((read) => answer.set({ read }));
+  return () => answer()?.read();
+}
 
 function App() {
   // Rust answers one turn after the call, so the window and its owner do not wait for it.
@@ -46,6 +60,14 @@ function App() {
   History.span().then((read) => span.set({ read }));
   const moment = signal<{ read: () => MomentView | null } | null>(null);
   History.moment().then((read) => moment.set({ read }));
+  const disk = {
+    frame,
+    shelf: answered<ShelfView>(Disk.shelf()),
+    navigation: answered<NavigationView>(Disk.navigation()),
+    map: answered<MapView>(Disk.map()),
+    disclosure: answered<DisclosureView>(Disk.disclosure()),
+    inspector: answered<InspectorView>(Disk.inspector()),
+  };
   // The text styles the Rust views inside inherit. A view's `style` has no key for them.
   const lettering = () => {
     const color = frame()?.silk;
@@ -83,7 +105,9 @@ function App() {
             <If when={frame()?.confirmingKill} else={<If when={frame()}>{(view) => <KeyStrip view={view()} />}</If>}>
               <KillQuestion />
             </If>
-            <DiskPane />
+            <DiskPane>
+              <DiskWorkspace reads={disk} />
+            </DiskPane>
           </View>
           <View testID="side" style={{ flexDirection: "column", flexShrink: 0, minHeight: 0 }}>
             <Each of={shownDetails()} key={(view) => view.key}>

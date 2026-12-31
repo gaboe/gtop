@@ -272,7 +272,11 @@ fn a_held_close_does_not_close_the_moment_stepped_to() {
     let stepped = run.moment();
     // The platform releases on the view the press started on: a button made again
     // by the step would hear nothing, and prove nothing.
-    assert_eq!(run.target("id:close-moment"), pressed, "the step kept the button");
+    assert_eq!(
+        run.target("id:close-moment"),
+        pressed,
+        "the step kept the button"
+    );
     run.release(pressed);
     run.wait();
     assert_eq!(run.count("id:moment-panel"), 1, "the new moment stays");
@@ -470,11 +474,7 @@ fn the_scroll_of_both_tables_stays_over_a_sample_a_metric_and_a_palette() {
         // process table keeps its place.
         let kept = rows(&run, id);
         eprintln!("{id} after a palette: {kept:?}, scrolled {at:?}, top {top:?}");
-        let expected = if id == "id:process-rows" {
-            &at
-        } else {
-            &top
-        };
+        let expected = if id == "id:process-rows" { &at } else { &top };
         assert_eq!(&kept, expected, "{id} after a palette");
         run.app
             .press(&format!("text:{}", format::tracked("□ CPU")))
@@ -625,7 +625,10 @@ fn figure(shown: &str) -> bool {
 
 /// The figures of the CPU leaders on screen.
 fn figures(app: &Headless) -> Vec<String> {
-    plain(app).into_iter().filter(|shown| figure(shown)).collect()
+    plain(app)
+        .into_iter()
+        .filter(|shown| figure(shown))
+        .collect()
 }
 
 /// The process names of the moment's ranking, from the top.

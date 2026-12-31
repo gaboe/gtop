@@ -8,11 +8,12 @@ use std::{
     cell::Cell,
     sync::{
         Arc, Mutex, PoisonError,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::Instant,
 };
 
+use gtop_model::palette::Tokens;
 use nsh_core::prelude::*;
 
 use crate::{
@@ -119,16 +120,36 @@ pub fn KillQuestion() -> impl IntoElement {
     dynamic(move || details.kill_confirmation().into_iter().collect::<Vec<_>>())
 }
 
+/// The props of [`DiskPane`].
+#[derive(Debug, Clone, PartialEq, Props)]
+pub struct DiskPaneProps {
+    /// The workspace, made only while the explorer is open.
+    #[prop(lazy)]
+    pub children: Prop<Children>,
+}
+
 /// The place of the disk explorer: it lies over the main area, and takes no pointer
 /// itself. An explorer placed by TSX in a view with no box would get no area.
 #[component]
-pub fn DiskPane() -> impl IntoElement {
+pub fn DiskPane(props: DiskPaneProps) -> impl IntoElement {
     let model = keys().model;
     view()
         .absolute()
         .inset_0()
         .pointer_events(PointerEvents::BoxNone)
-        .child(crate::disk::disk(&model))
+        .child(crate::disk::pane(&model, props.children))
+}
+
+/// The width of the disk inspector in a window of `window` points, as the saved
+/// setting gives it.
+pub(crate) fn inspector_width(window: f32) -> f32 {
+    keys()
+        .model
+        .settings
+        .get()
+        .disk_inspector_width
+        .for_window(window)
+        .pixels()
 }
 
 /// The current app’s details state.
@@ -193,11 +214,55 @@ pub enum HistoryPart {
     Moment,
 }
 
+/// The reads of the disk explorer, as [`Probe`] counts them.
+#[derive(Debug, Clone, Copy)]
+pub enum DiskPart {
+    Shelf,
+    Navigation,
+    Map,
+    Disclosure,
+    Inspector,
+    Question,
+}
+
+/// The two counters of one read: the runs of its projection and the values TSX got.
+type Counters = fn(&Probe, usize) -> (&AtomicU64, &AtomicU64);
+
 /// One read of the history view: `project` over the app's state, `null` while its
 /// part is not on screen.
 pub(crate) fn history_memo<T: Clone + PartialEq + 'static>(
     part: HistoryPart,
     project: fn(&Keys) -> Option<T>,
+) -> Memo<Option<T>> {
+    counted_memo(
+        |probe, part| {
+            (
+                &probe.history_projections[part],
+                &probe.history_updates[part],
+            )
+        },
+        part as usize,
+        project,
+    )
+}
+
+/// One read of the disk explorer: `project` over the palette, `null` while the
+/// explorer is closed.
+pub(crate) fn disk_memo<T: Clone + PartialEq + 'static>(
+    part: DiskPart,
+    project: impl Fn(Signal<Tokens>) -> Option<T> + 'static,
+) -> Memo<Option<T>> {
+    counted_memo(
+        |probe, part| (&probe.disk_projections[part], &probe.disk_updates[part]),
+        part as usize,
+        move |keys| project(keys.model.tokens),
+    )
+}
+
+fn counted_memo<T: Clone + PartialEq + 'static>(
+    counters: Counters,
+    part: usize,
+    project: impl Fn(&Keys) -> Option<T> + 'static,
 ) -> Memo<Option<T>> {
     let installed = global::<Installed>();
     let view = computed(move || {
@@ -205,7 +270,7 @@ pub(crate) fn history_memo<T: Clone + PartialEq + 'static>(
             let AppParts { keys, probe, .. } = i.0.as_ref()?;
             // Counted before the part decides whether it is on screen, so that work
             // done before that decision is seen.
-            probe.history_projections[part as usize].fetch_add(1, Ordering::Relaxed);
+            counters(probe, part).0.fetch_add(1, Ordering::Relaxed);
             project(keys)
         })
     });
@@ -216,7 +281,9 @@ pub(crate) fn history_memo<T: Clone + PartialEq + 'static>(
         if was_shown.replace(shown) || shown {
             installed.with_untracked(|i| {
                 if let Some(parts) = &i.0 {
-                    parts.probe.history_updates[part as usize].fetch_add(1, Ordering::Relaxed);
+                    counters(&parts.probe, part)
+                        .1
+                        .fetch_add(1, Ordering::Relaxed);
                 }
             });
         }

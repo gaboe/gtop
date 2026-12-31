@@ -1,58 +1,6 @@
-//! The volume and folder list.
+//! The folder list.
 
 use super::*;
-
-/// The scan volume: identity and free space. Made again only when they change.
-pub(super) fn volume(ex: &Explorer, tokens: Signal<Tokens>) -> View {
-    let t = tokens.get();
-    let key = {
-        let ex = ex.clone();
-        computed(move || {
-            ex.read(|disk| {
-                let volume = disk.volume.as_ref();
-                let space = volume.and_then(|volume| volume.space);
-                (
-                    volume
-                        .map_or("Unknown", |volume| volume.identity_label())
-                        .to_string(),
-                    space.map_or_else(
-                        || "Unknown".to_string(),
-                        |space| format!("{} free", bytes(space.available)),
-                    ),
-                    space.map_or_else(
-                        || "Used Unknown · Total Unknown".to_string(),
-                        |space| {
-                            format!(
-                                "{} used · {} total",
-                                bytes(space.used()),
-                                bytes(space.total)
-                            )
-                        },
-                    ),
-                )
-            })
-            .unwrap_or_default()
-        })
-    };
-    view()
-        .test_id("disk-volume")
-        .flex_col()
-        .flex_none()
-        .min_w(px(0.0))
-        .overflow_hidden()
-        .border_t_1()
-        .border_color(rgb(t.rule))
-        .py(px(8.0))
-        .child(vfd::label("SCAN VOLUME", tokens))
-        .child(dynamic_view(move || {
-            let (identity, free, space) = key.get();
-            view()
-                .flex_col()
-                .child(text(identity).text_size(px(10.0)).truncate())
-                .child(vfd::lit(free, 22.0, false, &t))
-                .child(text(space).text_size(px(10.0)))
-        }))
-}
 
 /// The inspector before the scan has a hierarchy (and after a failed scan): the
 /// scanned folder's own rows, paged.

@@ -23,7 +23,7 @@ pub struct Controls {
     pub choose_requested: bool,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub enum Command {
     Key(&'static str),
     Mode(Mode),

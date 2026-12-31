@@ -3,17 +3,17 @@
 //! All state lives in `gtop_model::disk_session::DiskSession` (scan worker, cache,
 //! navigation, cleanup requests) and its `MapModel`. An [`Explorer`] holds that
 //! session behind a `RefCell` and two signals: `rev` changes with every change but
-//! a hover, `hover` with the hovered tile. Views read the session inside
-//! `dynamic`, `when` and `list` regions that read `rev`, and every change goes
-//! through [`Explorer::act`], which runs it, then handles what the model asked for:
-//! the folder picker and the scroll of a list.
+//! a hover, `hover` with the hovered tile. The reads of [`projection`] and the Rust
+//! views of [`parts`] follow them, and every change goes through `Explorer::act`,
+//! which runs it, then handles what the model asked for: the folder picker and the
+//! scroll of a list.
 //!
 //! The explorer covers the whole window while it is open (an `overlay`).
 //! The move-to-Trash confirmation is a strip in the inspector, above the status
 //! ([`confirm`](crate::confirm)).
 //!
-//! `app.rs` calls [`disk`] at its main slot. S11 binds the keys to
-//! [`Explorer::key`] and the `d` key to [`Explorer::open`].
+//! The screen is `ui/Disk.tsx`; [`pane`] puts it over the window. The key map sends
+//! its keys to [`Explorer::key`], and `d` opens the explorer.
 
 use std::{
     cell::{Cell, RefCell},
@@ -39,15 +39,12 @@ use gtop_model::{
 use nsh_base::{HandleEdge, resize_handle};
 use nsh_core::{Bounds, Points, WheelDelta, prelude::*};
 
-use crate::{
-    app::AppModel,
-    confirm,
-    theme::{ARCHIVO_DISPLAY, JETBRAINS_MONO},
-    treemap, vfd,
-};
+use crate::{app::AppModel, confirm, theme::JETBRAINS_MONO, treemap, vfd};
 
 mod frame;
 use frame::*;
+pub mod parts;
+pub mod projection;
 mod toolbar;
 use toolbar::*;
 mod inspector;
@@ -114,6 +111,8 @@ struct Shared {
     rev: Signal<u64>,
     hover: Signal<u64>,
     open: Signal<bool>,
+    /// The width of the overlay, as its last layout gave it.
+    window: Signal<f32>,
     /// Whether the model had the filter on the keyboard after the last change.
     was_filtering: Cell<bool>,
     lists: Lists,
@@ -163,6 +162,7 @@ impl Explorer {
             rev: signal(0),
             hover: signal(0),
             open: signal(false),
+            window: signal(1480.0),
             was_filtering: Cell::new(false),
             lists: Lists::default(),
             probe,
@@ -402,18 +402,14 @@ pub fn open_disk(model: &AppModel) {
     explorer().open();
 }
 
-/// The slot call of `app.rs`: the explorer over the whole window while it is
-/// open, nothing while it is closed.
-pub fn disk(model: &AppModel) -> impl IntoElement {
-    disk_with(model, explorer())
-}
-
-/// [`disk`] over a given explorer (the tests give one over a temporary tree).
-pub fn disk_with(model: &AppModel, explorer: Explorer) -> impl IntoElement {
+/// The explorer over the whole window while it is open, with `children` in it;
+/// nothing while it is closed.
+pub fn pane(model: &AppModel, children: Prop<Children>) -> impl IntoElement {
+    let explorer = explorer();
     let open = explorer.0.open;
     let model = model.clone();
     when(
         move || open.get(),
-        move || workspace(model.clone(), explorer.clone()),
+        move || workspace(model.clone(), explorer.clone(), children),
     )
 }

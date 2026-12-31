@@ -42,9 +42,11 @@ static PAINTED: Mutex<Option<Arc<PaintProbe>>> = Mutex::new(None);
 fn tail_at(root: &Path) -> Point<Points> {
     let mut disk = DiskSession::with_home_and_visibility(root.to_path_buf(), false);
     let deadline = Instant::now() + Duration::from_secs(30);
-    while !disk.folder.as_ref().is_some_and(|folder| {
-        folder.state == ScanState::Complete && folder.hierarchy.is_some()
-    }) {
+    while !disk
+        .folder
+        .as_ref()
+        .is_some_and(|folder| folder.state == ScanState::Complete && folder.hierarchy.is_some())
+    {
         assert!(Instant::now() < deadline, "the scan never finished");
         std::thread::sleep(Duration::from_millis(5));
         disk.consume_mailbox();
@@ -322,10 +324,11 @@ fn dump(app: &Headless, case: &str) -> String {
             }
         }
     }
-    for line in under(app, "disk", "disk-volume")
-        .into_iter()
-        .chain(under(app, "kill-confirmation", "disk-volume"))
-    {
+    for line in under(app, "disk", "disk-volume").into_iter().chain(under(
+        app,
+        "kill-confirmation",
+        "disk-volume",
+    )) {
         out.push_str(&line);
         out.push('\n');
     }
@@ -353,6 +356,15 @@ fn entry(name: &str) -> String {
     format!("id:map-entry >> text:/^.*{name}/ >> nth=0")
 }
 
+/// A border of no width shows no color.
+fn visible(line: &str) -> String {
+    const NONE: &str = "border [0pt, 0pt, 0pt, 0pt] [";
+    match line.find(NONE) {
+        Some(at) => format!("{}no border", &line[..at]),
+        None => line.to_owned(),
+    }
+}
+
 fn differences(expected: &str, actual: &str) -> Vec<String> {
     let cases = |text: &str| -> Vec<(String, Vec<String>)> {
         let mut cases: Vec<(String, Vec<String>)> = Vec::new();
@@ -360,7 +372,7 @@ fn differences(expected: &str, actual: &str) -> Vec<String> {
             if line.starts_with("== ") {
                 cases.push((line.to_owned(), Vec::new()));
             } else if let Some((_, lines)) = cases.last_mut() {
-                lines.push(line.to_owned());
+                lines.push(visible(line));
             }
         }
         cases
@@ -380,7 +392,11 @@ fn differences(expected: &str, actual: &str) -> Vec<String> {
         );
     }
     if expected.len() != actual.len() {
-        found.push(format!("{} cases, expected {}", actual.len(), expected.len()));
+        found.push(format!(
+            "{} cases, expected {}",
+            actual.len(),
+            expected.len()
+        ));
     }
     found
 }
@@ -401,17 +417,23 @@ fn the_explorer_and_the_questions_keep_their_frames_and_styles() {
             count(app, "disk-confirmation") == 1
         });
         out += &dump(&app, "the Trash strip");
-        key(&mut app, "n", "no strip", |app| count(app, "disk-confirmation") == 0);
+        key(&mut app, "n", "no strip", |app| {
+            count(app, "disk-confirmation") == 0
+        });
         let at = tail_at(Path::new(ROOT));
         app.press_at("id:disk-treemap", at).unwrap();
-        until(&mut app, "the grouped tail", |app| shows(app, "Grouped items"));
+        until(&mut app, "the grouped tail", |app| {
+            shows(app, "Grouped items")
+        });
         out += &dump(&app, "the grouped tail");
         for (button, case) in [
             ("id:controls-source", "the scan location menu"),
             ("id:controls-view", "the view menu"),
             ("id:controls-help", "the keyboard help"),
         ] {
-            press(&mut app, button, case, |app| count(app, "controls-disclosure") == 1);
+            press(&mut app, button, case, |app| {
+                count(app, "controls-disclosure") == 1
+            });
             out += &dump(&app, case);
             key(&mut app, "escape", "no menu", |app| {
                 count(app, "controls-disclosure") == 0
@@ -420,10 +442,16 @@ fn the_explorer_and_the_questions_keep_their_frames_and_styles() {
         app.press_key("/").unwrap();
         app.wait(Duration::from_millis(200)).unwrap();
         app.type_text("id:map-filter-input", "img").unwrap();
-        until(&mut app, "the match line", |app| shows(app, "matched bytes"));
+        until(&mut app, "the match line", |app| {
+            shows(app, "matched bytes")
+        });
         out += &dump(&app, "filtering with a match line");
-        key(&mut app, "enter", "the applied filter", |app| !shows(app, "Enter applies"));
-        key(&mut app, "escape", "no filter", |app| !shows(app, "matched bytes"));
+        key(&mut app, "enter", "the applied filter", |app| {
+            !shows(app, "Enter applies")
+        });
+        key(&mut app, "escape", "no filter", |app| {
+            !shows(app, "matched bytes")
+        });
         press(&mut app, "id:map-siblings-0", "the sibling menu", |app| {
             count(app, "map-sibling-menu") == 1
         });
@@ -434,14 +462,22 @@ fn the_explorer_and_the_questions_keep_their_frames_and_styles() {
         // The explorer covers the button: hold while it is closed.
         key(&mut app, "d", "no explorer", |app| count(app, "disk") == 0);
         app.press("id:hold-scan").unwrap();
-        key(&mut app, "d", "the explorer again", |app| count(app, "disk") == 1);
+        key(&mut app, "d", "the explorer again", |app| {
+            count(app, "disk") == 1
+        });
         app.press_key("r").unwrap();
         let (waits, resume) = GATE.lock().unwrap().take().expect("a gate");
-        waits.recv_timeout(Duration::from_secs(30)).expect("a held scan");
-        until(&mut app, "the running scan", |app| count(app, "disk-cancel") == 1);
+        waits
+            .recv_timeout(Duration::from_secs(30))
+            .expect("a held scan");
+        until(&mut app, "the running scan", |app| {
+            count(app, "disk-cancel") == 1
+        });
         out += &dump(&app, "a scan that runs");
         resume.send(()).unwrap();
-        until(&mut app, "the end of the scan", |app| shows(app, "Complete"));
+        until(&mut app, "the end of the scan", |app| {
+            shows(app, "Complete")
+        });
         key(&mut app, "d", "no explorer", |app| count(app, "disk") == 0);
         key(&mut app, "x", "the Kill strip", |app| {
             count(app, "kill-confirmation") == 1
@@ -451,13 +487,17 @@ fn the_explorer_and_the_questions_keep_their_frames_and_styles() {
     {
         let mut app = start(tree(true), &support.path().join("b"), 1480.0, 900.0);
         open(&mut app);
-        until(&mut app, "the finding", |app| count(app, "disk-finding") == 1);
+        until(&mut app, "the finding", |app| {
+            count(app, "disk-finding") == 1
+        });
         out += &dump(&app, "findings");
     }
     {
         let missing = tree(false).join("missing");
         let mut app = start(missing, &support.path().join("c"), 1480.0, 900.0);
-        key(&mut app, "d", "the failure", |app| shows(app, "Scan failed"));
+        key(&mut app, "d", "the failure", |app| {
+            shows(app, "Scan failed")
+        });
         out += &dump(&app, "a failed scan");
     }
     {
@@ -478,7 +518,9 @@ fn the_explorer_and_the_questions_keep_their_frames_and_styles() {
             count(app, "disk-confirmation") == 1
         });
         out += &dump(&app, "smallest, the Trash strip");
-        key(&mut app, "n", "no strip", |app| count(app, "disk-confirmation") == 0);
+        key(&mut app, "n", "no strip", |app| {
+            count(app, "disk-confirmation") == 0
+        });
         key(&mut app, "d", "no explorer", |app| count(app, "disk") == 0);
         key(&mut app, "x", "the Kill strip", |app| {
             count(app, "kill-confirmation") == 1

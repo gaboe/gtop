@@ -1,9 +1,9 @@
-//! The treemap canvas and the inspector with its entries and findings.
+//! The treemap canvas, the resize edge of the inspector, and its entries and findings.
 
 use super::*;
 
 /// How an item comes back from the Trash.
-const RESTORE: &str = if cfg!(target_os = "macos") {
+pub(super) const RESTORE: &str = if cfg!(target_os = "macos") {
     "Finder Put Back is unavailable for items gtop moves to Trash. To restore this item, move it \
      from Trash to its original folder."
 } else {
@@ -101,24 +101,15 @@ pub(super) fn treemap_canvas(ex: &Explorer, t: &Tokens) -> View {
         .child(paint)
 }
 
-/// The inspector panel at the right: its width follows the saved setting, its
-/// left edge drags (a double press resets it).
-pub(super) fn inspector(
+/// The resize edge of the inspector: its width follows the saved setting, its left
+/// edge drags (a double press resets it).
+pub(super) fn resize_edge(
     model: &AppModel,
     ex: &Explorer,
-    tokens: Signal<Tokens>,
     window: Signal<f32>,
-) -> View {
-    let t = tokens.get();
+) -> impl IntoElement + use<> {
     let settings = model.settings;
-    let width = move || {
-        settings
-            .get()
-            .disk_inspector_width
-            .for_window(window.get())
-            .pixels()
-    };
-    let handle = {
+    {
         let (start, drag, end) = (ex.clone(), ex.clone(), ex.clone());
         let last_press = Rc::new(Cell::new(None::<Instant>));
         let (drag_model, reset_model) = (model.clone(), model.clone());
@@ -159,86 +150,87 @@ pub(super) fn inspector(
                 }
             })
             .child(view().test_id("disk-inspector-resize").w(px(1.0)))
-    };
-    let has_hierarchy = {
+    }
+}
+
+/// The findings ("worth a look"), or the line that says there are none.
+pub(super) fn findings(ex: &Explorer, t: &Tokens) -> If {
+    let t = *t;
+    let has_findings = {
         let ex = ex.clone();
-        computed(move || {
-            ex.read(|disk| {
-                disk.folder
-                    .as_ref()
-                    .is_some_and(|folder| folder.hierarchy.is_some())
-            })
-            .unwrap_or(false)
-        })
+        computed(move || !finding_rows(&ex).is_empty())
     };
-    let body = {
-        let (hierarchy_ex, rows_ex) = (ex.clone(), ex.clone());
-        when(
-            move || has_hierarchy.get(),
-            move || hierarchy_body(&hierarchy_ex, tokens),
-        )
-        .otherwise(move || folder_rows(&rows_ex, tokens))
-    };
-    let status = {
+    let ex = ex.clone();
+    when(
+        move || has_findings.get(),
+        move || {
+            let rows = element_ref();
+            ex.0.lists.findings.set(Some(rows));
+            let ex = ex.clone();
+            let count = {
+                let ex = ex.clone();
+                move || finding_rows(&ex).len()
+            };
+            view()
+                .test_id("disk-findings")
+                .flex_col()
+                .h(px(FINDING_HEIGHT))
+                .flex_none()
+                .child(
+                    list(count, move |at| finding_row(&ex, at, &t))
+                        .estimated_item_size(px(FINDING_HEIGHT))
+                        .element_ref(&rows)
+                        .flex_1()
+                        .min_h(px(0.0)),
+                )
+        },
+    )
+    .otherwise(move || small("No large inspection suggestions.", &t).test_id("disk-no-findings"))
+}
+
+/// The list of the folders and files.
+pub(super) fn entries(ex: &Explorer, t: &Tokens) -> View {
+    let t = *t;
+    let rows = element_ref();
+    ex.0.lists.entries.set(Some(rows));
+    let count = {
         let ex = ex.clone();
-        text(move || ex.read(|disk| disk.status.clone()).unwrap_or_default())
-            .test_id("disk-status")
-            .px(px(12.0))
-            .py(px(10.0))
-            .text_size(px(10.0))
+        move || entries_of(&ex).len()
     };
-    let confirmation = {
-        let ex = ex.clone();
-        dynamic(move || {
-            let asked = ex
-                .read(|disk| {
-                    disk.confirmation.as_ref().map(|confirmation| {
-                        (
-                            disk.proposal_id,
-                            format!(
-                                "Move {} to Trash? Scanned size {}. Allocated size is a past \
-                                 observation. Incomplete folders may contain more. Trash retains \
-                                 disk space. {RESTORE}",
-                                confirmation.path.display(),
-                                bytes(confirmation.allocated)
-                            ),
-                        )
-                    })
-                })
-                .flatten();
-            asked
-                .map(|(proposal, message)| trash_confirmation(&ex, proposal, message, tokens))
-                .into_iter()
-                .collect::<Vec<_>>()
-        })
-    };
-    let panel = view()
-        .relative()
+    let ex = ex.clone();
+    view()
+        .test_id("map-folder-list")
         .flex_col()
         .flex_1()
-        .min_h(px(0.0))
-        .bg(rgb(t.base.plate))
-        .border_1()
-        .border_color(rgb(t.rule_hi))
-        .child(vfd::screws(&t, "disk"))
+        .min_h(px(52.0))
         .child(
-            view()
-                .test_id("disk-body")
-                .flex_col()
+            list(count, move |at| entry_row(&ex, at, &t))
+                .estimated_item_size(px(ENTRY_HEIGHT))
+                .element_ref(&rows)
                 .flex_1()
-                .min_h(px(0.0))
-                .child(body),
+                .min_h(px(0.0)),
         )
-        .child(confirmation)
-        .child(status);
-    view()
-        .test_id("disk-inspector")
-        .relative()
-        .flex_col()
-        .flex_none()
-        .w(move || px(width()))
-        .child(panel)
-        .child(handle)
+}
+/// The strip of the proposal that waits, none without one.
+pub(super) fn trash_strip(ex: &Explorer, tokens: Signal<Tokens>) -> Vec<View> {
+    ex.read(|disk| {
+        disk.confirmation.as_ref().map(|confirmation| {
+            (
+                disk.proposal_id,
+                format!(
+                    "Move {} to Trash? Scanned size {}. Allocated size is a past \
+                     observation. Incomplete folders may contain more. Trash retains \
+                     disk space. {RESTORE}",
+                    confirmation.path.display(),
+                    bytes(confirmation.allocated)
+                ),
+            )
+        })
+    })
+    .flatten()
+    .map(|(proposal, message)| trash_confirmation(ex, proposal, message, tokens))
+    .into_iter()
+    .collect()
 }
 
 /// The strip that asks to move the proposed item to Trash: Y or Enter confirms
@@ -289,178 +281,6 @@ fn trash_confirmation(
                     },
                 )),
         )
-}
-
-/// The inspector while the scan has a hierarchy: the selection, the findings
-/// ("worth a look"), the folders and files, and the scan volume.
-pub(super) fn hierarchy_body(ex: &Explorer, tokens: Signal<Tokens>) -> View {
-    let t = tokens.get();
-    let selection = selection(ex, tokens);
-    let has_findings = {
-        let ex = ex.clone();
-        computed(move || !finding_rows(&ex).is_empty())
-    };
-    let findings = {
-        let ex = ex.clone();
-        when(
-            move || has_findings.get(),
-            move || {
-                let rows = element_ref();
-                ex.0.lists.findings.set(Some(rows));
-                let ex = ex.clone();
-                let count = {
-                    let ex = ex.clone();
-                    move || finding_rows(&ex).len()
-                };
-                view()
-                    .test_id("disk-findings")
-                    .flex_col()
-                    .h(px(FINDING_HEIGHT))
-                    .flex_none()
-                    .child(
-                        list(count, move |at| finding_row(&ex, at, &t))
-                            .estimated_item_size(px(FINDING_HEIGHT))
-                            .element_ref(&rows)
-                            .flex_1()
-                            .min_h(px(0.0)),
-                    )
-            },
-        )
-        .otherwise(move || {
-            small("No large inspection suggestions.", &t).test_id("disk-no-findings")
-        })
-    };
-    let entries = {
-        let rows = element_ref();
-        ex.0.lists.entries.set(Some(rows));
-        let count = {
-            let ex = ex.clone();
-            move || entries_of(&ex).len()
-        };
-        view()
-            .test_id("map-folder-list")
-            .flex_col()
-            .flex_1()
-            .min_h(px(52.0))
-            .child(
-                list(count, {
-                    let ex = ex.clone();
-                    move |at| entry_row(&ex, at, &t)
-                })
-                .estimated_item_size(px(ENTRY_HEIGHT))
-                .element_ref(&rows)
-                .flex_1()
-                .min_h(px(0.0)),
-            )
-    };
-    let volume = volume(ex, tokens);
-    view()
-        .flex_col()
-        .flex_1()
-        .min_h(px(0.0))
-        .px(px(12.0))
-        .gap(px(6.0))
-        .child(selection)
-        .child(vfd::label("WORTH A LOOK · W", tokens))
-        .child(findings)
-        .child(vfd::label("FOLDERS AND FILES", tokens))
-        .child(entries)
-        .child(volume)
-}
-
-/// What the selection block shows: the selected node's path and size, or the
-/// count of a grouped tail, and the detail lines.
-#[derive(Clone, Default, PartialEq)]
-pub(super) struct SelectionKey {
-    pub(super) node: Option<(PathBuf, u64)>,
-    pub(super) others: Option<usize>,
-    pub(super) details: Vec<String>,
-}
-
-/// The selected tile: name, path, size and the cleanup button. Made again only
-/// when the selection changes.
-pub(super) fn selection(ex: &Explorer, tokens: Signal<Tokens>) -> View {
-    let t = tokens.get();
-    let key = {
-        let ex = ex.clone();
-        computed(move || {
-            ex.read(|disk| SelectionKey {
-                node: disk.map_row().map(|row| (row.path, row.allocated)),
-                others: match &disk.map.selected {
-                    Some(TileKind::Others { count, .. }) => Some(*count),
-                    _ => None,
-                },
-                details: disk.selection_details(),
-            })
-            .unwrap_or_default()
-        })
-    };
-    let ex = ex.clone();
-    dynamic_view(move || {
-        let SelectionKey {
-            node,
-            others,
-            details,
-        } = key.get();
-        let mut block = view()
-            .test_id("disk-selection")
-            .flex_col()
-            .flex_none()
-            .min_w(px(0.0))
-            .overflow_hidden()
-            .py(px(8.0))
-            .child(vfd::label("SELECTION", tokens));
-        if let Some((path, allocated)) = node {
-            let name = path
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .into_owned();
-            let ex = ex.clone();
-            block = block
-                .child(
-                    text(name)
-                        .test_id("disk-selection-name")
-                        .min_w(px(0.0))
-                        .font_family(ARCHIVO_DISPLAY)
-                        .text_size(px(24.0))
-                        .truncate(),
-                )
-                .child(
-                    text(path.display().to_string())
-                        .test_id("disk-current-path")
-                        .text_size(px(10.0))
-                        .whitespace_nowrap()
-                        .truncate(),
-                )
-                .child(vfd::lit(bytes(allocated), 42.0, false, &t))
-                .child(text(format!("{allocated} bytes")).text_size(px(11.0)))
-                .children(
-                    details
-                        .into_iter()
-                        .map(|line| text(line).min_w(px(0.0)).text_size(px(10.0))),
-                )
-                .child(button(
-                    "map-trash",
-                    "Review cleanup · X",
-                    tokens,
-                    move || {
-                        ex.act(|disk| {
-                            if let Some(row) = disk.map_row() {
-                                disk.request_trash(&row);
-                            }
-                        });
-                    },
-                ));
-        } else if let Some(count) = others {
-            block = block
-                .child(text(format!("Other · {count} items")))
-                .child(text("Grouped items cannot be moved to Trash as one item."));
-        } else {
-            block = block.child(text("Click a tile or choose a folder below."));
-        }
-        block
-    })
 }
 
 /// The tree below the scan root, as the entries list shows it.
