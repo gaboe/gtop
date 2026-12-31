@@ -171,7 +171,21 @@ impl Run {
         moment(&self.app)
     }
 
-    fn edge(&mut self, selector: &str, edge: EventKind, x: Option<f32>) {
+    fn release(&mut self, target: nsh_core::NodeId) {
+        let payload = EventPayload::Press(nsh_core::PressEvent {
+            position: Point::default(),
+            page_position: Point::default(),
+            modifiers: Default::default(),
+            clicks: 1,
+        });
+        self.app
+            .engine()
+            .control()
+            .dispatch_event(target, EventKind::Press, payload);
+        self.app.wait(Duration::from_millis(50)).unwrap();
+    }
+
+    fn edge(&mut self, selector: &str, edge: EventKind, x: Option<f32>) -> nsh_core::NodeId {
         let screen = self.app.screen();
         let target = screen.press_target(selector).unwrap().unwrap();
         let bounds = screen.layout(selector).unwrap().unwrap().bounds;
@@ -190,6 +204,7 @@ impl Run {
             .control()
             .dispatch_event(target, edge, payload);
         self.app.wait(Duration::from_millis(50)).unwrap();
+        target
     }
 }
 
@@ -253,6 +268,37 @@ fn a_held_close_does_not_close_the_moment_stepped_to() {
     assert_eq!(run.moment(), stepped);
     // A whole press on the new moment closes it.
     run.app.press("id:close-moment").unwrap();
+    run.until("the panel to close", |app| {
+        app.screen().count("id:moment-panel").unwrap_or(0) == 0
+    });
+}
+
+/// A moment's panel shows before the read of its readings lands: a press on Close that
+/// starts then still closes it after the readings came.
+#[test]
+fn a_close_held_while_the_readings_arrive_closes_its_moment() {
+    let mut run = launch();
+    run.span_with_moment();
+    let store = HELD.lock().unwrap().clone().expect("the mounted store");
+    // The store is busy: the moment stepped to has no readings yet.
+    let busy = store.lock().unwrap();
+    run.app.press_key("left").unwrap();
+    run.until("the bare panel", |app| {
+        !plain(app)
+            .iter()
+            .any(|shown| shown.starts_with("TOP PROCESSES"))
+    });
+    run.wait();
+    let target = run.edge("id:close-moment", EventKind::PressDown, None);
+    drop(busy);
+    run.until("the readings", |app| {
+        plain(app)
+            .iter()
+            .any(|shown| shown.starts_with("TOP PROCESSES"))
+    });
+    run.wait();
+    // The platform releases on the view the press started on.
+    run.release(target);
     run.until("the panel to close", |app| {
         app.screen().count("id:moment-panel").unwrap_or(0) == 0
     });
