@@ -6,7 +6,7 @@
 use crate::monitoring::{
     collect_ports_by_pid, NetworkReader, PowerSourceTimeRead, ProcessMonitor, SystemMonitor,
 };
-use crate::{perf_enabled, CpuTopology, ProcessData, Snapshot};
+use crate::{perf_enabled, CpuTopology, ProcessData, ProcessRead, Snapshot};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 use sysinfo::{Disks, System};
@@ -41,7 +41,10 @@ pub struct AppState {
     system_monitor: Mutex<SystemMonitor>,
     /// Apple Silicon fast and slow core banks, read at startup.
     cpu_topology: CpuTopology,
-    #[cfg(target_os = "macos")]
+    /// sysinfo's process list, apart from `sys`: a process's CPU share is measured
+    /// against the CPU time between two reads of this list, not between two samples.
+    #[cfg(not(target_os = "macos"))]
+    process_sys: Mutex<System>,
     process_rows: Mutex<(Arc<Vec<crate::ProcessInfo>>, ProcessData, u64)>,
 }
 
@@ -63,7 +66,11 @@ impl AppState {
         let primed = Instant::now();
         sys.refresh_memory();
         #[cfg(not(target_os = "macos"))]
-        ProcessMonitor::refresh(&mut sys, false);
+        let process_sys = {
+            let mut process_sys = System::new();
+            ProcessMonitor::refresh(&mut process_sys, false);
+            process_sys
+        };
         let mut networks = NetworkReader::default();
         let interfaces = networks.read();
 
@@ -93,7 +100,8 @@ impl AppState {
             disks: Mutex::new(disks),
             networks: Mutex::new(networks),
             cpu_topology,
-            #[cfg(target_os = "macos")]
+            #[cfg(not(target_os = "macos"))]
+            process_sys: Mutex::new(process_sys),
             process_rows: Mutex::new((Arc::new(Vec::new()), ProcessData::Fresh, 0)),
         }
     }
@@ -112,6 +120,7 @@ impl AppState {
             include_ports,
             None,
             PowerSourceTimeRead::Cached,
+            ProcessRead::Read,
         )
     }
 
@@ -119,19 +128,27 @@ impl AppState {
         &self,
         ports: &std::collections::HashMap<u32, Vec<u16>>,
     ) -> Result<Snapshot, String> {
-        self.snapshot_inner(false, false, Some(ports), PowerSourceTimeRead::Fresh)
+        self.snapshot_inner(
+            false,
+            false,
+            Some(ports),
+            PowerSourceTimeRead::Fresh,
+            ProcessRead::Read,
+        )
     }
 
     pub fn snapshot_with_cached_ports(
         &self,
         include_environ: bool,
         ports: &std::collections::HashMap<u32, Vec<u16>>,
+        processes: ProcessRead,
     ) -> Result<Snapshot, String> {
         self.snapshot_inner(
             include_environ,
             false,
             Some(ports),
             PowerSourceTimeRead::Cached,
+            processes,
         )
     }
 
@@ -141,6 +158,7 @@ impl AppState {
         include_ports: bool,
         cached_ports: Option<&std::collections::HashMap<u32, Vec<u16>>>,
         power_source_time_read: PowerSourceTimeRead,
+        read: ProcessRead,
     ) -> Result<Snapshot, String> {
         let mut sys = locked(&self.sys);
         let mut disks = locked(&self.disks);
@@ -148,51 +166,49 @@ impl AppState {
         let started = Instant::now();
         sys.refresh_cpu_usage();
         sys.refresh_memory();
-        #[cfg(not(target_os = "macos"))]
-        ProcessMonitor::refresh(&mut sys, include_environ);
         let mut system_monitor = locked(&self.system_monitor);
         system_monitor.refresh_disks(&mut disks);
         let networks = networks.read();
         let refreshed = Instant::now();
-        let mut process_monitor = locked(&self.process_monitor);
-        let collected_ports;
-        let ports_by_pid = if let Some(ports) = cached_ports {
-            ports
-        } else {
-            collected_ports = if include_ports {
-                collect_ports_by_pid()
-            } else {
-                Default::default()
-            };
-            &collected_ports
-        };
-        #[cfg(not(target_os = "macos"))]
-        let processes =
-            Arc::new(process_monitor.collect_processes(&sys, include_environ, ports_by_pid)?);
-        #[cfg(target_os = "macos")]
         let (processes, process_data, process_observed_at) = {
             let mut previous = locked(&self.process_rows);
-            match process_monitor.collect_native_processes(include_environ, ports_by_pid) {
-                Ok(rows) => {
-                    let rows = Arc::new(rows);
-                    let observed_at = ProcessMonitor::get_current_time()?;
-                    *previous = (rows.clone(), ProcessData::Fresh, observed_at);
-                    (rows, ProcessData::Fresh, observed_at)
-                }
-                Err(reason) => {
-                    let since = match &previous.1 {
-                        ProcessData::Fresh => Instant::now(),
-                        ProcessData::Stale { since, .. } => *since,
+            if read == ProcessRead::Read {
+                let collected_ports;
+                let ports_by_pid = if let Some(ports) = cached_ports {
+                    ports
+                } else {
+                    collected_ports = if include_ports {
+                        collect_ports_by_pid()
+                    } else {
+                        Default::default()
                     };
-                    previous.1 = ProcessData::Stale { since, reason };
-                    previous.clone()
+                    &collected_ports
+                };
+                let mut process_monitor = locked(&self.process_monitor);
+                #[cfg(target_os = "macos")]
+                let rows = process_monitor.collect_native_processes(include_environ, ports_by_pid);
+                #[cfg(not(target_os = "macos"))]
+                let rows = {
+                    let mut process_sys = locked(&self.process_sys);
+                    ProcessMonitor::refresh(&mut process_sys, include_environ);
+                    process_monitor.collect_processes(&process_sys, include_environ, ports_by_pid)
+                };
+                match rows {
+                    Ok(rows) => {
+                        let observed_at = ProcessMonitor::get_current_time()?;
+                        *previous = (Arc::new(rows), ProcessData::Fresh, observed_at);
+                    }
+                    Err(reason) => {
+                        let since = match &previous.1 {
+                            ProcessData::Fresh => Instant::now(),
+                            ProcessData::Stale { since, .. } => *since,
+                        };
+                        previous.1 = ProcessData::Stale { since, reason };
+                    }
                 }
             }
+            previous.clone()
         };
-        #[cfg(not(target_os = "macos"))]
-        let process_data = ProcessData::Fresh;
-        #[cfg(not(target_os = "macos"))]
-        let process_observed_at = ProcessMonitor::get_current_time()?;
         let stats = system_monitor.collect_stats_with_power_source_time_read(
             &sys,
             &networks,
@@ -282,6 +298,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_sample_without_a_read_shares_the_rows_of_the_last_one() {
+        let state = AppState::new();
+        let ports = Default::default();
+        let sample = |processes| {
+            state
+                .snapshot_with_cached_ports(false, &ports, processes)
+                .unwrap()
+        };
+        let read = sample(ProcessRead::Read);
+        // The time of a read is in whole seconds.
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        let kept = sample(ProcessRead::Keep);
+        assert!(Arc::ptr_eq(&read.processes, &kept.processes));
+        assert_eq!(kept.process_observed_at, read.process_observed_at);
+        assert_eq!(kept.process_data, ProcessData::Fresh);
+        let again = sample(ProcessRead::Read);
+        assert!(!Arc::ptr_eq(&read.processes, &again.processes));
+        assert!(again.process_observed_at > read.process_observed_at);
+    }
+
+    #[test]
     fn a_panic_during_a_snapshot_does_not_stop_the_next_one() {
         let state = AppState::new();
         std::thread::scope(|scope| {
@@ -357,7 +394,9 @@ mod tests {
     fn cached_ports_are_attached_before_rows_are_shared() {
         let state = AppState::new();
         let ports = [(std::process::id(), vec![12345])].into_iter().collect();
-        let snapshot = state.snapshot_with_cached_ports(false, &ports).unwrap();
+        let snapshot = state
+            .snapshot_with_cached_ports(false, &ports, ProcessRead::Read)
+            .unwrap();
         let own = snapshot
             .processes
             .iter()

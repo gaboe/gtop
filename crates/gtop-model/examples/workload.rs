@@ -48,7 +48,7 @@ fn main() -> Result<(), String> {
         }
         let tick = Instant::now();
         let snapshot = state
-            .snapshot_with_cached_ports(false, &ports)
+            .snapshot_with_cached_ports(false, &ports, gtop_core::ProcessRead::Read)
             .map_err(|error| error.to_string())?;
         counters.add_sampler(tick.elapsed());
 
@@ -57,6 +57,7 @@ fn main() -> Result<(), String> {
             &snapshot,
             INTERVAL,
             false,
+            gtop_core::ProcessRead::Read,
             cached_minute,
             &counters,
         )

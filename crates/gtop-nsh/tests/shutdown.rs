@@ -28,7 +28,7 @@ use gtop_nsh::{
     refresh::{self, DEFAULT_INTERVAL},
     screen_with,
 };
-use nsh_core::{Size, prelude::*};
+use nsh_core::{Size, platform::Lifecycle, prelude::*};
 use nsh_engine::EngineConfig;
 use nsh_testing::{Headless, windowed_root};
 
@@ -211,5 +211,30 @@ fn the_history_is_saved_at_quit_while_a_sample_is_still_being_collected() {
     // The collection runs far longer than the quit waits for it.
     drop(run.app);
     wait_until_closed(run.history);
+    assert_later_samples_saved(&run.support);
+}
+
+#[test]
+fn a_hidden_app_reads_the_processes_of_the_last_samples_at_quit() {
+    let home = tempfile::tempdir().unwrap();
+    let mut run = launch(&home.path().join("gtop-nsh"), Duration::from_millis(200));
+    run.run_until_ticks(2);
+    run.app
+        .set_environment("hide", |environment| {
+            environment.lifecycle = Lifecycle::Background
+        })
+        .unwrap();
+    let probe = run.probe.clone();
+    let count = |at: &std::sync::atomic::AtomicU64| at.load(Ordering::Acquire);
+    let held = count(&probe.held);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while count(&probe.held) < held + 3 {
+        assert!(Instant::now() < deadline, "no hidden sample");
+        run.app.wait(Duration::from_millis(20)).unwrap();
+    }
+    let reads = count(&probe.process_reads);
+    drop(run.app);
+    wait_until_closed(run.history);
+    assert_eq!(count(&probe.process_reads), reads + 1);
     assert_later_samples_saved(&run.support);
 }

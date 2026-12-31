@@ -50,10 +50,19 @@ fn launch_on(
     snapshot: fn() -> Snapshot,
     clock: Clock,
 ) -> (Headless, Arc<Probe>, MutexGuard<'static, ()>) {
+    launch_every(INTERVAL, support_dir, snapshot, clock)
+}
+
+fn launch_every(
+    interval: Duration,
+    support_dir: &Path,
+    snapshot: fn() -> Snapshot,
+    clock: Clock,
+) -> (Headless, Arc<Probe>, MutexGuard<'static, ()>) {
     let config = AppConfig {
         source: Source::Fixture { snapshot },
         support_dir: support_dir.to_path_buf(),
-        interval: INTERVAL,
+        interval,
         probe: Default::default(),
     };
     let probe = config.probe.clone();
@@ -330,4 +339,110 @@ fn the_lamp_rests_while_the_app_is_hidden() {
     assert_eq!(lamp_colors(&mut app), 1, "no timer while hidden");
     set_lifecycle(&mut app, Lifecycle::Active);
     assert_eq!(lamp_colors(&mut app), 2, "it blinks again");
+}
+
+fn process_reads(probe: &Probe) -> u64 {
+    probe.process_reads.load(Ordering::Acquire)
+}
+
+#[test]
+fn a_hidden_app_reads_the_processes_every_fifteen_seconds() {
+    let home = tempfile::tempdir().unwrap();
+    let (mut app, probe, _guard) = launch_every(
+        Duration::from_secs(3),
+        home.path(),
+        gtop_model::test_data::snapshot,
+        manual_clock(),
+    );
+    run_until(&mut app, "the first sample", || ticks(&probe) >= 1);
+    set_lifecycle(&mut app, Lifecycle::Background);
+    hidden_samples(&mut app, &probe, 1);
+    let from = process_reads(&probe);
+    // A minute of the app's time at its 3 s interval.
+    hidden_samples(&mut app, &probe, 20);
+    let reads = process_reads(&probe) - from;
+    assert!((4..=5).contains(&reads), "{reads} reads for 20 samples");
+}
+
+#[test]
+fn a_visible_app_reads_the_processes_with_every_sample() {
+    let home = tempfile::tempdir().unwrap();
+    let (mut app, probe, _guard) =
+        launch_on(home.path(), gtop_model::test_data::snapshot, manual_clock());
+    run_until(&mut app, "the first sample", || ticks(&probe) >= 1);
+    run_until(&mut app, "seven samples", || ticks(&probe) >= 7);
+    app.pause_clock().unwrap();
+    run_for(&mut app, Duration::from_millis(300));
+    assert_eq!(process_reads(&probe), ticks(&probe));
+}
+
+#[test]
+fn a_return_reads_the_processes_at_once() {
+    let home = tempfile::tempdir().unwrap();
+    let (mut app, probe, _guard) =
+        launch_on(home.path(), gtop_model::test_data::snapshot, manual_clock());
+    run_until(&mut app, "the first sample", || ticks(&probe) >= 1);
+    set_lifecycle(&mut app, Lifecycle::Background);
+    hidden_samples(&mut app, &probe, 1);
+    app.pause_clock().unwrap();
+    let (from, shown) = (process_reads(&probe), ticks(&probe));
+    set_lifecycle(&mut app, Lifecycle::Active);
+    run_until(&mut app, "the sample of the return", || {
+        ticks(&probe) >= shown + 2
+    });
+    assert_eq!(process_reads(&probe), from + 1);
+}
+
+#[test]
+fn a_forced_sample_of_a_hidden_app_reads_the_processes() {
+    let home = tempfile::tempdir().unwrap();
+    let (mut app, probe, _guard) =
+        launch_on(home.path(), gtop_model::test_data::snapshot, manual_clock());
+    run_until(&mut app, "the first sample", || ticks(&probe) >= 1);
+    set_lifecycle(&mut app, Lifecycle::Background);
+    hidden_samples(&mut app, &probe, 1);
+    app.pause_clock().unwrap();
+    let from = process_reads(&probe);
+    let target = held(&probe) + 1;
+    app.press_key("r").unwrap();
+    run_until(&mut app, "the forced sample", || held(&probe) >= target);
+    assert_eq!(process_reads(&probe), from + 1);
+}
+
+#[test]
+fn a_hidden_app_on_a_long_interval_reads_the_processes_with_every_sample() {
+    let home = tempfile::tempdir().unwrap();
+    let (mut app, probe, _guard) = launch_every(
+        Duration::from_secs(30),
+        home.path(),
+        gtop_model::test_data::snapshot,
+        manual_clock(),
+    );
+    run_until(&mut app, "the first sample", || ticks(&probe) >= 1);
+    set_lifecycle(&mut app, Lifecycle::Background);
+    let from = (held(&probe), process_reads(&probe));
+    hidden_samples(&mut app, &probe, 3);
+    app.pause_clock().unwrap();
+    run_for(&mut app, Duration::from_millis(300));
+    assert_eq!(held(&probe) - from.0, process_reads(&probe) - from.1);
+}
+
+#[test]
+fn the_first_sample_after_a_pause_reads_the_processes() {
+    let home = tempfile::tempdir().unwrap();
+    let (mut app, probe, _guard) =
+        launch_on(home.path(), gtop_model::test_data::snapshot, manual_clock());
+    run_until(&mut app, "the first sample", || ticks(&probe) >= 1);
+    set_lifecycle(&mut app, Lifecycle::Background);
+    hidden_samples(&mut app, &probe, 1);
+    app.press_key("space").unwrap();
+    app.wait(Duration::from_secs(4)).unwrap();
+    app.pause_clock().unwrap();
+    let from = process_reads(&probe);
+    let target = held(&probe) + 1;
+    app.press_key("space").unwrap();
+    run_until(&mut app, "the sample after the pause", || {
+        held(&probe) >= target
+    });
+    assert_eq!(process_reads(&probe), from + 1);
 }

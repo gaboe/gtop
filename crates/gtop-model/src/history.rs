@@ -2,7 +2,7 @@
     dylint_lib = "gmac_lints",
     allow(large_file, reason = "split pending; tracked by the 800-line cap")
 )]
-use gtop_core::Snapshot;
+use gtop_core::{ProcessInfo, ProcessRead, Snapshot};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, VecDeque},
@@ -595,6 +595,23 @@ impl History {
                 || (b.minute <= minute && b.minute > minute.saturating_sub(MINUTES))
         });
     }
+    /// Whether a sample at `now` adds its time to the sample before it. The first
+    /// sample, and one after a suspend, a sleep or a clock step, start anew.
+    pub fn continues(&self, now: f64, interval: f64) -> bool {
+        self.last_sample
+            .is_some_and(|at| now - at > 0. && now - at <= interval * 2.5)
+    }
+    /// Whether samples were recorded after the last read of the process table.
+    pub fn rows_behind(&self) -> bool {
+        self.unread().is_some()
+    }
+    /// The last read of the process table and the last sample after it: time
+    /// whose processes no read has covered.
+    fn unread(&self) -> Option<(f64, f64)> {
+        self.last_process_sample
+            .zip(self.last_sample)
+            .filter(|(read, sample)| read < sample)
+    }
     pub fn suspend(&mut self) {
         self.last_sample = None;
         self.io_previous = [None; 4];
@@ -607,15 +624,28 @@ impl History {
         now: f64,
         interval: f64,
         paused: bool,
+        processes: ProcessRead,
     ) -> Result<bool> {
         if paused {
             self.suspend();
             Ok(false)
         } else {
-            self.record(snapshot, now, interval)
+            self.record_read(snapshot, now, interval, processes)
         }
     }
+    /// Records a sample that read the process table.
     pub fn record(&mut self, snapshot: &Snapshot, now: f64, interval: f64) -> Result<bool> {
+        self.record_read(snapshot, now, interval, ProcessRead::Read)
+    }
+    /// The machine's part of every sample, and the process part of one that read the
+    /// table: it covers the whole span since the read before it.
+    fn record_read(
+        &mut self,
+        snapshot: &Snapshot,
+        now: f64,
+        interval: f64,
+        processes: ProcessRead,
+    ) -> Result<bool> {
         if self.last_sample.is_none_or(|at| now < at) {
             let minute = now as u64 / 60;
             if let Some(store) = &mut self.store {
@@ -624,7 +654,17 @@ impl History {
             self.buckets.retain(|b| b.minute <= minute);
             self.dirty.retain(|m| *m <= minute);
         }
-        self.prepare_sample(snapshot, now, interval)?;
+        self.prepare_sample(snapshot, now, interval, processes)?;
+        let read = processes == ProcessRead::Read
+            && matches!(snapshot.process_data, gtop_core::ProcessData::Fresh);
+        // A sleep or a long gap ended the run of samples with processes unread.
+        // This read's averages cover that time too.
+        let broken = self.unread().filter(|_| !self.continues(now, interval));
+        if let Some((from, to)) = broken.filter(|(_, to)| read && *to < now) {
+            self.touched = from as u64 / 60..to as u64 / 60 + 1;
+            self.record_table(&rows_over(&snapshot.processes, to - from), to);
+            self.dirty.extend(self.touched.clone());
+        }
         let previous = self.last_sample.replace(now);
         let elapsed = previous.map(|v| now - v).unwrap_or(0.);
         let minute = now as u64 / 60;
@@ -673,49 +713,48 @@ impl History {
                 self.record_part(snapshot, minute, 0.);
             }
         }
-        if matches!(snapshot.process_data, gtop_core::ProcessData::Fresh) {
-            let process_seconds = self
-                .last_process_sample
-                .replace(now)
-                .map_or(0., |at| now - at);
-            let recording_since = *self.process_recording_since.get_or_insert(now);
-            let oldest = minute.saturating_sub(MINUTES - 1) as f64 * 60.;
-            let cpu_start = recording_since.max(oldest);
-            let gpu_start = (now - process_seconds).max(oldest);
-            let process_span = snapshot
-                .processes
-                .iter()
-                .filter_map(|p| p.cpu_sample_seconds)
-                .fold(0., f64::max);
-            let mut cursor = (now - process_span).max(cpu_start).min(gpu_start);
-            self.touched.start = self.touched.start.min(cursor as u64 / 60);
-            while cursor < now {
-                let part_minute = cursor as u64 / 60;
-                let end = now.min((part_minute + 1) as f64 * 60.);
-                self.record_processes(
-                    snapshot,
-                    part_minute,
-                    cursor..end,
-                    now,
-                    cpu_start,
-                    gpu_start,
-                );
-                cursor = end;
-            }
-            self.record_processes(snapshot, minute, now..now, now, cpu_start, gpu_start);
+        if read {
+            self.record_table(&snapshot.processes, now);
         }
         self.dirty.extend(self.touched.clone());
         Ok(changed_minute)
+    }
+    /// Adds the processes of a table read at `now`: each row's average over the
+    /// time since the read before it.
+    fn record_table(&mut self, rows: &[ProcessInfo], now: f64) {
+        let minute = now as u64 / 60;
+        let process_seconds = self
+            .last_process_sample
+            .replace(now)
+            .map_or(0., |at| now - at);
+        let recording_since = *self.process_recording_since.get_or_insert(now);
+        let oldest = minute.saturating_sub(MINUTES - 1) as f64 * 60.;
+        let cpu_start = recording_since.max(oldest);
+        let gpu_start = (now - process_seconds).max(oldest);
+        let process_span = rows
+            .iter()
+            .filter_map(|p| p.cpu_sample_seconds)
+            .fold(0., f64::max);
+        let mut cursor = (now - process_span).max(cpu_start).min(gpu_start);
+        self.touched.start = self.touched.start.min(cursor as u64 / 60);
+        while cursor < now {
+            let part_minute = cursor as u64 / 60;
+            let end = now.min((part_minute + 1) as f64 * 60.);
+            self.record_processes(rows, part_minute, cursor..end, now, cpu_start, gpu_start);
+            cursor = end;
+        }
+        self.record_processes(rows, minute, now..now, now, cpu_start, gpu_start);
     }
     fn prepare_sample(
         &mut self,
         snapshot: &Snapshot,
         now: f64,
         interval: f64,
+        processes: ProcessRead,
     ) -> store::Result<()> {
-        let Some(store) = &self.store else {
+        if self.store.is_none() {
             return Ok(());
-        };
+        }
         let minute = now as u64 / 60;
         let elapsed = self.last_sample.map_or(0., |at| now - at);
         let mut start = if elapsed > 0. && elapsed <= interval * 2.5 {
@@ -726,6 +765,7 @@ impl History {
         if elapsed > 0.
             && elapsed <= interval * 2.5
             && matches!(snapshot.process_data, gtop_core::ProcessData::Fresh)
+            && processes == ProcessRead::Read
         {
             let span = snapshot
                 .processes
@@ -737,7 +777,18 @@ impl History {
             let gpu_start = self.last_process_sample.unwrap_or(now).max(oldest);
             start = start.min((now - span).max(cpu_start).min(gpu_start));
         }
-        let range = start as u64 / 60..minute + 1;
+        let broken = self.unread().filter(|_| !self.continues(now, interval));
+        if let Some((from, to)) = broken.filter(|_| processes == ProcessRead::Read) {
+            self.load_minutes(from as u64 / 60..to as u64 / 60 + 1)?;
+        }
+        self.load_minutes(start as u64 / 60..minute + 1)
+    }
+
+    /// Reads the stored minutes of `range` that are not in memory.
+    fn load_minutes(&mut self, range: std::ops::Range<u64>) -> store::Result<()> {
+        let Some(store) = &self.store else {
+            return Ok(());
+        };
         if range
             .clone()
             .all(|minute| self.buckets.iter().any(|b| b.minute == minute))
@@ -835,7 +886,7 @@ impl History {
 
     fn record_processes(
         &mut self,
-        snapshot: &Snapshot,
+        rows: &[ProcessInfo],
         minute: u64,
         part: std::ops::Range<f64>,
         now: f64,
@@ -856,8 +907,7 @@ impl History {
                 },
             );
         }
-        let process_span = snapshot
-            .processes
+        let process_span = rows
             .iter()
             .filter_map(|process| process.cpu_sample_seconds)
             .fold(0., f64::max);
@@ -865,7 +915,7 @@ impl History {
         let b = &mut self.buckets[index];
         let mut sampled_processes = BTreeMap::<&str, ProcessTotal>::new();
         let mut distinct_names = b.processes.len();
-        for process in snapshot.processes.iter() {
+        for process in rows {
             let process_start = process.start_time as f64;
             if part.end < process_start {
                 continue;
@@ -1011,6 +1061,21 @@ impl History {
     }
 }
 
+/// `rows` cut to the first `seconds` of the time they cover: the same rates, and the
+/// bytes of that part.
+fn rows_over(rows: &[ProcessInfo], seconds: f64) -> Vec<ProcessInfo> {
+    let mut rows = rows.to_vec();
+    for row in &mut rows {
+        row.cpu_sample_seconds = row.cpu_sample_seconds.map(|span| span.min(seconds));
+        if let Some(span) = row.disk_sample_seconds.filter(|span| *span > seconds) {
+            let share = |bytes: u64| (bytes as f64 * seconds / span).round() as u64;
+            row.disk_usage = (share(row.disk_usage.0), share(row.disk_usage.1));
+            row.disk_sample_seconds = Some(seconds);
+        }
+    }
+    rows
+}
+
 pub fn support_path(file: &str) -> PathBuf {
     support_path_in("gtop", file)
 }
@@ -1083,7 +1148,8 @@ mod tests {
         process.cpu_sample_seconds = Some(3.);
         process.disk_sample_seconds = Some(83997.);
         process.disk_usage = (100_000_000, 100_000_000);
-        h.prepare_sample(&snapshot, 90000., 3.).unwrap();
+        h.prepare_sample(&snapshot, 90000., 3., ProcessRead::Read)
+            .unwrap();
         assert!(
             h.buckets.iter().all(|b| b.minute >= 1499),
             "disk recovery loaded unrelated old history"
@@ -1236,6 +1302,167 @@ mod tests {
         };
         h.record(&snapshot, 6064., 3.).unwrap();
         assert_eq!(h.buckets[1].processes[&name].disk_write_bytes, 200.);
+    }
+
+    /// One process at a constant 50 % CPU, 20 % GPU and a constant disk rate, as a
+    /// read of the table `since` seconds after the one before it gives it.
+    fn steady(since: f64) -> Snapshot {
+        let mut snapshot = crate::test_data::snapshot();
+        let mut process = crate::test_data::process(1, "steady", 50.);
+        process.start_time = 0;
+        process.gpu_usage = Some(20.);
+        process.cpu_sample_seconds = Some(since);
+        process.disk_usage = ((1000. * since) as u64, (500. * since) as u64);
+        process.disk_sample_seconds = Some(since);
+        snapshot.processes = std::sync::Arc::new(vec![process]);
+        snapshot
+    }
+
+    /// A sample loop over a store, saving each new minute as the app does.
+    struct Loop {
+        history: History,
+        rows: Snapshot,
+        read_at: f64,
+        minute: Option<u64>,
+    }
+
+    impl Loop {
+        fn open(dir: &std::path::Path, now: u64) -> Self {
+            let history =
+                History::open(&dir.join("history.sqlite"), &dir.join("history.json"), now).unwrap();
+            Self {
+                history,
+                rows: steady(3.),
+                read_at: now as f64,
+                minute: None,
+            }
+        }
+
+        fn sample(&mut self, now: f64, read: bool) {
+            let processes = if read {
+                self.rows = steady(now - self.read_at);
+                self.read_at = now;
+                ProcessRead::Read
+            } else {
+                ProcessRead::Keep
+            };
+            self.rows.stats.memory_used = (now as u64 % 7 + 1) << 30;
+            self.history
+                .record_sample(&self.rows, now, 3., false, processes)
+                .unwrap();
+            if self.minute != Some(now as u64 / 60) {
+                self.history.persist(now as u64).unwrap();
+                self.minute = Some(now as u64 / 60);
+            }
+        }
+
+        /// The minutes on disk after the save at quit.
+        fn saved(mut self, range: std::ops::Range<u64>) -> Vec<Bucket> {
+            self.history.persist(range.end * 60).unwrap();
+            self.history
+                .store
+                .unwrap()
+                .buckets(range, None)
+                .unwrap()
+                .into()
+        }
+    }
+
+    fn cpu_seconds(buckets: &[Bucket]) -> f64 {
+        buckets
+            .iter()
+            .filter_map(|b| b.processes.get("steady"))
+            .map(|p| p.cpu_seconds)
+            .sum()
+    }
+
+    #[test]
+    fn rows_read_every_fifteen_seconds_record_what_rows_of_every_sample_record() {
+        let run = |every: u64| {
+            let dir = tempfile::tempdir().unwrap();
+            let mut samples = Loop::open(dir.path(), 6000);
+            // A read lands 12 s into each minute's span, so it saves seconds into
+            // a minute that is already on disk.
+            for step in 0..=200 {
+                samples.sample(6003. + 3. * step as f64, step % every == 0);
+            }
+            samples.saved(100..111)
+        };
+        let (visible, hidden) = (run(1), run(5));
+        assert_eq!(visible.len(), hidden.len());
+        assert!((cpu_seconds(&visible) - 300.).abs() < 1e-6);
+        for (seen, kept) in visible.iter().zip(&hidden) {
+            assert_eq!(seen.minute, kept.minute);
+            assert!((seen.seconds - kept.seconds).abs() < 1e-6);
+            assert!((seen.cpu - kept.cpu).abs() < 1e-6);
+            assert!((seen.memory - kept.memory).abs() < 1.);
+            let (seen, kept) = (&seen.processes["steady"], &kept.processes["steady"]);
+            assert!((seen.cpu_seconds - kept.cpu_seconds).abs() < 1e-6);
+            assert!((seen.gpu_seconds - kept.gpu_seconds).abs() < 1e-6);
+            assert!((seen.disk_read_bytes - kept.disk_read_bytes).abs() < 1e-3);
+            assert!((seen.disk_write_bytes - kept.disk_write_bytes).abs() < 1e-3);
+        }
+    }
+
+    #[test]
+    fn a_sleep_keeps_the_unread_seconds_before_it_and_counts_nothing_of_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut samples = Loop::open(dir.path(), 6000);
+        samples.sample(6051., true);
+        samples.sample(6054., false);
+        samples.sample(6057., false);
+        samples.sample(6060., false);
+        samples.sample(6063., false);
+        // The Mac sleeps. The collector's clock stood still, so the read after it
+        // covers the 12 s before the sleep and 3 s after it.
+        samples.read_at = 9000. - 15.;
+        samples.sample(9000., true);
+        samples.sample(9003., false);
+        samples.sample(9006., true);
+        let buckets = samples.saved(100..151);
+        assert!((cpu_seconds(&buckets) - (12. + 6.) / 2.).abs() < 1e-6);
+        assert!((cpu_seconds(&buckets[..2]) - 6.).abs() < 1e-6);
+        let disk: f64 = buckets
+            .iter()
+            .filter_map(|b| b.processes.get("steady"))
+            .map(|p| p.disk_read_bytes)
+            .sum();
+        assert!((disk - 1000. * 18.).abs() < 1.);
+    }
+
+    #[test]
+    fn a_suspend_and_a_clock_step_back_count_no_second_twice() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut samples = Loop::open(dir.path(), 6000);
+        samples.sample(6003., true);
+        samples.sample(6018., true);
+        samples.sample(6021., false);
+        samples.history.suspend();
+        samples.sample(6600., true);
+        samples.sample(6603., false);
+        samples.sample(6606., true);
+        assert!(
+            (cpu_seconds(
+                &samples
+                    .history
+                    .read_buckets(100..111, None)
+                    .unwrap()
+                    .make_contiguous()
+            ) - 3.)
+                .abs()
+                < 1e-6
+        );
+        // The wall clock steps back during a skipped span.
+        samples.sample(6609., false);
+        samples.read_at = 6300. - 3.;
+        samples.sample(6300., true);
+        samples.sample(6303., true);
+        let buckets = samples.saved(100..106);
+        assert!(
+            (cpu_seconds(&buckets) - 1.5).abs() < 1e-6,
+            "{}",
+            cpu_seconds(&buckets)
+        );
     }
 
     fn sort_rows() -> Vec<(String, ProcessTotal)> {
@@ -1588,16 +1815,26 @@ mod tests {
         snapshot.stats.network_totals = Some((100, 200));
         snapshot.stats.disk_io_totals = Some((300, 400));
         let mut history = History::default();
-        history.record_sample(&snapshot, 5998., 3., true).unwrap();
-        history.record_sample(&snapshot, 5999., 3., true).unwrap();
+        history
+            .record_sample(&snapshot, 5998., 3., true, ProcessRead::Read)
+            .unwrap();
+        history
+            .record_sample(&snapshot, 5999., 3., true, ProcessRead::Read)
+            .unwrap();
         assert!(history.buckets.is_empty());
         assert!(history.last_sample.is_none());
         assert!(history.last_process_sample.is_none());
         assert!(history.process_recording_since.is_none());
-        history.record_sample(&snapshot, 6000., 3., false).unwrap();
-        history.record_sample(&snapshot, 6003., 3., false).unwrap();
+        history
+            .record_sample(&snapshot, 6000., 3., false, ProcessRead::Read)
+            .unwrap();
+        history
+            .record_sample(&snapshot, 6003., 3., false, ProcessRead::Read)
+            .unwrap();
         for now in [6004., 6005.] {
-            history.record_sample(&snapshot, now, 3., true).unwrap();
+            history
+                .record_sample(&snapshot, now, 3., true, ProcessRead::Read)
+                .unwrap();
             assert!(history.last_sample.is_none());
             assert!(history.last_process_sample.is_none());
             assert!(history.process_recording_since.is_none());
@@ -1612,11 +1849,15 @@ mod tests {
                 5.25
             );
         }
-        history.record_sample(&snapshot, 6006., 3., false).unwrap();
+        history
+            .record_sample(&snapshot, 6006., 3., false, ProcessRead::Read)
+            .unwrap();
         assert_eq!(history.buckets.back().unwrap().seconds, 3.001);
         assert_eq!(history.view(1, 6006).unwrap().rows[0].1.cpu_seconds, 10.5);
         assert_eq!(history.view(1, 6006).unwrap().rows[0].1.gpu_seconds, 5.25);
-        history.record_sample(&snapshot, 6009., 3., false).unwrap();
+        history
+            .record_sample(&snapshot, 6009., 3., false, ProcessRead::Read)
+            .unwrap();
         assert!((history.buckets.back().unwrap().seconds - 6.001).abs() < 0.00001);
         assert_eq!(history.view(1, 6009).unwrap().rows[0].1.cpu_seconds, 21.);
     }

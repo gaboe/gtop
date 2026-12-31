@@ -14,6 +14,14 @@ pub struct Snapshot {
     pub cpu_topology: CpuTopology,
 }
 
+/// Whether a sample reads the process table or carries the rows of the last read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProcessRead {
+    Read,
+    /// The snapshot shares the last read rows, their state and their time.
+    Keep,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProcessData {
     Fresh,

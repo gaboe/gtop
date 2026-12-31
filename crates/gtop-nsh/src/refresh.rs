@@ -16,7 +16,7 @@ use std::{
 };
 
 use futures::{FutureExt, StreamExt, channel::mpsc};
-use gtop_core::{AppState, Snapshot};
+use gtop_core::{AppState, ProcessRead, Snapshot};
 use gtop_model::{
     format,
     history::{self, History},
@@ -25,22 +25,24 @@ use gtop_model::{
     palette::{self, Settings},
     perf,
     refresh::{
-        record_sample, refresh_stopped, sampled_metrics, should_sample, take_forced_refresh,
-        update_process_status,
+        process_read, record_sample, refresh_stopped, sampled_metrics, should_sample,
+        take_forced_refresh, update_process_status,
     },
 };
 use nsh_core::prelude::*;
-use nsh_core::{element::desktop::on_app_quit, platform::Lifecycle};
+use nsh_core::{element::desktop::on_app_quit, platform::Lifecycle, time::now};
 
 use crate::app::AppModel;
 
 mod perf_row;
+mod ports;
+mod quit;
 use perf_row::{WindowMeter, perf_writer, window_state};
+use ports::{Ports, collect_ports, fixture_sample};
+use quit::save_at_quit;
 
 /// The default sample interval, the same as the GPUI app's.
 pub const DEFAULT_INTERVAL: Duration = Duration::from_secs(3);
-/// How often the port table is collected for the process search.
-const PORTS_INTERVAL: Duration = Duration::from_secs(10);
 /// The status line a fresh app and a healthy refresh show.
 pub const IDLE_STATUS: &str = "Select a process for details";
 /// The status line until the first sample arrives.
@@ -75,6 +77,8 @@ pub struct Probe {
     pub port_reads: AtomicU64,
     /// Samples the hidden app has kept back.
     pub held: AtomicU64,
+    /// Samples that read the process table.
+    pub process_reads: AtomicU64,
     /// The port table a test gives the fixture source; the machine is not asked.
     pub fixture_ports: Mutex<HashMap<u32, Vec<u16>>>,
 }
@@ -165,41 +169,6 @@ impl Control {
     }
 }
 
-/// The ports of every process, collected on the side and read by each sample.
-#[derive(Clone)]
-struct Ports {
-    cache: Arc<Mutex<HashMap<u32, Vec<u16>>>>,
-    collecting: Arc<Mutex<()>>,
-    /// The window came back and no sample has read the ports since: the cache
-    /// may be from before it left.
-    stale: Arc<AtomicBool>,
-    source: Source,
-    probe: Arc<Probe>,
-}
-
-impl Ports {
-    fn new(config: &AppConfig) -> Self {
-        Self {
-            cache: Arc::default(),
-            collecting: Arc::default(),
-            stale: Arc::default(),
-            source: config.source,
-            probe: config.probe.clone(),
-        }
-    }
-
-    /// Reads the port table into the cache.
-    fn collect(&self) {
-        let _guard = locked(&self.collecting);
-        let table = match self.source {
-            Source::System => gtop_core::monitoring::collect_ports_by_pid(),
-            Source::Fixture { .. } => locked(&self.probe.fixture_ports).clone(),
-        };
-        *locked(&self.cache) = table;
-        self.probe.port_reads.fetch_add(1, Ordering::Release);
-    }
-}
-
 fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -222,19 +191,7 @@ pub fn start(config: &AppConfig, model: &AppModel, events: mpsc::Receiver<()>) {
         ports.clone(),
         counters,
     ));
-    // Quitting stops the loop and saves the history itself: a sample that is
-    // still being collected must not decide whether the last minute is kept.
-    let (control, history) = (model.control.clone(), model.history.clone());
-    on_app_quit(move || {
-        control.stop();
-        let history = history.clone();
-        async move {
-            let saved = blocking(move || locked(&history).persist(format::now() as u64)).await;
-            if let Ok(Err(error)) = saved {
-                eprintln!("History could not be saved at shutdown: {error}");
-            }
-        }
-    });
+    save_at_quit(config, model, ports.clone());
     let shown = model.clone();
     let probe = config.probe.clone();
     let (control, paused) = (model.control.clone(), model.paused);
@@ -281,6 +238,7 @@ struct Taken {
     sampled_at: Instant,
     /// How long taking the snapshot lasted.
     sample_time: Duration,
+    processes: ProcessRead,
 }
 
 /// A sample, and what recording it into the history said.
@@ -291,6 +249,7 @@ struct Sampled {
     sample_time: Duration,
     history_save: Option<Result<(), String>>,
     minute: Option<u64>,
+    processes: ProcessRead,
 }
 
 async fn sample_loop(
@@ -314,11 +273,21 @@ async fn sample_loop(
     }
     // The first process list shows before the history opens. Its tick follows once the
     // history holds it, because the history views read the store with each tick.
+    // When the loop last read the process table, on the app's clock.
+    let mut last_read = None;
     let mut first = {
         let (core, ports, counters) = (model.core.clone(), ports.clone(), counters.clone());
-        blocking(move || read_snapshot(source, &core, &ports, &counters, false, false))
+        let read = ProcessRead::Read;
+        let started = now();
+        blocking(move || read_snapshot(source, &core, &ports, &counters, false, false, read))
             .await
             .ok()
+            .inspect(|taken| {
+                config.probe.process_reads.fetch_add(1, Ordering::Release);
+                if reads_fresh(taken.processes, &taken.snapshot) {
+                    last_read = Some(started);
+                }
+            })
     };
     if let Some(Ok(snapshot)) = first.as_ref().map(|taken| &taken.snapshot)
         && !in_background()
@@ -381,6 +350,13 @@ async fn sample_loop(
             && (ports.stale.swap(false, Ordering::AcqRel)
                 || forced
                 || model.needs_ports.get_untracked());
+        let started = now();
+        // A forced sample reads the table as one of a visible window does.
+        let processes = process_read(
+            in_background() && !forced,
+            interval,
+            last_read.map(|at| started.saturating_duration_since(at)),
+        );
         let job = Job {
             source,
             core: model.core.clone(),
@@ -389,11 +365,13 @@ async fn sample_loop(
             counters: counters.clone(),
             forced,
             ports_wanted,
+            processes,
             paused,
             interval,
             cached_minute,
             taken,
         };
+        let taken_early = job.taken.is_some();
         let sampled = match blocking(move || take_sample(job)).await {
             Ok(sampled) => sampled,
             // The sample panicked: say so and take the next one. At quit the closed
@@ -407,6 +385,14 @@ async fn sample_loop(
             }
         };
         cached_minute = sampled.minute.or(cached_minute);
+        // The first sample counted its read when it was taken.
+        if !taken_early && sampled.processes == ProcessRead::Read {
+            config.probe.process_reads.fetch_add(1, Ordering::Release);
+            // A failed read is tried again with the next sample.
+            if reads_fresh(sampled.processes, &sampled.snapshot) {
+                last_read = Some(started);
+            }
+        }
         let visible = !in_background();
         publish(
             &model,
@@ -421,6 +407,14 @@ async fn sample_loop(
             break;
         }
     }
+}
+
+/// Whether a sample has rows that were read just now.
+fn reads_fresh(processes: ProcessRead, snapshot: &Result<Arc<Snapshot>, String>) -> bool {
+    processes == ProcessRead::Read
+        && snapshot
+            .as_ref()
+            .is_ok_and(|s| matches!(s.process_data, gtop_core::ProcessData::Fresh))
 }
 
 /// Whether the window is hidden or the screen locked, without subscribing to it.
@@ -448,6 +442,8 @@ struct Job {
     counters: Arc<perf::PerfCounters>,
     forced: bool,
     ports_wanted: bool,
+    /// What the loop asks; [`take_sample`] reads all the same after a new start.
+    processes: ProcessRead,
     paused: bool,
     interval: Duration,
     /// The minute the history last persisted.
@@ -464,6 +460,7 @@ fn read_snapshot(
     counters: &perf::PerfCounters,
     forced: bool,
     ports_wanted: bool,
+    processes: ProcessRead,
 ) -> Taken {
     let start = Instant::now();
     if ports_wanted {
@@ -476,7 +473,7 @@ fn read_snapshot(
             if forced {
                 state.snapshot_with_fresh_power_source_times(&cache)
             } else {
-                state.snapshot_with_cached_ports(false, &cache)
+                state.snapshot_with_cached_ports(false, &cache, processes)
             }
             .map_err(|error| error.to_string())
         }
@@ -489,21 +486,8 @@ fn read_snapshot(
         snapshot: snapshot.map(Arc::new),
         sampled_at,
         sample_time,
+        processes,
     }
-}
-
-/// Gives the fixture's rows the ports the test listed, as the system source
-/// gives its rows the ports of the cache.
-fn fixture_sample(mut snapshot: Snapshot, ports: &Ports) -> Snapshot {
-    let cache = locked(&ports.cache);
-    if !cache.is_empty() {
-        for row in Arc::make_mut(&mut snapshot.processes) {
-            if let Some(found) = cache.get(&row.pid) {
-                row.ports = found.clone();
-            }
-        }
-    }
-    snapshot
 }
 
 fn take_sample(job: Job) -> Sampled {
@@ -515,18 +499,34 @@ fn take_sample(job: Job) -> Sampled {
         counters,
         forced,
         ports_wanted,
+        mut processes,
         paused,
         interval,
         cached_minute,
         taken,
     } = job;
     let history = &*history;
+    // After a suspend, a sleep or a clock step the history starts anew: read the
+    // table now, so that it counts from this sample on.
+    if !locked(history).continues(format::now(), interval.as_secs_f64()) {
+        processes = ProcessRead::Read;
+    }
     let Taken {
         snapshot,
         sampled_at,
         sample_time,
-    } = taken
-        .unwrap_or_else(|| read_snapshot(source, &core, &ports, &counters, forced, ports_wanted));
+        processes,
+    } = taken.unwrap_or_else(|| {
+        read_snapshot(
+            source,
+            &core,
+            &ports,
+            &counters,
+            forced,
+            ports_wanted,
+            processes,
+        )
+    });
     let mut history_save = None;
     let mut minute = None;
     if let Ok(snapshot) = &snapshot {
@@ -535,6 +535,7 @@ fn take_sample(job: Job) -> Sampled {
             snapshot,
             interval,
             paused,
+            processes,
             cached_minute,
             &counters,
         );
@@ -552,6 +553,7 @@ fn take_sample(job: Job) -> Sampled {
         sample_time,
         history_save,
         minute,
+        processes,
     }
 }
 
@@ -559,8 +561,8 @@ fn take_sample(job: Job) -> Sampled {
 pub(crate) struct Held {
     snapshot: Arc<Snapshot>,
     tick_ms: f64,
-    /// Seconds since the sample before it. None for a stale sample, which
-    /// leaves the signal as it was.
+    /// Seconds between the last two reads of its rows. None for a stale sample,
+    /// which leaves the signal as it was.
     sample_seconds: Option<f64>,
 }
 
@@ -602,6 +604,7 @@ fn publish(
         sampled_at,
         sample_time,
         history_save,
+        processes,
         ..
     } = sampled;
     if let Some(save) = history_save {
@@ -619,15 +622,20 @@ fn publish(
                 .status
                 .update(|status| update_process_status(status, &snapshot.process_data));
             if !model.paused.get_untracked() || forced {
-                let sample_seconds = observe_sample(model, &snapshot, interval);
+                // Carried rows are no new point of the traces.
+                let sample_seconds = (processes == ProcessRead::Read)
+                    .then(|| observe_sample(model, &snapshot, interval))
+                    .flatten();
                 if let Some(writer) = now_json {
                     writer.update(sampled_metrics(&snapshot, interval, sampled_at));
                 }
                 let (rows, total) = (snapshot.processes.len(), snapshot.processes.len());
+                // A held sample keeps the span of the rows it carries.
+                let carried = || model.held.borrow().as_ref()?.sample_seconds;
                 let held = Held {
                     snapshot,
                     tick_ms: sample_time.as_secs_f64() * 1000.0,
-                    sample_seconds,
+                    sample_seconds: sample_seconds.or_else(carried),
                 };
                 if visible {
                     // A sample on screen replaces any sample held back before it.
@@ -649,7 +657,7 @@ fn publish(
 }
 
 /// Keeps the 90 s trace of every process. Returns the seconds since the last
-/// sample, or None for a stale sample.
+/// read of the table, or None for a stale sample.
 fn observe_sample(model: &AppModel, snapshot: &Snapshot, interval: Duration) -> Option<f64> {
     if matches!(snapshot.process_data, gtop_core::ProcessData::Stale { .. }) {
         return None;
@@ -679,18 +687,6 @@ fn observe_sample(model: &AppModel, snapshot: &Snapshot, interval: Duration) -> 
         }
     }
     Some(seconds)
-}
-
-/// Collects the ports of every process every 10 s while the table is on screen:
-/// its Ports column, the port search, the sort and the detail read them.
-async fn collect_ports(paused: Signal<bool>, ports: Ports) {
-    loop {
-        if !paused.get_untracked() && !in_background() {
-            let ports = ports.clone();
-            let _ = blocking(move || ports.collect()).await;
-        }
-        timer(PORTS_INTERVAL).await;
-    }
 }
 
 /// Saves the latest of the settings that arrive, one write for a burst. Calls
