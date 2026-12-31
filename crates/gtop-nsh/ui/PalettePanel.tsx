@@ -146,8 +146,8 @@ function RoleRow(props: { view: PaletteView; role: PaletteRole }) {
 
 export function PalettePanel(props: { view: PaletteView }) {
   const save = pressShown(
-    () => ({ drafting: props.view.drafting, active: props.view.active, revision: props.view.revision }),
-    ({ drafting, active, revision }) => Settings.save(drafting, active, revision),
+    () => ({ draft: props.view.draft, active: props.view.active, revision: props.view.revision }),
+    ({ draft, active, revision }) => Settings.save(draft ?? null, active, revision),
   );
   return (
     <Scroll
@@ -204,7 +204,7 @@ export function PalettePanel(props: { view: PaletteView }) {
           />
           <RackButton
             view={props.view} testID="discard-palette" text="Discard"
-            height={32} disabled={!props.view.drafting} onPress={() => Settings.discard()}
+            height={32} disabled={props.view.draft == null} onPress={() => Settings.discard()}
           />
         </View>
         <View style={{ ...centeredRow, gap: 4 }}>

@@ -58,7 +58,8 @@ pub struct PaletteView {
     pub mix_name: String,
     pub save_label: String,
     pub save_disabled: bool,
-    pub drafting: bool,
+    /// The number of the random mix on trial; none without a draft.
+    pub draft: Option<u32>,
 }
 
 pub(crate) fn project(state: &PaletteState) -> PaletteView {
@@ -137,7 +138,7 @@ pub(crate) fn project(state: &PaletteState) -> PaletteView {
         mix_name: state.mix_name.get(),
         save_label: if draft.is_some() { "Save" } else { "Rename" }.to_owned(),
         save_disabled: draft.is_none() && settings.active < first_saved,
-        drafting: draft.is_some(),
+        draft: draft.map(|_| state.draft_number.get()),
     }
 }
 
@@ -244,9 +245,13 @@ impl Settings {
     }
 
     /// Saves the draft or renames the active saved mix.
-    pub fn save(drafting: bool, active: u32, revision: u32, _cx: &mut ModuleCx) {
+    pub fn save(draft: Option<u32>, active: u32, revision: u32, _cx: &mut ModuleCx) {
         let state = tsx::palette_state();
-        if drafting == state.draft.get_untracked().is_some()
+        let shown = state
+            .draft
+            .get_untracked()
+            .map(|_| state.draft_number.get_untracked());
+        if draft == shown
             && active as usize
                 == state
                     .model

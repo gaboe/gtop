@@ -64,6 +64,8 @@ pub struct PaletteState {
     hex: [Signal<String>; 6],
     hex_inputs: [ElementRef; 6],
     pub(crate) list_revision: Signal<u32>,
+    /// Which random mix the draft is: a press on Save keeps the one it showed.
+    pub(crate) draft_number: Signal<u32>,
 }
 
 impl PaletteState {
@@ -78,6 +80,7 @@ impl PaletteState {
             hex: ColorField::ALL.map(|field| signal(format_hex(field.get(base)))),
             hex_inputs: std::array::from_fn(|_| element_ref()),
             list_revision: signal(0),
+            draft_number: signal(0),
         }
     }
 
@@ -206,9 +209,10 @@ impl PaletteState {
     pub fn random(&self) {
         let before = self.current();
         let base = palette::random_base(random_unit(format::now().to_bits()));
+        self.draft_number
+            .update(|number| *number = number.wrapping_add(1));
         self.draft.set(Some(base));
         self.apply(base);
-        self.list_changed();
         self.sync_hex(before);
     }
 

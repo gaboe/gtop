@@ -730,6 +730,36 @@ fn a_second_random_mix_cancels_the_held_save() {
 }
 
 #[test]
+fn a_random_mix_leaves_the_focus_on_the_chosen_row() {
+    let mut panel = launch_desktop();
+    panel.type_hex("led", "#123456");
+    // Headless's terminal pointer can give a button keyboard focus directly.
+    panel
+        .app
+        .set_environment("focusable pointer", |environment| {
+            environment.idiom = nsh_core::platform::Idiom::Terminal;
+        })
+        .unwrap();
+    let row = "id:palette-5";
+    panel.app.press(row).unwrap();
+    panel
+        .app
+        .set_environment("desktop pointer", |environment| {
+            environment.idiom = nsh_core::platform::Idiom::Desktop;
+        })
+        .unwrap();
+    panel.edit(|_, state| state.use_palette(0));
+    panel.app.press_key("enter").unwrap();
+    assert!(panel.shows("active=5"), "Enter uses the focused row");
+    let focused = panel.app.screen().id(row).unwrap();
+    panel.app.press_key("r").unwrap();
+    panel.app.wait_for("text:draft=true").unwrap();
+    panel.app.press_key("enter").unwrap();
+    assert!(panel.shows("draft=false"), "Enter still reaches the row");
+    assert_eq!(panel.app.screen().id(row).unwrap(), focused);
+}
+
+#[test]
 fn dragging_a_preset_color_saves_while_the_picker_is_held() {
     let mut panel = launch(930.0);
     panel.app.press("id:picker-led").unwrap();
