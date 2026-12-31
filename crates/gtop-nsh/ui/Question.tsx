@@ -79,7 +79,11 @@ export function Answers<T>(props: {
     // The batch with this layout is not on screen yet: it is when the next frame starts.
     const shown = props.shown;
     cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(() => props.drawn(shown));
+    // The inner frame is asked for after this layout reached the screen: a
+    // frame that was already on its way cannot answer for it.
+    frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => props.drawn(shown));
+    });
   };
   return (
     <>

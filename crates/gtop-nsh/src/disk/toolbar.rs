@@ -26,6 +26,12 @@ pub(super) fn sibling_menu(ex: &Explorer, t: &Tokens) -> View {
         let paths = paths.clone();
         move || paths().len()
     };
+    // As high as its rows, up to what the menu had; more of them scroll. With no
+    // sibling it keeps one empty row, so the open menu is still seen.
+    let height = {
+        let count = count.clone();
+        move || px((count().max(1) as f32 * SIBLING_HEIGHT).min(160.0))
+    };
     let list = list(count, {
         let ex = ex.clone();
         move |at| {
@@ -75,10 +81,11 @@ pub(super) fn sibling_menu(ex: &Explorer, t: &Tokens) -> View {
     .element_ref(&rows);
     view()
         .test_id("map-sibling-menu")
-        .h(px(160.0))
+        .flex_col()
+        .h(height)
         .flex_none()
         .overflow_hidden()
-        .child(list)
+        .child(list.flex_1().min_h(px(0.0)))
 }
 
 /// The filter: a text field, as FIND is. It owns the typed text while it has the

@@ -536,8 +536,8 @@ fn the_explorer_and_the_questions_keep_their_frames_and_styles() {
         key(&mut app, "enter", "the folder", |app| {
             count(app, "map-crumb-1") == 1 && shows(app, "gtop/")
         });
-        press(&mut app, "id:map-siblings-1", "the sibling menu", |app| {
-            count(app, "map-sibling-menu") == 1
+        press(&mut app, "id:map-siblings-1", "the sibling rows", |app| {
+            count(app, "map-sibling-entry") == 2
         });
         out += &dump(&app, "the sibling menu in a folder", &root);
     }

@@ -191,12 +191,38 @@ impl Explorer {
     }
 }
 
-/// A path as a question names it. A valid one is shown as it is; in another each
-/// byte that is no text shows as `\xNN`, so two such names do not look the same.
+/// What the Trash question says. A path that is not text says so after the fixed
+/// end of the question, where no valid path can put words, so the two never read
+/// the same.
+fn trash_message(path: &[u8], allocated: u64) -> String {
+    let note = if std::str::from_utf8(path).is_ok() {
+        ""
+    } else {
+        " Its name has bytes that are no text: each shows as \\xNN, and a backslash as \\\\."
+    };
+    format!(
+        "Move {} to Trash? Scanned size {}. Allocated size is a past observation. Incomplete \
+         folders may contain more. Trash retains disk space. {RESTORE}{note}",
+        shown_path(path),
+        bytes(allocated)
+    )
+}
+
+/// A path as a question names it. A valid one is shown as it is. In another each
+/// byte that is no text shows as `\xNN` and a backslash is doubled, so two such
+/// names do not look the same.
 fn shown_path(bytes: &[u8]) -> String {
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        return text.to_owned();
+    }
     let mut shown = String::with_capacity(bytes.len());
     for chunk in bytes.utf8_chunks() {
-        shown.push_str(chunk.valid());
+        for c in chunk.valid().chars() {
+            if c == '\\' {
+                shown.push('\\');
+            }
+            shown.push(c);
+        }
         for byte in chunk.invalid() {
             // Writing to a string cannot fail.
             let _ = write!(shown, "\\x{byte:02x}");
@@ -394,11 +420,9 @@ fn question(ex: &Explorer, tokens: Tokens) -> Option<QuestionView> {
     ex.read(|disk| {
         disk.confirmation.as_ref().map(|confirmation| QuestionView {
             proposal: disk.proposal_id.to_string(),
-            message: format!(
-                "Move {} to Trash? Scanned size {}. Allocated size is a past observation. \
-                 Incomplete folders may contain more. Trash retains disk space. {RESTORE}",
-                shown_path(confirmation.path.as_os_str().as_encoded_bytes()),
-                bytes(confirmation.allocated)
+            message: trash_message(
+                confirmation.path.as_os_str().as_encoded_bytes(),
+                confirmation.allocated,
             ),
             on_led: format_hex(tokens.on_led),
         })
@@ -570,6 +594,16 @@ mod tests {
         assert_eq!(shown_path("/tmp/čaj \\xff".as_bytes()), "/tmp/čaj \\xff");
         assert_eq!(shown_path(b"/tmp/tie\xff"), "/tmp/tie\\xff");
         assert_ne!(shown_path(b"/tmp/tie\xfe"), shown_path(b"/tmp/tie\xff"));
+        assert_ne!(
+            shown_path(b"/tmp/tie\xff\xfe"),
+            shown_path(b"/tmp/tie\\xff\xfe")
+        );
+        // The byte and the four characters that stand for it.
+        assert_ne!(
+            trash_message(b"/tmp/tie\xff", 1),
+            trash_message(br"/tmp/tie\xff", 1)
+        );
+        assert!(trash_message(b"/tmp/tie", 1).ends_with(RESTORE));
     }
 
     #[cfg(unix)]

@@ -702,7 +702,7 @@ fn the_list_keeps_its_scroll_over_a_scan_step_a_mode_and_a_palette() {
 }
 
 #[test]
-fn the_findings_keep_their_scroll_over_a_scan_step_and_a_mode() {
+fn the_findings_keep_their_scroll_over_a_scan_step_a_mode_and_a_palette() {
     let mut run = launch();
     for project in ["projects/one", "projects/two"] {
         let project = run.root.join(project);
@@ -722,7 +722,36 @@ fn the_findings_keep_their_scroll_over_a_scan_step_and_a_mode() {
     assert_eq!(scrolled(&run), moved, "after the scan step");
     run.press("map-mode-1");
     assert_eq!(scrolled(&run), moved, "after the mode");
-    // A new palette makes this list again, as it made the whole inspector before.
+    run.poke(Poke::Palette(1));
+    assert_eq!(scrolled(&run), moved, "after the palette");
+}
+
+#[test]
+fn the_siblings_keep_their_scroll_over_a_scan_step_and_a_palette() {
+    let mut run = launch();
+    for folder in 0..12 {
+        let folder = run.root.join(format!("folder-{folder:02}"));
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("file"), vec![1u8; 1 << 20]).unwrap();
+    }
+    run.open();
+    run.select("folder-00");
+    run.key("enter");
+    run.until("the folder", |run| run.count("map-crumb-1") == 1);
+    run.press("map-siblings-1");
+    run.until("the rows", |run| run.count("map-sibling-entry") > 2);
+    let scrolled = |run: &Run| run.scrolled("map-sibling-entry", "map-sibling-menu");
+    let top = scrolled(&run);
+    run.app
+        .scroll("id:map-sibling-entry >> nth=2", px(100.0))
+        .unwrap();
+    run.wait();
+    let moved = scrolled(&run);
+    assert_ne!(moved, top, "the siblings did not scroll");
+    run.poke(Poke::Bytes(5_000_000));
+    assert_eq!(scrolled(&run), moved, "after the scan step");
+    run.poke(Poke::Palette(1));
+    assert_eq!(scrolled(&run), moved, "after the palette");
 }
 
 #[test]

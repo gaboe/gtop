@@ -48,7 +48,9 @@ pub fn DiskSiblings() -> impl IntoElement {
 /// The list of what is worth a look.
 #[component]
 pub fn DiskFindings() -> impl IntoElement {
-    painted(findings)
+    let ex = explorer();
+    let any = computed(move || !finding_rows(&ex).is_empty());
+    painted(move |ex, t| findings(ex, t, any.get()))
 }
 
 /// The folders and files of the shown folder.

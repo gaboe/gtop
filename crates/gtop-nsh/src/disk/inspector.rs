@@ -146,38 +146,35 @@ pub(super) fn resize_edge(
 }
 
 /// The findings ("worth a look"), or the line that says there are none.
-pub(super) fn findings(ex: &Explorer, t: &Tokens) -> If {
+/// `any` says whether there are findings. It is one view either way, so a new
+/// palette keeps the list and its scroll.
+pub(super) fn findings(ex: &Explorer, t: &Tokens, any: bool) -> View {
     let t = *t;
-    let has_findings = {
+    if !any {
+        return view()
+            .flex_col()
+            .flex_none()
+            .child(small("No large inspection suggestions.", &t).test_id("disk-no-findings"));
+    }
+    let rows = element_ref();
+    ex.0.lists.findings.set(Some(rows));
+    let count = {
         let ex = ex.clone();
-        computed(move || !finding_rows(&ex).is_empty())
+        move || finding_rows(&ex).len()
     };
     let ex = ex.clone();
-    when(
-        move || has_findings.get(),
-        move || {
-            let rows = element_ref();
-            ex.0.lists.findings.set(Some(rows));
-            let ex = ex.clone();
-            let count = {
-                let ex = ex.clone();
-                move || finding_rows(&ex).len()
-            };
-            view()
-                .test_id("disk-findings")
-                .flex_col()
-                .h(px(FINDING_HEIGHT))
-                .flex_none()
-                .child(
-                    list(count, move |at| finding_row(&ex, at, &t))
-                        .estimated_item_size(px(FINDING_HEIGHT))
-                        .element_ref(&rows)
-                        .flex_1()
-                        .min_h(px(0.0)),
-                )
-        },
-    )
-    .otherwise(move || small("No large inspection suggestions.", &t).test_id("disk-no-findings"))
+    view()
+        .test_id("disk-findings")
+        .flex_col()
+        .h(px(FINDING_HEIGHT))
+        .flex_none()
+        .child(
+            list(count, move |at| finding_row(&ex, at, &t))
+                .estimated_item_size(px(FINDING_HEIGHT))
+                .element_ref(&rows)
+                .flex_1()
+                .min_h(px(0.0)),
+        )
 }
 
 /// The list of the folders and files.
