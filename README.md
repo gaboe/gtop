@@ -84,7 +84,7 @@ Measured on an Apple M5 Pro in December 2026, with a sample every three seconds.
 | Power | 23 mW |
 | Wakeups | 8 per second |
 
-The CPU figures are averages of 26 hours with a visible window and 52 hours without, in daily use. The start memory, power, and wakeups come from one five-minute run. Your numbers depend on the load of your computer.
+The CPU figure is an average of 26 hours with a visible window, in daily use. The start memory, power, and wakeups come from one five-minute run. All figures in the table were measured before the window moved to TSX. Your numbers depend on the load of your computer.
 
 gtop records its own CPU use every minute. To see hourly medians and percentiles from your own Mac, run:
 
