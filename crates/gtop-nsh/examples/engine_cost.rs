@@ -4,8 +4,11 @@
 //! `cargo run --release -p gtop-nsh --example engine_cost -- [--samples 200] [--input NAME] [--profile 20]`
 //! Prints one JSON line for each input: `still` (no value changes), `idle` (most
 //! processes do nothing), `all` (every value changes) and `hot` (`idle` with one
-//! process over 400 %). The clock is manual, so each sample follows the one before
-//! at once and a sample is the work of one interval.
+//! process over 400 %), and as the app is used: `sort` (`all` with a press on the CPU
+//! header before each sample), `details` (`idle` with a row's details open) and
+//! `span` (`idle` on the 1 H history). The app's clock and the history's are manual
+//! and move together, so each sample follows the one before at once and holds the
+//! work of one interval, that of each minute included.
 //!
 //! Per sample: the CPU ms of the process less what the prepared sample costs (the
 //! headless host is still in it; `--profile` shows its share as `probe`), the
@@ -14,7 +17,6 @@
 //! `--profile SECONDS` (macOS) then samples the process with `/usr/bin/sample` and
 //! splits that CPU time by the innermost frame that names a part. It needs the line
 //! tables: `CARGO_PROFILE_RELEASE_DEBUG=line-tables-only CARGO_PROFILE_RELEASE_STRIP=false`.
-//! The NSH platform cost is the windowed run minus this line.
 
 #[path = "engine_cost/profile.rs"]
 mod profile;
@@ -28,7 +30,7 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
 use gtop_core::Snapshot;
-use gtop_model::{perf, test_data};
+use gtop_model::{format, perf, test_data};
 use gtop_nsh::refresh::{AppConfig, DEFAULT_INTERVAL, Probe, Source};
 use nsh_core::{
     ApproxTextEngine, AttachmentAlignments, AttributedText, Bounds, MountItem, NodeId, Point,
@@ -38,7 +40,11 @@ use nsh_core::{
 use nsh_engine::{App, Bundle, EngineConfig, Limits};
 use nsh_testing::Headless;
 
-const INPUTS: [&str; 4] = ["still", "idle", "all", "hot"];
+const INPUTS: [&str; 7] = ["still", "idle", "all", "hot", "sort", "details", "span"];
+/// The Unix time the history's clock starts at.
+const START: u64 = 1_800_000_000;
+/// A process row of the live table.
+const ROW: &str = "label:/ PID [0-9]+ / >> nth=0";
 const PROCESSES: u32 = 600;
 const CORES: u32 = 12;
 /// Samples taken before the count starts.
@@ -73,7 +79,7 @@ fn prepared_sample() -> Snapshot {
 }
 
 fn snapshot_at(input: &str, tick: u32) -> Snapshot {
-    let every = input == "all";
+    let every = input == "all" || input == "sort";
     let mut snapshot = test_data::snapshot();
     let processes = (1..=PROCESSES)
         .map(|pid| {
@@ -225,13 +231,14 @@ fn main() {
     };
     let at = INPUTS.iter().position(|name| *name == input);
     INPUT.store(
-        at.expect("--input is still, idle, all or hot") as u32,
+        at.expect("--input names one of INPUTS") as u32,
         Ordering::Relaxed,
     );
     measure(&input, args.samples, args.profile);
 }
 
 fn measure(input: &str, samples: u64, profile_for: Option<u64>) {
+    format::stop_clock(START);
     let support = tempfile::tempdir().expect("a temporary support folder");
     let probe = Arc::new(Probe::default());
     gtop_nsh::tsx::prepare(
@@ -259,23 +266,39 @@ fn measure(input: &str, samples: u64, profile_for: Option<u64>) {
         ..EngineConfig::new(App::from(bundle))
     };
     config.__set_first_window_size(viewport);
-    config.clock = Clock::manual(SystemTime::now());
+    config.clock = Clock::manual(SystemTime::UNIX_EPOCH + Duration::from_secs(START));
     let mut app = Headless::start_with_text_engine(config, || Counting).unwrap();
     let mounted = Arc::new(Mutex::new(Mounted::default()));
     let seen = mounted.clone();
     app.observe(move |_, batch| count(&mut seen.lock().unwrap(), &batch.items));
     app.first_render().unwrap();
-    let mut run = |samples: u64| {
+    let mut intervals = 0;
+    let mut run = |app: &mut Headless, samples: u64| {
         let end = probe.ticks.load(Ordering::Acquire) + samples;
         while probe.ticks.load(Ordering::Acquire) < end {
-            step(&mut app, &probe);
+            if input == "sort" {
+                app.press("id:header-cpu").expect("the CPU header");
+            }
+            intervals += 1;
+            format::stop_clock(START + intervals * DEFAULT_INTERVAL.as_secs());
+            step(app, &probe);
         }
     };
-    run(WARMUP);
+    run(&mut app, WARMUP);
+    let opened = match input {
+        "details" => Some((ROW, "id:close-details")),
+        "span" => Some(("id:view-1h", "id:history-table")),
+        _ => None,
+    };
+    if let Some((press, shows)) = opened {
+        app.press(press).expect("what opens the view");
+        app.wait_for(shows).expect("the opened view");
+        run(&mut app, WARMUP);
+    }
 
     let before = counters(&mounted.lock().unwrap());
     let cpu0 = perf::process_cpu_seconds();
-    run(samples);
+    run(&mut app, samples);
     let cpu = cpu0
         .zip(perf::process_cpu_seconds())
         .map_or(f64::NAN, |(a, b)| (b - a) * 1000.0 / samples as f64);
@@ -294,9 +317,9 @@ fn measure(input: &str, samples: u64, profile_for: Option<u64>) {
     let split = profile_for.map(|seconds| {
         let sampler = profile::Sampler::start(seconds);
         while sampler.running() {
-            run(1);
+            run(&mut app, 1);
         }
-        sampler.split(cpu)
+        sampler.split(cpu - harness)
     });
     println!(
         "{{\"probe\":\"engine_cost\",\"input\":\"{input}\",\"samples\":{samples},\"cpu_ms\":{:.3},\"harness_ms\":{harness:.3},\"texts\":{:.1},\"texts_same_string\":{:.1},\"texts_same_content\":{:.1},\"canvases_drawn\":{:.1},\"canvases_sent\":{:.1},\"canvases_drawn_for_nothing\":{:.1},\"commits\":{:.1},\"prepares\":{:.1},\"measures\":{:.1},\"split_ms\":{}}}",

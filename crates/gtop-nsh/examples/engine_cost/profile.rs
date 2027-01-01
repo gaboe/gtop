@@ -3,9 +3,13 @@
 use std::collections::BTreeMap;
 use std::process::{Child, Command, Stdio};
 
-/// What this probe runs for itself anywhere in a stack: the prepared sample and
-/// the counting of the batches. Symbols are as `sample` prints them, mangled.
-const PROBE: [&str; 3] = ["11engine_cost5count", "prepared_sample", "snapshot_at"];
+/// The prepared sample anywhere in a stack: `cpu_ms` leaves it out, so the split
+/// does too.
+const PREPARED: [&str; 2] = ["prepared_sample", "snapshot_at"];
+
+/// The counting of the batches, which this probe runs for itself. Symbols are as
+/// `sample` prints them, mangled.
+const COUNTING: &str = "11engine_cost5count";
 
 /// The parts, and what names a frame of each. The innermost frame that names one wins.
 const PARTS: [(&str, &[&str]); 6] = [
@@ -103,12 +107,15 @@ impl Sampler {
 
     /// The JSON of the CPU ms of each part, `cpu` ms in all.
     pub fn split(&self, cpu: f64) -> String {
+        let status = self.child.borrow_mut().wait().expect("/usr/bin/sample");
+        assert!(status.success(), "/usr/bin/sample failed: {status}");
         let text = std::fs::read_to_string(self.file.path()).expect("the samples");
         let parts = parts_of(&text);
         let busy: u64 = parts.values().sum();
+        assert!(busy > 0, "/usr/bin/sample saw the probe do nothing");
         let mut out: Vec<String> = parts
             .iter()
-            .map(|(part, n)| format!("\"{part}\":{:.3}", cpu * *n as f64 / busy.max(1) as f64))
+            .map(|(part, n)| format!("\"{part}\":{:.3}", cpu * *n as f64 / busy as f64))
             .collect();
         out.push(format!("\"busy_samples\":{busy}"));
         format!("{{{}}}", out.join(","))
@@ -133,12 +140,12 @@ fn parts_of(report: &str) -> BTreeMap<&'static str, u64> {
         while stack.last().is_some_and(|frame| frame.0 >= depth) {
             let (_, leaf, total, below) = stack.pop().expect("a frame");
             let own = total.saturating_sub(below);
-            if own > 0 && !WAITS.iter().any(|wait| leaf.contains(wait)) {
-                let frames = std::iter::once(leaf).chain(stack.iter().rev().map(|f| f.1));
-                let probed = std::iter::once(leaf)
-                    .chain(stack.iter().map(|f| f.1))
-                    .any(|frame| PROBE.iter().any(|name| frame.contains(name)));
-                let part = if probed { "probe" } else { part_of(frames) };
+            let frames = || std::iter::once(leaf).chain(stack.iter().rev().map(|f| f.1));
+            let waits = WAITS.iter().any(|wait| leaf.contains(wait));
+            let prepared = || frames().any(|f| PREPARED.iter().any(|name| f.contains(name)));
+            if own > 0 && !waits && !prepared() {
+                let counting = frames().any(|f| f.contains(COUNTING));
+                let part = if counting { "probe" } else { part_of(frames()) };
                 *parts.entry(part).or_insert(0) += own;
             }
         }
