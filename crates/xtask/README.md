@@ -28,4 +28,4 @@ Each checkout's gtop-nsh is built with a patch to its crates into `target/nsh-ab
 `cargo xtask nsh-compare --profile` starts gtop-nsh and prints the profiler commands with its pid.
 `cargo xtask nsh-sample-buckets <sample.txt>` sorts the busy samples of a `sample` profile into one bucket per NSH fix (A, C, B, R, M) and prints the busiest threads. Wait leaves are not busy.
 
-The headless probes are cargo examples: `cargo run --release -p gtop-model --example sampler -- --seconds 120` (P1), `... --example workload -- --seconds 120` (P2), and `cargo run --release -p gtop-nsh --example engine_cost -- --seconds 120` (P3). Each prints one JSON line.
+The headless probes are cargo examples: `cargo run --release -p gtop-model --example sampler -- --seconds 120` (P1), `... --example workload -- --seconds 120` (P2), and `cargo run --release -p gtop-nsh --example engine_cost` (P3). The first two print one JSON line, `engine_cost` one for each of its inputs.

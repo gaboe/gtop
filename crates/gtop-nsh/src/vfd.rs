@@ -9,7 +9,10 @@
 //! The unit glyph geometry and the segment arithmetic come from
 //! `gtop_model::rack_model`.
 
-use std::f32::consts::TAU;
+use std::{
+    f32::consts::TAU,
+    sync::atomic::{AtomicU64, Ordering},
+};
 
 use gtop_model::{
     format::tracked,
@@ -25,6 +28,14 @@ use crate::{
     glow::{self, Face, Glow},
     theme::{ARCHIVO_LABELS, DOTO_DISPLAY},
 };
+
+/// The meter, bar, tape and decoration drawings made, which `engine_cost` reads:
+/// NSH drops one equal to what its canvas shows.
+pub static DRAWINGS: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn drawn() {
+    DRAWINGS.fetch_add(1, Ordering::Relaxed);
+}
 
 /// Overflow ticks a CPU meter has.
 pub const OVERFLOW_TICKS: usize = 4;
@@ -203,6 +214,7 @@ pub fn unit_glyph(unit: char, size: f32, hot: bool, t: &Tokens) -> CanvasView {
 /// The dots of a unit glyph: the unlit ones in the ghost color (dark palettes
 /// only), then the lit ones with the unit glow behind them.
 pub fn unit_glyph_painter(unit: char, size: f32, hot: bool, t: &Tokens) -> Painter {
+    drawn();
     let Some(rows) = unit_rows(unit) else {
         return Painter::new();
     };
@@ -294,6 +306,7 @@ pub fn bar_of(
 
 /// The drawing of [`bar_of`] for a bar `width` points wide.
 pub fn bar_painter(share: f32, width: f32, height: f32, t: &Tokens) -> Painter {
+    drawn();
     let track = fill_rects(
         Painter::new(),
         t.seg_off,
@@ -311,6 +324,7 @@ pub fn bar_painter(share: f32, width: f32, height: f32, t: &Tokens) -> Painter {
 
 /// The drawing of [`segments`] for a meter `width` points wide.
 pub fn segments_painter(value: f32, n: usize, width: f32, height: f32, t: &Tokens) -> Painter {
+    drawn();
     let painter = Painter::new();
     if n == 0 {
         return painter;
@@ -392,6 +406,7 @@ pub const CORE_BAR_HEIGHT: f32 = 36.0;
 /// of a core above 90 percent are hot, the rest are unlit. Lit and hot steps
 /// glow in the dark palettes.
 pub fn core_bank_painter(values: &[f32], width: f32, height: f32, t: &Tokens) -> Painter {
+    drawn();
     let painter = Painter::new();
     if values.is_empty() {
         return painter;
@@ -473,6 +488,7 @@ pub fn screws(t: &Tokens, section: &str) -> CanvasView {
 /// ring and a 4 point slash in each corner (2 and 5 points from the left and
 /// right edges, 5 from the top and bottom).
 pub fn screws_painter(width: f32, height: f32, t: &Tokens) -> Painter {
+    drawn();
     let corners =
         [(false, false), (true, false), (false, true), (true, true)].map(|(right, bottom)| {
             (
@@ -508,6 +524,7 @@ pub fn hatch(color: u32) -> CanvasView {
 
 /// The drawing of [`hatch`] for a box `width` by `height` points.
 pub fn hatch_painter(width: f32, height: f32, color: u32) -> Painter {
+    drawn();
     let mut painter = Painter::new()
         .stroke_style(solid(color))
         .line_width(HATCH_WIDTH)
@@ -556,6 +573,7 @@ pub fn well_dots(t: &Tokens) -> CanvasView {
 /// stroke of a 0.8 point line with 0.8 point dashes 2.2 points apart for each row,
 /// where the GPUI app fills one square per dot.
 pub fn dot_mesh_painter(width: f32, height: f32, color: u32) -> Painter {
+    drawn();
     let mut painter = Painter::new()
         .stroke_style(solid(color))
         .line_width(DOT_SIZE)

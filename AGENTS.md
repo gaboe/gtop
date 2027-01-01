@@ -47,7 +47,7 @@ Prove a change to its UI with a headless test in `crates/gtop-nsh/tests/` (`nsh_
 ## Screen
 
 - Never draw on the user's displays. No full-screen covers, and no visible, activated, moved, hidden, or captured windows. The user has one monitor and works on it.
-- Measure the app with `nsh_testing::Headless` tests, `cargo run --release -p gtop-nsh --example engine_cost -- --seconds 60 [--active]` (after `(cd crates/gtop-nsh && nsh build --release)`), the telemetry of the installed app (`perf.sqlite` and `cargo xtask perf-report`), or passive `proc_pid_rusage` of the running gtop.
+- Measure the app with `nsh_testing::Headless` tests, `cargo run --release -p gtop-nsh --example engine_cost -- [--samples 200] [--input NAME] [--profile 10]` (after `(cd crates/gtop-nsh && nsh build --release)`), the telemetry of the installed app (`perf.sqlite` and `cargo xtask perf-report`), or passive `proc_pid_rusage` of the running gtop.
 - Put this rule in every brief.
 
 ## Dependencies

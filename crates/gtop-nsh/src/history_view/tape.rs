@@ -68,6 +68,7 @@ pub(super) fn tape_painter(
     mem_total: u64,
     t: &Tokens,
 ) -> Painter {
+    vfd::drawn();
     let mut painter = Painter::new();
     let Some(view) = view else {
         return painter;
