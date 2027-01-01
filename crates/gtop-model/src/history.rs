@@ -5,7 +5,7 @@
 use gtop_core::{ProcessInfo, ProcessRead, Snapshot};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{BTreeMap, VecDeque},
+    collections::{hash_map::Entry, BTreeMap, HashMap, VecDeque},
     path::PathBuf,
 };
 
@@ -956,7 +956,7 @@ impl History {
             .fold(0., f64::max);
         let loaded_start = (now - process_span).max(cpu_start).min(gpu_start);
         let b = &mut self.buckets[index];
-        let mut sampled_processes = BTreeMap::<&str, ProcessTotal>::new();
+        let mut sampled_processes = HashMap::<&str, ProcessTotal>::new();
         let mut distinct_names = b.processes.len();
         for process in rows {
             let process_start = process.start_time as f64;
@@ -989,14 +989,18 @@ impl History {
                 continue;
             }
 
-            let name = process.name.as_str();
-            if !sampled_processes.contains_key(name) && !b.processes.contains_key(name) {
-                if distinct_names >= MAX_NAMES {
-                    continue;
+            let total = match sampled_processes.entry(process.name.as_str()) {
+                Entry::Occupied(entry) => entry.into_mut(),
+                Entry::Vacant(entry) => {
+                    if !b.processes.contains_key(*entry.key()) {
+                        if distinct_names >= MAX_NAMES {
+                            continue;
+                        }
+                        distinct_names += 1;
+                    }
+                    entry.insert(ProcessTotal::default())
                 }
-                distinct_names += 1;
-            }
-            let total = sampled_processes.entry(name).or_default();
+            };
             total.disk_read_bytes += process.disk_usage.0 as f64 * disk_fraction;
             total.disk_write_bytes += process.disk_usage.1 as f64 * disk_fraction;
             let share = process.cpu_usage + process.first_cpu_usage;
@@ -1767,6 +1771,36 @@ mod tests {
             0.03
         );
         assert!(!history.buckets[0].processes.contains_key("extra"));
+    }
+
+    #[test]
+    fn name_limit_reached_within_a_sample_keeps_the_first_names() {
+        let process = |pid: u32, name: &str| crate::test_data::process(pid, name, 1.);
+        let mut history = History::default();
+        let mut snapshot = crate::test_data::snapshot();
+        snapshot.processes = (1..=MAX_NAMES as u32 - 2)
+            .map(|pid| process(pid, &format!("process-{pid}")))
+            .collect::<Vec<_>>()
+            .into();
+        history.record(&snapshot, 6000., 3.).unwrap();
+        // Two names are free. "z" and "b" take them in the order of the rows, "a"
+        // comes too late, and a second row of a kept name still counts.
+        snapshot.processes = ["z", "b", "a", "z", "a", "process-1", "b"]
+            .into_iter()
+            // A row's pid is its start time here, before the sample.
+            .zip(5000..)
+            .map(|(name, pid)| process(pid, name))
+            .collect::<Vec<_>>()
+            .into();
+        history.record(&snapshot, 6003., 3.).unwrap();
+        let kept = &history.buckets[0].processes;
+        assert_eq!(kept.len(), MAX_NAMES);
+        assert!(!kept.contains_key("a"));
+        for name in ["z", "b"] {
+            assert_eq!(kept[name].cpu_seconds, 0.06, "{name}");
+        }
+        // The first sample of a history covers no time.
+        assert_eq!(kept["process-1"].cpu_seconds, 0.03);
     }
 
     #[test]
