@@ -278,8 +278,6 @@ pub(super) fn footer(model: &AppModel) -> View {
 /// The GTOP SELF block of the footer: gtop's own CPU, memory and tick.
 fn gtop_self(model: &AppModel) -> View {
     let (tokens, tick_ms, settings) = (model.tokens, model.tick_ms, model.settings);
-    // The text, so a time that shows the same makes nothing again.
-    let tick = computed(move || format!("{:.1}", tick_ms.get()));
     let own = |s: &Snapshot| s.processes.iter().position(|p| p.pid == std::process::id());
     view()
         .flex_col()
@@ -314,7 +312,9 @@ fn gtop_self(model: &AppModel) -> View {
                     },
                     move |value| cost("MEM", value.clone(), "MB", tokens),
                 ))
-                .child(dynamic(move || cost("TICK", tick.get(), "MS", tokens))),
+                .child(dynamic(move || {
+                    cost("TICK", format!("{:.1}", tick_ms.get()), "MS", tokens)
+                })),
         )
 }
 

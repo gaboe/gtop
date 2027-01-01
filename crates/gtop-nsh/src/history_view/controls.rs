@@ -1,7 +1,9 @@
 //! Follow tasks and table data of the history view.
 
+use std::sync::atomic::Ordering;
+
 use super::*;
-use crate::refresh::{SpanRead, SpanReads};
+use crate::refresh::{Probe, SpanRead, SpanReads};
 
 /// Reads the span on a blocking thread when picked and with the first sample of
 /// each minute. A failed read is made again with the next sample.
@@ -170,7 +172,7 @@ pub(super) fn follow_moment(model: &AppModel, state: HistoryState) {
 }
 
 /// Makes the table's rows again when the data, the sort or the CPU scale changes.
-pub(super) fn build_table(model: &AppModel, state: HistoryState) {
+pub(super) fn build_table(model: &AppModel, state: HistoryState, probe: Arc<Probe>) {
     let model = model.clone();
     let snapshot = model.snapshot;
     // A new sample of the same machine makes no rows again.
@@ -183,6 +185,7 @@ pub(super) fn build_table(model: &AppModel, state: HistoryState) {
         };
         let sort = state.sort.get();
         let scale = model.settings.get().cpu_scale;
+        probe.history_tables.fetch_add(1, Ordering::Relaxed);
         state
             .table
             .set(Arc::new(table_for(&view, sort, logical.get(), scale)));

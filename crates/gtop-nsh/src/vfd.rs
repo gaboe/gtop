@@ -30,7 +30,9 @@ use crate::{
 };
 
 /// The meter, bar, tape and decoration drawings made, which `engine_cost` reads:
-/// NSH drops one equal to what its canvas shows.
+/// NSH drops one equal to what its canvas shows. A static and not a
+/// `refresh::Probe` counter, because the painters are free functions with no app
+/// at hand.
 pub static DRAWINGS: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) fn drawn() {
@@ -414,16 +416,6 @@ pub const CORE_STEP_GAP: f32 = 1.0;
 /// The height of a core bank's bars, in points.
 pub const CORE_BAR_HEIGHT: f32 = 36.0;
 
-/// The value that draws a core bar as `value` does: the one of its lit steps,
-/// or 100 for a core above 90 percent, whose top steps are hot.
-pub fn core_shown(value: f32) -> f32 {
-    if value > 90. {
-        return 100.;
-    }
-    let lit = segment_fill(value, CORE_STEPS) as f32;
-    (lit * 100. / CORE_STEPS as f32).min(90.)
-}
-
 /// The core bars of one bank on one canvas: a column of [`CORE_STEPS`] lit steps
 /// for each of `values` (percent), side by side over `width` points with
 /// [`CORE_CELL_GAP`] between them. A step below the value is lit, the top three
@@ -468,14 +460,10 @@ pub fn core_bank(
     width: f32,
     tokens: impl Fn() -> Tokens + 'static,
 ) -> CanvasView {
-    // New values that light the same steps draw nothing again.
-    let shown = computed(move || values().into_iter().map(core_shown).collect::<Vec<_>>());
-    canvas(move || {
-        shown.with(|values| core_bank_painter(values, width, CORE_BAR_HEIGHT, &tokens()))
-    })
-    .w(px(width))
-    .h(px(CORE_BAR_HEIGHT))
-    .flex_none()
+    canvas(move || core_bank_painter(&values(), width, CORE_BAR_HEIGHT, &tokens()))
+        .w(px(width))
+        .h(px(CORE_BAR_HEIGHT))
+        .flex_none()
 }
 
 /// A 6 point lamp: lit in `color` with a halo in the dark palettes, else the
@@ -687,16 +675,6 @@ mod tests {
                 );
                 assert_eq!(shown > 400., value > 400., "{value}");
             }
-        }
-    }
-
-    #[test]
-    fn the_shown_load_draws_a_core_bar_as_the_value_does() {
-        let t = gtop_model::palette::presets()[0].base.tokens();
-        for tenth in 0..1100 {
-            let value = tenth as f32 / 10.;
-            let draw = |value| core_bank_painter(&[value], 10., 36., &t).finish();
-            assert!(draw(core_shown(value)) == draw(value), "{value}");
         }
     }
 

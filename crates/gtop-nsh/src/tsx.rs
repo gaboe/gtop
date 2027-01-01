@@ -96,7 +96,7 @@ pub fn AppHost(props: AppHostProps) -> impl IntoElement {
     refresh::start_settings_writer(config.support_dir.clone(), settings_events, &model);
     let control = ProcessControl::for_source(config.source);
     let keys = app::wire(&model, control, config.probe.clone());
-    history_view::follow(&model, keys.history, config.probe.span_reads.clone());
+    history_view::follow(&model, keys.history, config.probe.clone());
     let details = projection::project(&keys.details, config.probe.clone());
     global::<Installed>().set(Installed(Some(AppParts {
         keys,

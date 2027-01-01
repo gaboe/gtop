@@ -34,7 +34,7 @@ use nsh_base::{
 };
 use nsh_core::{Bounds, Color, Points, PressEvent, Size, element::StyleRefinement, prelude::*};
 
-use crate::{app::AppModel, refresh::SpanReads, theme, vfd};
+use crate::{app::AppModel, refresh::Probe, theme, vfd};
 
 mod controls;
 use controls::*;
@@ -296,11 +296,11 @@ impl HistoryState {
 
 /// Starts the reads of the store that keep `state`. Call it once, in the owner
 /// of the app: the reads live as long as it does, whatever TSX shows.
-pub(crate) fn follow(model: &AppModel, state: HistoryState, reads: Option<Arc<SpanReads>>) {
-    follow_store(model, state, reads);
+pub(crate) fn follow(model: &AppModel, state: HistoryState, probe: Arc<Probe>) {
+    follow_store(model, state, probe.span_reads.clone());
     follow_live(model, state);
     follow_moment(model, state);
-    build_table(model, state);
+    build_table(model, state, probe);
 }
 
 /// The small caps line of the I/O readout (totals and peaks; the mean of free space).

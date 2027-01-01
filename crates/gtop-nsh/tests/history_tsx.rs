@@ -258,7 +258,14 @@ fn a_sample_that_changes_no_text_gives_tsx_nothing_and_the_hidden_part_computes_
     run.next_minute();
     let before = run.values();
     assert!(before[2] > 0 && before[3] > 0, "TSX read the span values");
+    let built = run.probe.history_tables.load(Ordering::Relaxed);
+    assert!(built > 0, "the span has its table");
     run.two_samples();
+    assert_eq!(
+        run.probe.history_tables.load(Ordering::Relaxed),
+        built,
+        "a sample made the table again"
+    );
     assert_eq!(run.values(), before, "a sample in a span");
     assert_eq!(run.runs(HistoryPart::Live), hidden);
 }

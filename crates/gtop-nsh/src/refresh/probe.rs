@@ -35,6 +35,8 @@ pub struct Probe {
     /// Set by the test that orders the reads of the history spans; `None` in the
     /// app, whose reads then do nothing for it.
     pub span_reads: Option<Arc<SpanReads>>,
+    /// Times the history table's rows were made.
+    pub history_tables: AtomicU64,
     /// Runs of the disk explorer's projections, by [`crate::tsx::DiskPart`].
     pub disk_projections: [AtomicU64; 7],
     /// Values each disk accessor TSX reads got, by the same parts.
