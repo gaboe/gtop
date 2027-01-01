@@ -27,6 +27,9 @@ pub struct GpuProcessMonitor {
     /// The GPUs whose clients are sampled
     #[cfg(target_os = "macos")]
     accelerators: Vec<super::iokit::Accelerator>,
+    /// The process behind each GPU client of the previous sample
+    #[cfg(target_os = "macos")]
+    client_pids: HashMap<u64, u32>,
 }
 
 impl Default for GpuProcessMonitor {
@@ -45,6 +48,8 @@ impl GpuProcessMonitor {
             supported: true,
             #[cfg(target_os = "macos")]
             accelerators: super::iokit::Accelerator::all(),
+            #[cfg(target_os = "macos")]
+            client_pids: HashMap::new(),
             previous: HashMap::new(),
             sampled_at: Instant::now(),
         }
@@ -55,13 +60,18 @@ impl GpuProcessMonitor {
         self.supported
     }
 
-    /// Samples every process and returns its GPU usage as a percentage
+    /// Samples every process and returns its GPU usage as percentages: the one
+    /// since its last sample, and the one at its first
     ///
     /// The first call has no earlier sample to compare against and so reports
     /// nothing; usage appears from the second refresh onwards. A process can
     /// exceed 100% by keeping several engines busy at once, in the same way
     /// CPU usage exceeds 100% across cores.
-    pub fn collect(&mut self) -> HashMap<u32, f32> {
+    ///
+    /// `span` gets a process without an earlier sample. It gives the seconds over
+    /// which all the GPU time of the process then counts, or None to leave the
+    /// process without a share.
+    pub fn collect(&mut self, span: impl Fn(u32) -> Option<f64>) -> HashMap<u32, (f32, f32)> {
         if !self.supported {
             return HashMap::new();
         }
@@ -74,18 +84,7 @@ impl GpuProcessMonitor {
         let usage = if elapsed == 0 {
             HashMap::new()
         } else {
-            current
-                .iter()
-                .filter_map(|(pid, total)| {
-                    let previous = self.previous.get(pid)?;
-                    // The counters only ever climb, but a recycled pid can
-                    // look like a decrease, so those are dropped instead of
-                    // being reported as negative usage
-                    let delta = total.checked_sub(*previous)?;
-                    let percentage = (delta as f64 / elapsed as f64) * 100.0;
-                    Some((*pid, percentage as f32))
-                })
-                .collect()
+            shares(&self.previous, &current, elapsed as f64, span)
         };
 
         self.previous = current;
@@ -98,19 +97,45 @@ impl GpuProcessMonitor {
 impl GpuProcessMonitor {
     /// Cumulative GPU nanoseconds per process
     #[cfg(not(target_os = "macos"))]
-    fn engine_times(&self) -> HashMap<u32, u64> {
+    fn engine_times(&mut self) -> HashMap<u32, u64> {
         super::drm::collect_engine_times()
     }
 
     /// Cumulative GPU nanoseconds per process
     #[cfg(target_os = "macos")]
-    fn engine_times(&self) -> HashMap<u32, u64> {
+    fn engine_times(&mut self) -> HashMap<u32, u64> {
         let mut totals = HashMap::new();
+        let mut seen = HashMap::new();
         for accelerator in &self.accelerators {
-            accelerator.gpu_time_per_process(&mut totals);
+            accelerator.gpu_time_per_process(&mut totals, &self.client_pids, &mut seen);
         }
+        self.client_pids = seen;
         totals
     }
+}
+
+/// The shares from the GPU nanoseconds of two samples, `elapsed` nanoseconds
+/// apart, as `collect` gives them.
+fn shares(
+    previous: &HashMap<u32, u64>,
+    current: &HashMap<u32, u64>,
+    elapsed: f64,
+    span: impl Fn(u32) -> Option<f64>,
+) -> HashMap<u32, (f32, f32)> {
+    let percent = |used: u64, nanos: f64| (used as f64 / nanos * 100.0) as f32;
+    current
+        .iter()
+        .filter_map(|(pid, total)| {
+            let share = match previous.get(pid) {
+                // The counters only ever climb, but a recycled pid can look like a
+                // decrease, so those are dropped instead of being reported as
+                // negative usage
+                Some(previous) => (percent(total.checked_sub(*previous)?, elapsed), 0.),
+                None => (0., percent(*total, (span(*pid)? * 1e9).max(1.0))),
+            };
+            Some((*pid, share))
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -124,18 +149,30 @@ mod tests {
     #[test]
     fn test_first_sample_has_no_baseline() {
         let mut monitor = GpuProcessMonitor::new();
-        assert!(monitor.collect().is_empty());
+        assert!(monitor.collect(|_| None).is_empty());
     }
 
     /// Percentages must stay non-negative and finite
     #[test]
     fn test_collected_usage_is_plausible() {
         let mut monitor = GpuProcessMonitor::new();
-        monitor.collect();
+        monitor.collect(|_| None);
 
-        for (_, usage) in monitor.collect() {
+        for (_, (usage, _)) in monitor.collect(|_| None) {
             assert!(usage.is_finite());
             assert!(usage >= 0.0);
         }
+    }
+
+    #[test]
+    fn a_new_client_has_its_share_apart_and_over_one_engine_too() {
+        let previous = HashMap::from([(1, 1_000_000_000)]);
+        let current = HashMap::from([(1, 4_000_000_000), (2, 20_000_000_000), (3, 5)]);
+        // Pid 2 used two engines for 20 s of a span of 15 s; pid 3 has no span.
+        let got = shares(&previous, &current, 15e9, |pid| (pid == 2).then_some(15.));
+        assert_eq!(got.len(), 2);
+        assert_eq!(got[&1], (20., 0.));
+        assert_eq!(got[&2].0, 0.);
+        assert!((got[&2].1 - 133.333_33).abs() < 1e-3, "{}", got[&2].1);
     }
 }

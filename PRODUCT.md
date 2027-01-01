@@ -38,7 +38,7 @@ Second: per-process GPU time, GPU memory and temperatures read from IOKit withou
 - Temperatures grouped as CPU, GPU, SSD and battery, refreshed every 5 s.
 - Process table: name, PID, user, CPU, memory, GPU, disk I/O, ports, command, start time. Environment is loaded only on demand.
 - Search by name, PID, command or port. Sort by any column. Pause and resume. Kill with confirmation; a kill checks PID and start time.
-- History view: which processes used the most CPU, GPU and memory over the last 1, 8 or 24 hours. Samples are recorded only while gtop runs; no background agent. Gaps when gtop was closed are shown as gaps, never filled.
+- History view: which processes used the most CPU, GPU and memory over the last 1, 8 or 24 hours. Samples are recorded only while gtop runs; no background agent. Gaps when gtop was closed are shown as gaps, never filled. While the window is hidden or covered, processes are read at the first sample 15 seconds or more after the last read (every sample otherwise), so one that lives shorter can be missing, the last seconds of one that ends can be missing, and process peaks are less exact.
 - Many rows at once. The table is virtualized.
 - Everything must be operable from the keyboard.
 - Window management, text selection and shortcuts behave like a normal macOS app.
@@ -53,7 +53,7 @@ Second: per-process GPU time, GPU memory and temperatures read from IOKit withou
 
 ## Evidence on Hand
 
-- Measured on one Apple M5 Pro in December 2026: 1.5 % of one core with a visible window and 0.7 % without, in daily use. The README holds the current figures.
+- Measured on one Apple M5 Pro in December 2026: 1.5 % of one core with a visible window, in daily use. The figure for a hidden or covered window is not measured since gtop reads processes less often there. The README holds the current figures.
 - README screenshots use fake data. No testimonials, users or download counts are recorded. Do not invent them.
 
 ## Product Principles

@@ -1010,7 +1010,8 @@ mod tests {
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(cpu, 0.);
+        // Only the 3 s the rows of the read after the step cover.
+        assert!((cpu - 15.3).abs() < 1e-5, "{cpu}");
     }
 
     #[test]

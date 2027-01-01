@@ -10,6 +10,7 @@
 mod common;
 
 use std::{
+    collections::VecDeque,
     path::Path,
     sync::{
         Arc, Mutex, MutexGuard,
@@ -1276,4 +1277,55 @@ fn the_analysis_charts_scale_their_columns_and_hatch_the_minutes_without_data() 
         .filter(|op| matches!(op, CanvasOp::Stroke(_)))
         .count();
     assert_eq!(strokes, 1, "one stroke for the hatch of every empty minute");
+}
+
+/// The bars of a steady process read at `times`, each row covering the time since the
+/// read before it. A read that `broken` names follows a pause or a sleep.
+fn bars_of_reads(times: &[f64], broken: &[f64]) -> Vec<bool> {
+    let mut trace = VecDeque::new();
+    let mut last = times[0];
+    for &now in times {
+        let mut row = worker();
+        row.cpu_usage = 50.0;
+        row.cpu_sample_seconds = Some(now - last);
+        let since = (!broken.contains(&now)).then_some(now - last);
+        gtop_nsh::refresh::push_trace_point(&mut trace, now, &row, since);
+        last = now;
+    }
+    let bars = trace_bars(Some(&trace), times[times.len() - 1]);
+    bars.iter().map(Option::is_some).collect()
+}
+
+#[test]
+fn a_steady_process_has_no_holes_at_any_read_interval() {
+    let every = |step: usize| {
+        (0..=120)
+            .step_by(step)
+            .map(|t| t as f64)
+            .collect::<Vec<_>>()
+    };
+    let mut mixed = every(3)[..10].to_vec();
+    mixed.extend([42.0, 57.0, 72.0, 75.0, 78.0, 93.0, 108.0, 120.0]);
+    for times in [every(3), every(15), mixed] {
+        let bars = bars_of_reads(&times, &[]);
+        assert!(bars.iter().all(|&lit| lit), "{times:?} {bars:?}");
+    }
+}
+
+#[test]
+fn a_gap_in_the_reads_stays_empty_in_the_trace() {
+    // Paused or asleep from 30 to 90: the row covers it, the trace does not.
+    let times = [0.0, 15.0, 30.0, 90.0, 105.0, 120.0];
+    let bars = bars_of_reads(&times, &[90.0]);
+    let empty = bars.iter().filter(|&&lit| !lit).count();
+    assert!(empty >= 35, "{empty} {bars:?}");
+}
+
+#[test]
+fn the_first_read_of_a_process_adds_one_point_only() {
+    let mut row = worker();
+    row.cpu_sample_seconds = Some(14.0);
+    let mut trace = VecDeque::new();
+    gtop_nsh::refresh::push_trace_point(&mut trace, 100.0, &row, Some(15.0));
+    assert_eq!(trace.len(), 1);
 }

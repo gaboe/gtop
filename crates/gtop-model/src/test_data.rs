@@ -20,6 +20,8 @@ pub fn process(pid: u32, name: &str, cpu: f32) -> ProcessInfo {
         run_time: 0,
         disk_usage: (0, 0),
         disk_sample_seconds: None,
+        first_cpu_usage: 0.,
+        first_gpu_usage: 0.,
         ports: vec![],
     }
 }

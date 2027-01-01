@@ -11,7 +11,8 @@ use objc2_core_foundation::{
 use objc2_io_kit::{
     io_iterator_t, io_object_t, kIOReturnSuccess, kIOServicePlane, IOIteratorNext, IOObjectRelease,
     IORegistryEntryCreateCFProperty, IORegistryEntryGetChildIterator,
-    IORegistryEntryGetParentEntry, IOServiceGetMatchingServices, IOServiceMatching,
+    IORegistryEntryGetParentEntry, IORegistryEntryGetRegistryEntryID, IOServiceGetMatchingServices,
+    IOServiceMatching,
 };
 use std::{
     collections::HashMap,
@@ -53,6 +54,14 @@ impl Object {
     fn property(&self, key: &'static str) -> Option<CFRetained<CFType>> {
         let key = CFString::from_static_str(key);
         unsafe { IORegistryEntryCreateCFProperty(self.0, Some(&key), None, 0) }
+    }
+
+    /// The ID of the entry, which no other entry gets until the next boot.
+    fn registry_id(&self) -> Option<u64> {
+        let mut id = 0;
+        // SAFETY: `self.0` is a live registry entry and `id` a place for its ID.
+        let read = unsafe { IORegistryEntryGetRegistryEntryID(self.0, &mut id) };
+        (read == kIOReturnSuccess).then_some(id)
     }
 
     fn children(&self) -> Vec<Object> {
@@ -137,15 +146,28 @@ impl Accelerator {
     }
 
     /// Sums the GPU time, in nanoseconds, each process has used so far
-    pub fn gpu_time_per_process(&self, totals: &mut HashMap<u32, u64>) {
-        for client in self.0.children() {
-            let Some(pid) = client
+    ///
+    /// The process that opened a client never changes, and reading it costs as much
+    /// as reading the client's times, so `known` gives the ones of the sample before,
+    /// by registry entry ID. Every client of this sample goes into `seen`.
+    pub fn gpu_time_per_process(
+        &self,
+        totals: &mut HashMap<u32, u64>,
+        known: &HashMap<u64, u32>,
+        seen: &mut HashMap<u64, u32>,
+    ) {
+        let clients = self
+            .0
+            .children()
+            .into_iter()
+            .map(|client| (client.registry_id(), client));
+        let creator = |client: &Object| {
+            client
                 .property("IOUserClientCreator")
                 .and_then(|value| value.downcast::<CFString>().ok())
                 .and_then(|creator| parse_creator_pid(&creator.to_string()))
-            else {
-                continue;
-            };
+        };
+        for (pid, client) in client_processes(clients, known, seen, creator) {
             let Some(usage) = client
                 .property("AppUsage")
                 .and_then(|value| value.downcast::<CFArray>().ok())
@@ -170,6 +192,26 @@ impl Accelerator {
             .and_then(|value| value.downcast::<CFNumber>().ok())
             .and_then(|number| number.as_i64())
     }
+}
+
+/// The process behind each client: the one `known` has for its ID, else what
+/// `ask` reads. Every client with an ID goes into `seen`, so one that is gone
+/// is forgotten.
+fn client_processes<'a, C>(
+    clients: impl IntoIterator<Item = (Option<u64>, C)> + 'a,
+    known: &'a HashMap<u64, u32>,
+    seen: &'a mut HashMap<u64, u32>,
+    mut ask: impl FnMut(&C) -> Option<u32> + 'a,
+) -> impl Iterator<Item = (u32, C)> + 'a {
+    clients.into_iter().filter_map(move |(id, client)| {
+        let pid = id
+            .and_then(|id| known.get(&id).copied())
+            .or_else(|| ask(&client))?;
+        if let Some(id) = id {
+            seen.insert(id, pid);
+        }
+        Some((pid, client))
+    })
 }
 
 fn dictionary_number(dictionary: &CFDictionary, key: &'static str) -> Option<f64> {
@@ -315,6 +357,28 @@ fn parse_creator_pid(creator: &str) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_gpu_client_is_asked_for_its_process_only_while_it_is_unknown() {
+        let known = HashMap::from([(1, 10), (9, 90)]);
+        let clients = [(Some(1), 11), (Some(2), 20), (None, 30)];
+        let look = |known: &HashMap<u64, u32>| {
+            let (mut seen, mut asked) = (HashMap::new(), Vec::new());
+            let pids: Vec<u32> = client_processes(clients, known, &mut seen, |&pid| {
+                asked.push(pid);
+                Some(pid)
+            })
+            .map(|(pid, _)| pid)
+            .collect();
+            (pids, asked, seen)
+        };
+        let (pids, asked, seen) = look(&known);
+        assert_eq!(pids, [10, 20, 30]);
+        assert_eq!(asked, [20, 30], "a known client is not asked");
+        assert_eq!(seen, HashMap::from([(1, 10), (2, 20)]), "9 is gone");
+        let (_, asked, _) = look(&seen);
+        assert_eq!(asked, [30], "a client without an ID is asked each time");
+    }
 
     #[test]
     #[ignore = "measures one AppleSmartBattery registry read"]

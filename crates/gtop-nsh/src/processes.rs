@@ -32,6 +32,7 @@ use nsh_base::{HandleEdge, resize_handle};
 use nsh_core::{
     AccessibilityState, Bounds, Color, Cursor, Points,
     element::{input, scroll},
+    platform::Lifecycle,
     prelude::*,
 };
 
@@ -327,10 +328,13 @@ impl ProcessTable {
     }
 
     /// The lamps of rows above [`BLINK_CPU`] flip once a second; with none of them
-    /// in the list there is no timer.
+    /// in the list, or while the app is in the background, there is no timer.
     fn start_blink(&self) {
         let (snapshot, order, blink) = (self.model.snapshot, self.order, self.blink);
         let blinking = computed(move || {
+            if lifecycle() == Lifecycle::Background {
+                return false;
+            }
             snapshot.with(|snapshot| {
                 snapshot.as_ref().is_some_and(|snapshot| {
                     order.with(|order| has_blinking_lamp(&snapshot.processes, order))

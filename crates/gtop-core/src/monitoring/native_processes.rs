@@ -9,7 +9,7 @@ use super::{
 use std::{
     collections::{HashMap, HashSet},
     ffi::c_void,
-    time::Instant,
+    time::{Duration, Instant},
 };
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
@@ -440,6 +440,8 @@ impl Collector {
         include_environ: bool,
         ports: &HashMap<u32, Vec<u16>>,
     ) -> Result<Vec<ProcessInfo>, String> {
+        // A process born while this read runs has this time as its base.
+        let started = Instant::now();
         let mut timebase = Timebase::default();
         let status = unsafe { mach_timebase_info(&mut timebase) };
         let nanos_per_unit =
@@ -562,6 +564,18 @@ impl Collector {
                 .map(|usage| (usage.ri_diskio_bytesread, usage.ri_diskio_byteswritten));
             let existing = self.records.contains_key(&pid);
             if !existing {
+                // A process born since the last read is charged with all it did so far.
+                // One that is older and only new here has no base.
+                let born = self.last_collection.and_then(|at| {
+                    let birth =
+                        bsd.pbi_start_tvsec as f64 + bsd.pbi_start_tvusec as f64 / 1_000_000.;
+                    let wall_now = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_secs_f64();
+                    born_in_interval(birth, wall_now, at.elapsed().as_secs_f64())
+                        .then(|| (at, Duration::from_secs_f64(wall_now - birth)))
+                });
                 let Some(process) = sys.process(Pid::from_u32(pid)) else {
                     continue;
                 };
@@ -571,22 +585,10 @@ impl Collector {
                         identity: (bsd.pbi_start_tvsec, bsd.pbi_start_tvusec),
                         row: process_row(pid, process, users, include_environ, ports, None, now),
                         bare_samples: 0,
-                        cpu_sample: None,
-                        disk_sample: self
-                            .last_collection
-                            .filter(|at| {
-                                let wall_now = std::time::SystemTime::now()
-                                    .duration_since(std::time::UNIX_EPOCH)
-                                    .unwrap_or_default()
-                                    .as_secs_f64();
-                                born_in_interval(
-                                    bsd.pbi_start_tvsec as f64
-                                        + bsd.pbi_start_tvusec as f64 / 1_000_000.,
-                                    wall_now,
-                                    at.elapsed().as_secs_f64(),
-                                )
-                            })
-                            .map(|at| ((0, 0), at)),
+                        cpu_sample: born
+                            .and_then(|(_, age)| sampled.checked_sub(age))
+                            .map(|at| (0, at)),
+                        disk_sample: born.map(|(at, _)| ((0, 0), at)),
                     },
                 );
             }
@@ -643,6 +645,9 @@ impl Collector {
                     sampled,
                 },
             );
+            if !existing {
+                row.first_cpu_usage = std::mem::take(&mut row.cpu_usage);
+            }
             if !self.primed {
                 row.cpu_usage = 0.;
                 row.cpu_sample_seconds = None;
@@ -651,7 +656,7 @@ impl Collector {
             rows.push(row);
         }
         self.primed = true;
-        self.last_collection = Some(Instant::now());
+        self.last_collection = Some(started);
         Ok(rows)
     }
 }
@@ -672,6 +677,44 @@ mod tests {
             let _ = self.0.kill();
             let _ = self.0.wait();
         }
+    }
+
+    #[test]
+    fn a_process_born_while_a_read_runs_is_after_its_base() {
+        let mut collector = Collector::default();
+        let users = sysinfo::Users::new();
+        collector
+            .collect(&users, false, &Default::default())
+            .unwrap();
+        let base = collector.last_collection.unwrap();
+        let mut samples = collector.records.values().filter_map(|r| r.cpu_sample);
+        assert!(samples.all(|(_, at)| at >= base));
+    }
+
+    #[test]
+    fn a_process_born_since_the_last_read_is_charged_with_all_it_did() {
+        let users = sysinfo::Users::new();
+        let mut collector = Collector::default();
+        let ports = Default::default();
+        collector.collect(&users, false, &ports).unwrap();
+        // A short count, then nothing: its CPU time is all from before the read.
+        let child = OwnedChild(
+            Command::new("/bin/sh")
+                .args([
+                    "-c",
+                    "i=0; while [ $i -lt 100000 ]; do i=$((i+1)); done; exec sleep 30",
+                ])
+                .spawn()
+                .unwrap(),
+        );
+        std::thread::sleep(Duration::from_millis(1500));
+        let rows = collector.collect(&users, false, &ports).unwrap();
+        let row = rows.iter().find(|row| row.pid == child.0.id()).unwrap();
+        let age = row.cpu_sample_seconds.expect("a span from its start");
+        assert!((1.4..10.).contains(&age), "{age}");
+        assert_eq!(row.cpu_usage, 0., "no rate at the first read");
+        let used = f64::from(row.first_cpu_usage) / 100. * age;
+        assert!(used > 0.05, "{used} s of CPU");
     }
 
     #[test]

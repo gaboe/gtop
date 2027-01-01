@@ -3,7 +3,7 @@
 //! text a history read or a process data change sets.
 
 use futures::channel::mpsc;
-use gtop_core::Snapshot;
+use gtop_core::{ProcessRead, Snapshot};
 use std::{
     sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
@@ -29,6 +29,23 @@ pub fn refresh_stopped(events: &mut mpsc::Receiver<()>) -> bool {
     }
 }
 
+/// How old the process rows of a hidden app may grow before a sample reads the
+/// table again. The machine's part is read with every sample.
+pub const HIDDEN_PROCESS_INTERVAL: Duration = Duration::from_secs(15);
+
+/// Whether the sample about to be taken reads the process table. `hidden` is
+/// false for a forced sample; `since_read` is None before the first read.
+pub fn process_read(hidden: bool, interval: Duration, since_read: Option<Duration>) -> ProcessRead {
+    if !hidden
+        || interval >= HIDDEN_PROCESS_INTERVAL
+        || since_read.is_none_or(|since| since >= HIDDEN_PROCESS_INTERVAL)
+    {
+        ProcessRead::Read
+    } else {
+        ProcessRead::Keep
+    }
+}
+
 pub fn should_sample(paused: bool, forced: bool) -> bool {
     !paused || forced
 }
@@ -46,12 +63,13 @@ pub fn record_sample(
     snapshot: &Snapshot,
     interval: Duration,
     paused: bool,
+    processes: ProcessRead,
     cached_minute: Option<u64>,
     counters: &perf::PerfCounters,
 ) -> history::Result<Option<u64>> {
     let now = format::now();
     let recorded_at = Instant::now();
-    let recorded = history.record_sample(snapshot, now, interval.as_secs_f64(), paused);
+    let recorded = history.record_sample(snapshot, now, interval.as_secs_f64(), paused, processes);
     counters.add_history_write(recorded_at.elapsed());
     recorded?;
     let this_minute = now as u64 / 60;
@@ -157,5 +175,25 @@ mod process_status_tests {
         assert_eq!(status, "Process data stale for 7s: enumeration failed");
         super::update_process_status(&mut status, &gtop_core::ProcessData::Fresh);
         assert_eq!(status, "Select a process for details");
+    }
+}
+
+#[cfg(test)]
+mod process_read_tests {
+    use super::{process_read, ProcessRead};
+    use std::time::Duration;
+
+    #[test]
+    fn a_hidden_app_reads_the_table_every_fifteen_seconds() {
+        let seconds = Duration::from_secs;
+        let at = |hidden, interval, since: Option<u64>| {
+            process_read(hidden, seconds(interval), since.map(seconds))
+        };
+        assert_eq!(at(true, 3, Some(14)), ProcessRead::Keep);
+        assert_eq!(at(true, 3, Some(15)), ProcessRead::Read);
+        assert_eq!(at(true, 3, None), ProcessRead::Read);
+        assert_eq!(at(true, 15, Some(1)), ProcessRead::Read);
+        assert_eq!(at(true, 30, Some(1)), ProcessRead::Read);
+        assert_eq!(at(false, 3, Some(1)), ProcessRead::Read);
     }
 }
