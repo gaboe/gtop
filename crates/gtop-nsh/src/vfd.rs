@@ -66,6 +66,15 @@ pub fn cpu_overflow(value: f32) -> usize {
     }
 }
 
+/// The value that draws a CPU meter of `n` segments as `value` does: the one of
+/// its lit segments, or of its overflow ticks above 100 percent.
+pub fn cpu_shown(value: f32, n: usize) -> f32 {
+    match cpu_overflow(value) {
+        0 => segment_fill(value, n) as f32 * 100. / n.max(1) as f32,
+        ticks => (ticks + 1) as f32 * 100.,
+    }
+}
+
 /// The ghost of a reading: every digit is an 8, the unlit pattern of the display.
 /// With `blanks` a space is one too.
 pub fn ghost_text(content: &str, blanks: bool) -> String {
@@ -644,6 +653,23 @@ fn label_style(label: Text, tokens: Signal<Tokens>) -> Text {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_shown_cpu_draws_the_meter_as_the_value_does() {
+        let t = gtop_model::palette::presets()[0].base.tokens();
+        for (n, width) in [(18, 78.), (14, 69.)] {
+            for tenth in 0..6000 {
+                let value = tenth as f32 / 10.;
+                let draw = |value| cpu_segments_painter(value, n, width, 12., &t).finish();
+                let shown = cpu_shown(value, n);
+                assert!(
+                    draw(shown) == draw(value),
+                    "{value} of {n} shows as {shown}"
+                );
+                assert_eq!(shown > 400., value > 400., "{value}");
+            }
+        }
+    }
 
     #[test]
     fn a_wrapping_label_has_no_break_inside_a_word() {

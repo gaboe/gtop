@@ -2,6 +2,26 @@
 
 use super::*;
 
+/// What of a row its styles and its lamp read: it changes far less often than the
+/// row's texts, so a new value alone makes no style again.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct RowLook {
+    tier: RowTier,
+    culprit: bool,
+    /// Whether the lamp blinks.
+    hot: bool,
+}
+
+impl RowLook {
+    pub(super) fn of(data: Option<&RowData>) -> Self {
+        Self {
+            tier: data.map_or(RowTier::Remaining, |d| d.tier),
+            culprit: data.is_some_and(|d| d.culprit),
+            hot: data.is_some_and(|d| d.cpu > BLINK_CPU),
+        }
+    }
+}
+
 /// One cell of a row: its column, and what it reads.
 #[derive(Clone, Copy)]
 pub(super) struct RowCell {
@@ -9,18 +29,18 @@ pub(super) struct RowCell {
     pub(super) layout: Memo<Layout>,
     pub(super) blink: Signal<bool>,
     pub(super) data: Memo<Option<Rc<RowData>>>,
+    pub(super) look: Memo<RowLook>,
     pub(super) selected: Memo<bool>,
     pub(super) column: ProcessColumn,
 }
 
 impl RowCell {
     pub(super) fn priority(self) -> bool {
-        self.data
-            .with(|d| d.as_ref().is_some_and(|d| d.tier == RowTier::Priority))
+        self.look.get().tier == RowTier::Priority
     }
 
     pub(super) fn culprit(self) -> bool {
-        self.data.with(|d| d.as_ref().is_some_and(|d| d.culprit))
+        self.look.get().culprit
     }
 
     /// The ink of a column: the led color on a selected or culprit row, dim below
@@ -74,16 +94,14 @@ impl RowCell {
             .flex_none()
             .bg(move || {
                 let t = self.tokens.get();
-                let (cpu, culprit) = self
-                    .data
-                    .with(|d| d.as_ref().map_or((0., false), |d| (d.cpu, d.culprit)));
-                rgb(if cpu > BLINK_CPU {
+                let look = self.look.get();
+                rgb(if look.hot {
                     if self.blink.get() {
                         t.base.hot
                     } else {
                         t.hot_off
                     }
-                } else if culprit {
+                } else if look.culprit {
                     t.base.led
                 } else {
                     t.seg_off
@@ -91,13 +109,15 @@ impl RowCell {
             })
     }
 
-    /// The CPU bar: its drawing follows the row's value and tier.
+    /// The CPU bar: its drawing follows what it shows of the row's value, and
+    /// the row's tier.
     pub(super) fn meter(self) -> CanvasView {
-        let (tokens, data) = (self.tokens, self.data);
-        let size = move || data.with(|d| meter(d.as_ref().map_or(RowTier::Remaining, |d| d.tier)));
+        let (tokens, data, look) = (self.tokens, self.data, self.look);
+        let size = move || meter(look.get().tier);
+        let shown = computed(move || data.with(|d| d.as_ref().map_or(0.0, |d| d.cpu)));
         canvas(move || {
             let (n, width, height) = size();
-            let cpu = data.with(|d| d.as_ref().map_or(0.0, |d| d.cpu));
+            let cpu = shown.get();
             vfd::cpu_segments_painter(cpu, n, width, height, &tokens.get())
         })
         .flex_none()
@@ -112,10 +132,7 @@ impl RowCell {
     pub(super) fn text_width(self) -> f32 {
         let column = self.column;
         let bar = if column == ProcessColumn::Cpu {
-            self.data.with(|d| {
-                let tier = d.as_ref().map_or(RowTier::Remaining, |d| d.tier);
-                meter(tier).1 + CPU_BAR_GAP
-            })
+            meter(self.look.get().tier).1 + CPU_BAR_GAP
         } else {
             0.0
         };

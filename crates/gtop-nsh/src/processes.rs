@@ -176,6 +176,8 @@ impl Layout {
 pub struct RowData {
     pub key: ProcessKey,
     pub tier: RowTier,
+    /// The CPU as the bar and the lamp show it ([`vfd::cpu_shown`]), so that a
+    /// change they cannot show changes nothing here.
     pub cpu: f32,
     pub culprit: bool,
     /// The text of each column, in [`ProcessColumn::ALL`] order.
@@ -196,10 +198,11 @@ impl RowData {
         command: Option<Arc<CommandDisplay>>,
     ) -> Self {
         let text = |column: ProcessColumn| column.text(process, logical_cpus, scale, memory);
+        let tier = row_tier(row);
         Self {
             key: ProcessKey::from(process),
-            tier: row_tier(row),
-            cpu: process.cpu_usage,
+            tier,
+            cpu: vfd::cpu_shown(process.cpu_usage, meter(tier).0),
             culprit: process.cpu_usage > 100. && row < 4,
             texts: ProcessColumn::ALL.into_iter().map(text).collect(),
             command,

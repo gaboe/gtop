@@ -286,6 +286,7 @@ pub(super) fn row(table: &ProcessTable, awake: Memo<Range<usize>>, at: Position)
         last.replace(data.clone());
         data
     });
+    let look = computed(move || data.with(|d| RowLook::of(d.as_deref())));
     let selected_key = table.cursor;
     let selected = computed(move || {
         let key = data.with(|d| d.as_ref().map(|d| d.key));
@@ -298,6 +299,7 @@ pub(super) fn row(table: &ProcessTable, awake: Memo<Range<usize>>, at: Position)
             layout,
             blink,
             data,
+            look,
             selected,
             column,
         };
