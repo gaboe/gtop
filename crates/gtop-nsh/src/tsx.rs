@@ -421,7 +421,17 @@ impl Frame {
     /// The colors and the key strip, `null` until the app is up.
     pub fn view(_cx: &mut ModuleCx) -> Memo<Option<FrameView>> {
         let installed = global::<Installed>();
-        computed(move || installed.with(|i| i.0.as_ref().map(|parts| frame_view(&parts.keys))))
+        computed(move || {
+            installed.with(|i| {
+                i.0.as_ref().map(|parts| {
+                    parts
+                        .probe
+                        .frame_projections
+                        .fetch_add(1, Ordering::Relaxed);
+                    frame_view(&parts.keys)
+                })
+            })
+        })
     }
 
     /// Records the first layout of the frame: the content size the window gave it, in

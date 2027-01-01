@@ -22,6 +22,8 @@ pub struct Probe {
     pub ticks: AtomicU64,
     /// Number of display projections while the settings panel is open.
     pub palette_projections: AtomicU64,
+    /// Runs of the TSX frame's projection: the colors and the key strip.
+    pub frame_projections: AtomicU64,
     /// Visible process details projection runs.
     pub details_projections: AtomicU64,
     /// Values the details accessor TSX reads got, the one change to none included.

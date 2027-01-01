@@ -123,18 +123,54 @@ fn a_hidden_app_takes_samples_but_shows_none() {
     assert_eq!(ticks(&probe), hidden_from, "no sample reaches the views");
 }
 
+/// [`QUIET_MIB`] of 777 as the table row and the details write it.
+const GROWN: &str = "814.7 MB";
+
+/// The memory of the fixture's fourth process in [`growing_snapshot`], in MiB.
+static QUIET_MIB: AtomicU64 = AtomicU64::new(100);
+
+fn growing_snapshot() -> Snapshot {
+    let mut snapshot = gtop_model::test_data::snapshot();
+    let quiet = Arc::make_mut(&mut snapshot.processes)
+        .iter_mut()
+        .find(|process| process.pid == 4)
+        .expect("PID 4");
+    quiet.memory_usage = QUIET_MIB.load(Ordering::Acquire) * 1024 * 1024;
+    quiet.memory_footprint = Some(quiet.memory_usage);
+    snapshot
+}
+
+fn texts_with(app: &Headless, needle: &str) -> usize {
+    let screen = app.screen();
+    let texts = screen.texts().into_iter();
+    texts.filter(|text| text.contains(needle)).count()
+}
+
 #[test]
 fn the_newest_hidden_sample_shows_once_when_the_app_returns() {
     let home = tempfile::tempdir().unwrap();
-    let (mut app, probe, _guard) = launch_slow(home.path());
+    let (mut app, probe, _guard) = launch_every(
+        Duration::from_secs(30),
+        home.path(),
+        growing_snapshot,
+        manual_clock(),
+    );
     run_until(&mut app, "the first sample", || ticks(&probe) >= 1);
+    app.press("label:/^quiet PID 4 /").unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    assert_eq!(texts_with(&app, GROWN), 0, "{:?}", app.screen().texts());
     set_lifecycle(&mut app, Lifecycle::Background);
     let hidden_from = ticks(&probe);
+    QUIET_MIB.store(777, Ordering::Release);
     hidden_samples(&mut app, &probe, 2);
     assert_eq!(ticks(&probe), hidden_from, "no sample reaches the views");
+    assert_eq!(texts_with(&app, GROWN), 0);
     age_last_sample(&mut app);
     app.pause_clock().unwrap();
     set_lifecycle(&mut app, Lifecycle::Active);
+    // The first frame of the window: no turn of the app ran since. The table row
+    // and the details show the held sample.
+    assert_eq!(texts_with(&app, GROWN), 2, "{:?}", app.screen().texts());
     // The held sample, and the one the return asks for.
     run_until(&mut app, "the sample of the return", || {
         ticks(&probe) >= hidden_from + 2
@@ -501,6 +537,7 @@ fn a_pause_reads_the_processes_of_the_samples_before_it() {
 /// The runs and sent values of the TSX projections that read what a sample changes.
 fn screen_work(probe: &Probe) -> Vec<u64> {
     [
+        &probe.frame_projections,
         &probe.palette_projections,
         &probe.details_projections,
         &probe.details_updates,
@@ -519,8 +556,10 @@ fn a_hidden_app_runs_no_projection_of_a_screen() {
         launch_on(home.path(), gtop_model::test_data::snapshot, manual_clock());
     run_until(&mut app, "the first sample", || ticks(&probe) >= 1);
     app.press("label:/^quiet PID 4 /").unwrap();
-    for (key, screen) in [("s", "LIVE with settings"), ("1", "a history span")] {
-        app.press_key(key).unwrap();
+    for (key, screen) in [(None, "LIVE with details"), (Some("1"), "a history span")] {
+        if let Some(key) = key {
+            app.press_key(key).unwrap();
+        }
         let shown = ticks(&probe);
         run_until(&mut app, screen, || ticks(&probe) >= shown + 2);
         set_lifecycle(&mut app, Lifecycle::Background);

@@ -624,20 +624,22 @@ fn publish(
         continued,
         ..
     } = sampled;
-    if let Some(save) = history_save {
-        model.status.update(|status| match save {
-            Err(error) => *status = format!("History could not be saved: {error}"),
-            Ok(()) if status.starts_with("History could not be saved") => {
-                *status = IDLE_STATUS.into();
-            }
-            Ok(()) => {}
-        });
+    // A hidden window's strip also reads the status: `set` wakes it only for a new
+    // text, where `update` wakes it at every sample.
+    let mut status = model.status.get_untracked();
+    match history_save {
+        Some(Err(error)) => status = format!("History could not be saved: {error}"),
+        Some(Ok(())) if status.starts_with("History could not be saved") => {
+            status = IDLE_STATUS.into();
+        }
+        _ => {}
     }
+    if let Ok(snapshot) = &snapshot {
+        update_process_status(&mut status, &snapshot.process_data);
+    }
+    model.status.set(status);
     match snapshot {
         Ok(snapshot) => {
-            model
-                .status
-                .update(|status| update_process_status(status, &snapshot.process_data));
             if !model.paused.get_untracked() || forced {
                 // Carried rows are no new point of the traces.
                 let sample_seconds = (processes == ProcessRead::Read)
