@@ -106,11 +106,19 @@ fn a_sample_that_moves_no_bar_draws_nothing_in_the_tower_and_the_history_strip()
         }
         app.wait(Duration::from_millis(100)).unwrap();
     };
-    until(3);
-    let drawn = vfd::DRAWINGS.load(Ordering::Relaxed);
-    let ticks = probe.ticks.load(Ordering::Acquire);
-    until(ticks + u64::from(SAMPLES));
-    assert_eq!(vfd::DRAWINGS.load(Ordering::Relaxed) - drawn, 0);
+    // The first reads, such as that of the history, land at their own pace: the
+    // run of quiet samples starts when they are in.
+    let (mut quiet, mut drawn) = (0, 0);
+    for tick in 1..=40 {
+        until(tick);
+        let now = vfd::DRAWINGS.load(Ordering::Relaxed);
+        quiet = if now == drawn { quiet + 1 } else { 0 };
+        drawn = now;
+        if quiet == SAMPLES {
+            return;
+        }
+    }
+    panic!("no {SAMPLES} samples in a row drew nothing: {drawn} drawings in 40");
 }
 
 #[test]
@@ -118,10 +126,12 @@ fn a_cpu_change_within_a_segment_draws_no_meter() {
     let _one = ONE_APP.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
     *SUPPORT.lock().unwrap() = Some(home.path().join("gtop-nsh"));
-    let engine = EngineConfig {
+    let mut engine = EngineConfig {
         viewport: Size::new(px(1100.0), px(700.0)),
         ..EngineConfig::new(windowed_root::<Table>())
     };
+    // The samples come only as the test waits, however slow the machine is.
+    engine.clock = Clock::manual(SystemTime::UNIX_EPOCH);
     let mut app = Headless::start(engine).unwrap();
     app.first_render().unwrap();
     app.wait(Duration::from_millis(100)).unwrap();
