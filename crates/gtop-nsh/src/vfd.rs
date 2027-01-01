@@ -291,10 +291,15 @@ pub fn segments_of(
     tokens: impl Fn() -> Tokens + 'static,
 ) -> CanvasView {
     let area = signal(Size::<Points>::default());
-    canvas(move || segments_painter(value(), n, area.get().width.0, height, &tokens()))
-        .on_layout(move |frame: &Bounds<Points>| area.set(frame.size))
-        .w_full()
-        .h(px(height))
+    // A new value that lights the same segments draws nothing again.
+    let lit = computed(move || segment_fill(value(), n));
+    canvas(move || {
+        let value = lit.get() as f32 * 100. / n.max(1) as f32;
+        segments_painter(value, n, area.get().width.0, height, &tokens())
+    })
+    .on_layout(move |frame: &Bounds<Points>| area.set(frame.size))
+    .w_full()
+    .h(px(height))
 }
 
 /// A bar that fills its share of the width (`0..=1`) over a track, as the GPUI
@@ -409,6 +414,16 @@ pub const CORE_STEP_GAP: f32 = 1.0;
 /// The height of a core bank's bars, in points.
 pub const CORE_BAR_HEIGHT: f32 = 36.0;
 
+/// The value that draws a core bar as `value` does: the one of its lit steps,
+/// or 100 for a core above 90 percent, whose top steps are hot.
+pub fn core_shown(value: f32) -> f32 {
+    if value > 90. {
+        return 100.;
+    }
+    let lit = segment_fill(value, CORE_STEPS) as f32;
+    (lit * 100. / CORE_STEPS as f32).min(90.)
+}
+
 /// The core bars of one bank on one canvas: a column of [`CORE_STEPS`] lit steps
 /// for each of `values` (percent), side by side over `width` points with
 /// [`CORE_CELL_GAP`] between them. A step below the value is lit, the top three
@@ -453,10 +468,14 @@ pub fn core_bank(
     width: f32,
     tokens: impl Fn() -> Tokens + 'static,
 ) -> CanvasView {
-    canvas(move || core_bank_painter(&values(), width, CORE_BAR_HEIGHT, &tokens()))
-        .w(px(width))
-        .h(px(CORE_BAR_HEIGHT))
-        .flex_none()
+    // New values that light the same steps draw nothing again.
+    let shown = computed(move || values().into_iter().map(core_shown).collect::<Vec<_>>());
+    canvas(move || {
+        shown.with(|values| core_bank_painter(values, width, CORE_BAR_HEIGHT, &tokens()))
+    })
+    .w(px(width))
+    .h(px(CORE_BAR_HEIGHT))
+    .flex_none()
 }
 
 /// A 6 point lamp: lit in `color` with a halo in the dark palettes, else the
@@ -668,6 +687,16 @@ mod tests {
                 );
                 assert_eq!(shown > 400., value > 400., "{value}");
             }
+        }
+    }
+
+    #[test]
+    fn the_shown_load_draws_a_core_bar_as_the_value_does() {
+        let t = gtop_model::palette::presets()[0].base.tokens();
+        for tenth in 0..1100 {
+            let value = tenth as f32 / 10.;
+            let draw = |value| core_bank_painter(&[value], 10., 36., &t).finish();
+            assert!(draw(core_shown(value)) == draw(value), "{value}");
         }
     }
 

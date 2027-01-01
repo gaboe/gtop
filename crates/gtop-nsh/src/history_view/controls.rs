@@ -172,6 +172,9 @@ pub(super) fn follow_moment(model: &AppModel, state: HistoryState) {
 /// Makes the table's rows again when the data, the sort or the CPU scale changes.
 pub(super) fn build_table(model: &AppModel, state: HistoryState) {
     let model = model.clone();
+    let snapshot = model.snapshot;
+    // A new sample of the same machine makes no rows again.
+    let logical = computed(move || snapshot.with(|s| logical_cpu_count(s.as_deref())));
     effect(move || {
         let Some(view) = state.loaded.get() else {
             // Nothing is loaded for this span: no rows of another read stay.
@@ -180,10 +183,9 @@ pub(super) fn build_table(model: &AppModel, state: HistoryState) {
         };
         let sort = state.sort.get();
         let scale = model.settings.get().cpu_scale;
-        let logical = logical_cpu_count(model.snapshot.get().as_deref());
         state
             .table
-            .set(Arc::new(table_for(&view, sort, logical, scale)));
+            .set(Arc::new(table_for(&view, sort, logical.get(), scale)));
     });
 }
 

@@ -1,18 +1,21 @@
 //! A sample that changes only what no meter or bar can show draws none again.
 //! Each test counts the drawings of the whole process, so they take turns.
+//! The full app needs the bundle: `(cd crates/gtop-nsh && nsh build)`.
+
+mod common;
 
 use std::{
     sync::{
         Arc, Mutex,
         atomic::{AtomicU32, Ordering},
     },
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 use gtop_core::Snapshot;
 use gtop_model::test_data;
 use gtop_nsh::{AppConfig, AppModel, Source, processes, vfd};
-use nsh_core::{Size, prelude::*};
+use nsh_core::{Size, prelude::*, time::Clock};
 use nsh_engine::EngineConfig;
 use nsh_testing::{Headless, windowed_root};
 
@@ -59,6 +62,55 @@ fn Table() -> impl IntoElement {
         .h(px(700.0))
         .flex_col()
         .child(processes::processes(&model))
+}
+
+/// The samples the full app read.
+static READS: AtomicU32 = AtomicU32::new(0);
+
+/// A sample whose numbers all move by too little for a bar to show.
+fn barely_moved() -> Snapshot {
+    let tick = u64::from(READS.fetch_add(1, Ordering::SeqCst));
+    let mut snapshot = snapshot_at(0);
+    let stats = &mut snapshot.stats;
+    stats.cpu_usage = vec![42. + tick as f32 / 1000.; 8];
+    stats.memory_used += tick * 4096;
+    stats.disk_used_bytes += tick * 4096;
+    snapshot
+}
+
+#[test]
+fn a_sample_that_moves_no_bar_draws_nothing_in_the_tower_and_the_history_strip() {
+    let _one = ONE_APP.lock().unwrap_or_else(|e| e.into_inner());
+    let home = tempfile::tempdir().unwrap();
+    // The history strip reads the store once a minute: none passes here.
+    gtop_model::format::stop_clock(1_800_000_000);
+    let config = AppConfig {
+        source: Source::Fixture {
+            snapshot: barely_moved,
+        },
+        support_dir: home.path().to_path_buf(),
+        interval: Duration::from_secs(1),
+        probe: Default::default(),
+    };
+    let probe = config.probe.clone();
+    let app = common::app_with(config, |_| None);
+    let mut engine = common::engine(app, Size::new(px(1480.0), px(930.0)));
+    engine.clock = Clock::manual(SystemTime::UNIX_EPOCH);
+    let mut app = Headless::start(engine).unwrap();
+    app.first_render().unwrap();
+    let mut until = |ticks: u64| {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while probe.ticks.load(Ordering::Acquire) < ticks {
+            assert!(Instant::now() < deadline, "sample {ticks} never came");
+            app.wait(Duration::from_millis(100)).unwrap();
+        }
+        app.wait(Duration::from_millis(100)).unwrap();
+    };
+    until(3);
+    let drawn = vfd::DRAWINGS.load(Ordering::Relaxed);
+    let ticks = probe.ticks.load(Ordering::Acquire);
+    until(ticks + u64::from(SAMPLES));
+    assert_eq!(vfd::DRAWINGS.load(Ordering::Relaxed) - drawn, 0);
 }
 
 #[test]

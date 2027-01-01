@@ -14,15 +14,14 @@ pub(super) fn tape(
     t: &Tokens,
 ) -> impl IntoElement {
     let area = signal(Size::<Points>::default());
-    let model_for_paint = model.clone();
+    // The one thing the tape reads of a sample, so that a sample builds none.
+    let snapshot = model.snapshot;
+    let memory_total =
+        computed(move || snapshot.with(|s| s.as_ref().map_or(0, |s| s.stats.memory_total)));
     let t_paint = *t;
     let chart = canvas(move || {
         let loaded = source.get();
-        let mem_total = model_for_paint
-            .snapshot
-            .get()
-            .map(|s| s.stats.memory_total)
-            .unwrap_or(0);
+        let mem_total = memory_total.get();
         tape_painter(
             loaded.as_deref(),
             state.metric.get(),
