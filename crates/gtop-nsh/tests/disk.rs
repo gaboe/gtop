@@ -66,7 +66,8 @@ fn fixture() -> (tempfile::TempDir, PathBuf) {
     write("projects/gtop/target/symbols", 1 << 20);
     write("photos/img1.png", 512 << 10);
     write("photos/img2.png", 256 << 10);
-    write("notes.txt", 16 << 10);
+    // Large enough for its own tile where a page, so the least file, has 16 KB.
+    write("notes.txt", 64 << 10);
     for i in 0..40 {
         write(&format!("tiny/file-{i:02}"), 4096);
     }
@@ -418,7 +419,7 @@ fn a_press_selects_the_tile_under_it_and_a_hover_names_its_path() {
     run.app.press_at("id:disk-treemap", at(x, y)).unwrap();
     run.until("the selection", |run| run.shows("Review cleanup"));
     assert!(run.shows("notes.txt"));
-    assert!(run.shows("16.0 KB") || run.shows("16 KB") || run.shows("16384 bytes"));
+    assert!(run.shows("64.0 KB") || run.shows("64 KB") || run.shows("65536 bytes"));
     assert_eq!(run.app.screen().count("id:disk-selection-name").unwrap(), 1);
 
     // Hover: the middle of the canvas names the path of the tile there.

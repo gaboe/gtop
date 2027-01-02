@@ -8,6 +8,7 @@ use std::{
 };
 
 use gtop_core::AppState;
+use gtop_model::refresh::HIDDEN_PROCESS_INTERVAL;
 use gtop_nsh::{AppConfig, Source};
 use nsh_core::{Size, platform::Lifecycle, prelude::*, time::Clock};
 use nsh_testing::Headless;
@@ -29,7 +30,8 @@ fn a_hidden_app_reads_the_table_of_the_machine_less_often_than_it_samples() {
         None
     });
     let mut engine = common::engine(app, Size::new(px(1480.0), px(930.0)));
-    engine.clock = Clock::manual(SystemTime::UNIX_EPOCH);
+    let clock = Clock::manual(SystemTime::UNIX_EPOCH);
+    engine.clock = clock.clone();
     let mut app = Headless::start(engine).unwrap();
     app.first_render().unwrap();
     let core = CORE
@@ -52,8 +54,15 @@ fn a_hidden_app_reads_the_table_of_the_machine_less_often_than_it_samples() {
     let held = || probe.held.load(Ordering::Acquire);
     run_until(&mut app, &|| held() >= 1);
     let reads = || core.get().expect("the machine's state").table_reads();
-    let (from, before) = (held(), reads());
+    let (from, before, started) = (held(), reads(), clock.now());
     run_until(&mut app, &|| held() >= from + 10);
-    let read = reads() - before;
-    assert!(read <= 1, "{read} reads of the table for 10 samples");
+    let (read, samples) = (reads() - before, held() - from);
+    // The app's clock runs on while a sample is read, so ten samples can take
+    // longer than one interval of the table.
+    let passed = clock.now().duration_since(started);
+    let due = 1 + passed.as_secs() / HIDDEN_PROCESS_INTERVAL.as_secs();
+    assert!(
+        read <= due && read < samples,
+        "{read} reads of the table for {samples} samples in {passed:?}"
+    );
 }
